@@ -1498,8 +1498,39 @@ var Pages = {
     }
   },
 
+  /** Titles of a tiles array, used to see if the gauge list changed */
+  _tileSig: function(tiles) {
+    var t = [];
+    for (var i = 0; i < (tiles||[]).length; i++) t.push(tiles[i].title || '');
+    return t.join('|');
+  },
+
+  /** The gauge list can change while the page is open (genmon restarted after
+      an update or a settings change, or an add on started sending data). When
+      the tiles from the status poll no longer match the ones the dashboard was
+      built with, fetch start_info again and rebuild the dashboard.
+      Returns true while that fetch is running (skip updating the old gauges). */
+  _checkTileChange: function(tiles) {
+    if (S._tileRefetching) return true;
+    if (!S.tileConfig || S.editMode) return false;
+    var sig = Pages._tileSig(tiles);
+    if (sig === Pages._tileSig(S.tileConfig)) return false;
+    /* only once per new tile list, so a list that never matches cannot
+       cause a fetch on every poll */
+    if (S._tileRefetchSig === sig) return false;
+    S._tileRefetchSig = sig;
+    S._tileRefetching = true;
+    API.get('start_info_json', 10000).done(function(data) {
+      if (!data || !data.tiles) return;
+      S.startInfo = data;
+      if (S.currentPage === 'status' && !S.editMode) Pages.render('status');
+    }).always(function() { S._tileRefetching = false; });
+    return true;
+  },
+
   /** Update gauge values from gui_status_json tiles array */
   _updateGauges: function(tiles) {
+    if (Pages._checkTileChange(tiles)) return;
     S._lastGaugeTiles = tiles;
     var self = Pages.status;
     var km = S.keyMap;

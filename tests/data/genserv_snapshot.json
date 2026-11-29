@@ -2320,7 +2320,7 @@
     "Unbalanced Load Capacity",
     28,
     "0",
-    "Disabled if zero. If non zero this will be the maximum allowable difference in the load on a generator leg, represented as a percent of the maximum load. A value of 0.50 (50%) would be an allowable difference of 100 amps between legs on a 200 amp rated generator. Lower values will be the most strict threshold. Higher values will be less strict. Valid values are 0 - 0.50. Unbalanced capacity notices are set via a warning email, once per day.",
+    "Warning threshold for the load imbalance between generator legs. Warnings are disabled if zero (the Load Imbalance gauge and status value are shown either way). If non zero this will be the maximum allowable difference in the load on a generator leg, represented as a percent of the maximum load. A value of 0.50 (50%) would be an allowable difference of 100 amps between legs on a 200 amp rated generator. Lower values will be the most strict threshold. Higher values will be less strict. Valid values are 0 - 0.50. Unbalanced capacity notices are sent via a warning email, once per day. This value also sets the warning zone on the Load Imbalance gauge (30% if zero).",
     "range:0:0.50",
     "<CONF>/genmon.conf",
     "GenMon",

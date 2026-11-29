@@ -353,6 +353,9 @@
       "Output Power (Single Phase)": "0.00 kW"
      },
      {
+      "Load Imbalance": "0 %"
+     },
+     {
       "Active Rotor Poles (Calculated)": "0"
      }
     ]

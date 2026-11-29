@@ -573,20 +573,25 @@ class Evolution(GeneratorController):
                     self.TileList.append(Tile)
 
                     if (self.EvolutionController and not self.LiquidCooled) or self.UseExternalCTData:
+                        # setup load balance gauge. The warning threshold
+                        # (unbalanced_capacity) sets the color zones, 30% if
+                        # warnings are disabled
                         if self.UnbalancedCapacity > 0 and self.UnbalancedCapacity <= 0.5:
-                            # setup load balance gauge
-                            Tile = MyTile(
-                            self.log,
-                            title="Load Imbalance",
-                            type="loadbalance",
-                            nominal=int(self.UnbalancedCapacity * 100),
-                            minimum = 0,
-                            maximum = 100,
-                            units="%",
-                            callback=self.GetLegBalance,
-                            callbackparameters=(None, None, True),
-                            )
-                            self.TileList.append(Tile)
+                            BalanceNominal = int(self.UnbalancedCapacity * 100)
+                        else:
+                            BalanceNominal = 30
+                        Tile = MyTile(
+                        self.log,
+                        title="Load Imbalance",
+                        type="loadbalance",
+                        nominal=BalanceNominal,
+                        minimum = 0,
+                        maximum = 100,
+                        units="%",
+                        callback=self.GetLegBalance,
+                        callbackparameters=(None, None, True),
+                        )
+                        self.TileList.append(Tile)
 
                     Tile = MyTile(
                         self.log,
@@ -5859,8 +5864,7 @@ class Evolution(GeneratorController):
 
                 Engine.append({"Output Power (Single Phase)": self.ValueOut(self.GetPowerOutput(ReturnFloat=True), "kW", JSONNum)})
                 if (self.EvolutionController and not self.LiquidCooled) or self.UseExternalCTData:
-                    if self.UnbalancedCapacity > 0 and self.UnbalancedCapacity <= 0.5:
-                        Engine.append({"Load Imbalance": self.ValueOut(self.GetLegBalance(None, None, True), "%", JSONNum)})
+                    Engine.append({"Load Imbalance": self.ValueOut(self.GetLegBalance(None, None, True), "%", JSONNum)})
 
             if self.PowerZone200:
                 Engine.append({"Power Factor": self.ValueOut(
