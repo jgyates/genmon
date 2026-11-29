@@ -110,6 +110,8 @@ All notable changes to this project will be documented in this file.
 - Tests: added Evolution 2.0 and Power Zone 200 register captures for the simulator tests; tests/sim/anonymize_capture.py now also replaces the serial number in captures that store the registers as "Holding"
 - Fixed the Service Journal new entry time defaulting to UTC instead of the browser's local time (#1596, thanks @djmike3404)
 - Added a JSON Keys setting to genmqttin (MQTT Sensor Input) so values can be imported from topics that publish a JSON object, such as Shelly, Tasmota or Zigbee2MQTT devices. One topic can feed several sensors (#1597, thanks @dennis48755)
+- Evolution: Load Imbalance is now part of the standard status data (Status > Engine) when the Load Imbalance gauge is enabled, so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)
+- Fixed the Evolution three phase Current L3 value showing V instead of A
 
 ## 2.0.3 -2026-10-07
 - Added support for an auxiliary alam log (see Advanced Settings to enable) and the Known Issues wiki for more info

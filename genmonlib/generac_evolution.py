@@ -5852,12 +5852,15 @@ class Evolution(GeneratorController):
                     Engine.append({"Current L2": self.ValueOut(self.GetCurrentOutput(ReturnFloat=True, force_sensor=False, leg = "ct2"), "A", JSONNum)})
                     if self.IsThreePhase() and self.PowerZone200:
                         Engine.append({"Current L3": self.ValueOut(
-                                        self.GetParameter("1f77", ReturnFloat=True, Divider=100), "V", JSONNum)})
+                                        self.GetParameter("1f77", ReturnFloat=True, Divider=100), "A", JSONNum)})
                 if self.UseExternalCTData and self.LiquidCooled and self.EvolutionController:
                     # show the internal Hall sensor if external CTs are used. If no external CTs are present, then this is shown with "Output Current"
                     Engine.append({"Hall Effect Sensor": self.ValueOut(self.GetCurrentOutput(ReturnFloat=True, force_sensor=True), "A", JSONNum)})
 
                 Engine.append({"Output Power (Single Phase)": self.ValueOut(self.GetPowerOutput(ReturnFloat=True), "kW", JSONNum)})
+                if (self.EvolutionController and not self.LiquidCooled) or self.UseExternalCTData:
+                    if self.UnbalancedCapacity > 0 and self.UnbalancedCapacity <= 0.5:
+                        Engine.append({"Load Imbalance": self.ValueOut(self.GetLegBalance(None, None, True), "%", JSONNum)})
 
             if self.PowerZone200:
                 Engine.append({"Power Factor": self.ValueOut(
