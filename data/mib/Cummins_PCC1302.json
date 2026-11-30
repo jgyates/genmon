@@ -225,6 +225,16 @@
             ]
         },
         {
+            "oid": "1, 23",
+            "return_type": "str",
+            "description": "power",
+            "default": "",
+            "keywords": [
+                "Status",
+                "Power"
+            ]
+        },
+        {
             "oid": "2, 1",
             "return_type": "str",
             "description": "runHours",

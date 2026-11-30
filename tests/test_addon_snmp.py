@@ -240,6 +240,46 @@ class SNMPTests(unittest.TestCase):
         self.assertEqual(self.get(BASE + (4, 0, 0, 1)), "Auto")      # Switch State
         self.assertEqual(self.get(BASE + (4, 0, 1, 5)), "60 Hz")     # Nominal Frequency
 
+    def test_cummins_pcc1302(self):
+        # data/mib/Cummins_PCC1302.json with genmon's output for that controller
+        # (a flat Status list); similar names must reach their own OIDs, e.g.
+        # Power / Output and Frequency / Nominal Frequency
+        self.start(controller="Custom Controller",
+                   genmon_conf={"controllertype": "custom",
+                                "import_config_file": "Cummins_PCC1302.json"})
+        status = {"Status": [
+            {"Switch State": "Auto"}, {"Engine State": "Running"},
+            {"Active Fault Code": 0}, {"Active Fault Type": "Normal"},
+            {"NFPA 110 Annunciation": "None"}, {"Voltage L1-L2": "208 V"},
+            {"Current L1": "12.40 A"}, {"Average Current": "12.20 A"},
+            {"Power": "4.10 kW"}, {"Output": "4 kVA"}, {"Frequency": "60.00 Hz"},
+            {"Engine Speed": "1800 RPM"}, {"Battery Voltage": "13.80 V"},
+            {"Oil Pressure": "68.20 psi"}, {"Coolant Temperature": "176.00 F"},
+            {"Time": [{"Monitor Time": "Monday November 30, 2026 10:50:00"},
+                      {"Generator Time": "January 1, 2000 01:00:00"}]}]}
+        maint = {"Maintenance": [
+            {"Model": "Cummins PCC1302"}, {"Nominal RPM": "1800"},
+            {"Run Hours": "522.80 h"}, {"Total Starts": 805},
+            {"Controller Exercise Scheduler": "Inactive"},
+            {"Alternator Nominal Voltage": "208 V"}, {"Nominal Frequency": 60},
+            {"Phase": 3}, {"Connection Type": "Wye"}]}
+        self.fixture.state["answers"].update(
+            {"status_json": json.dumps(status), "maint_json": json.dumps(maint)})
+        self.poll()
+        self.assertEqual(self.addon.ControllerSelected, "custom")
+        expected = {
+            (1, 1): "Auto", (1, 2): "Running", (1, 3): "0", (1, 4): "Normal",
+            (1, 5): "None", (1, 10): "208 V", (1, 13): "12.40 A",
+            (1, 16): "12.20 A", (1, 17): "4 kVA", (1, 18): "60.00 Hz",
+            (1, 19): "1800 RPM", (1, 20): "13.80 V", (1, 21): "68.20 psi",
+            (1, 22): "176.00 F", (1, 23): "4.10 kW",
+            (2, 1): "522.80 h", (2, 2): "805", (2, 3): "Inactive",
+            (2, 4): "208 V", (2, 5): "60", (2, 6): "3", (2, 7): "Wye",
+            (3, 1): "January 1, 2000 01:00:00"}
+        for oid, value in expected.items():
+            with self.subTest(oid=oid):
+                self.assertEqual(self.get(BASE + (4,) + oid), value)
+
     def test_values_before_snmp_is_set_up(self):
         # values read before the agent is ready are stored once it is
         self.start()
