@@ -186,6 +186,21 @@
       "settings": {
         "import_config_file": "Basler_DGC_2020HD.json"
       }
+    },
+    {
+      "name": "cummins_pcc1302",
+      "file": "cummins_pcc1302.json",
+      "controllertype": "custom",
+      "address": "01",
+      "model": "Cummins PCC1302",
+      "nominalkw": "36",
+      "controller": "Cummins PCC1302",
+      "fueltype": "Natural Gas",
+      "settings": {
+        "import_config_file": "Cummins_PCC1302.json",
+        "nominalRPM": "1800",
+        "nominalbattery": "12"
+      }
     }
   ]
 }
