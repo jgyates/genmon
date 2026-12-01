@@ -228,7 +228,10 @@ class MyConfig(MyCommon):
                                 )  # split items in line by spaces
                                 if len(items) >= 2:
                                     items[0] = items[0].strip()
-                                    if items[0] == Entry:
+                                    # ConfigParser keys ignore case: writing
+                                    # nominalRPM must replace nominalrpm, a
+                                    # second line makes the file unreadable
+                                    if items[0].lower() == Entry.lower():
                                         if not remove:
                                             Output.append(
                                                 Entry + " = " + Value + "\n"

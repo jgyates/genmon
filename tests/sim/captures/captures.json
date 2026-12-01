@@ -198,7 +198,7 @@
       "fueltype": "Natural Gas",
       "settings": {
         "import_config_file": "Cummins_PCC1302.json",
-        "nominalRPM": "1800",
+        "nominalrpm": "1800",
         "nominalbattery": "12"
       }
     }

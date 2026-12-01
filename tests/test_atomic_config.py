@@ -119,6 +119,16 @@ class MyConfigWriteTests(unittest.TestCase):
         self.assertIn("# comment line\n", self.read())
         self.assertEqual(self.conf.ReadValue("port"), "/dev/ttyUSB0")
 
+    def test_update_ignores_case(self):
+        # ConfigParser keys ignore case, so a second spelling of a key would
+        # make the file unreadable (duplicate option)
+        self.assertTrue(self.conf.WriteValue("PORT", "/dev/ttyUSB1"))
+        self.assertEqual(self.read().lower().count("port ="), 1)
+        self.assertEqual(QuietConfig(filename=self.path, section="GenMon").ReadValue("port"),
+                         "/dev/ttyUSB1")
+        self.assertTrue(self.conf.WriteValue("Port", "", remove=True))
+        self.assertNotIn("port =", self.read().lower())
+
     def test_add_value_to_section(self):
         self.assertTrue(self.conf.WriteValue("newkey", "1"))
         text = self.read()
