@@ -4,6 +4,8 @@
 flask
 pyotp
 pyopenssl
+# genserv LDAP login (test_genserv_auth.py LDAPTests; the LDAP server is a mock)
+ldap3
 requests
 # genhalink.py and genhubitat.py (the API server and its certificate)
 aiohttp
