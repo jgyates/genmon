@@ -2,6 +2,10 @@
 All notable changes to this project will be documented in this file.
 
 ## 2.0.5 -2026-12-01
+- Evolution: Load Imbalance is now part of the standard status data (Status > Engine), so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)
+- Evolution: the Load Imbalance gauge is now always shown for air cooled units and external CTs. Unbalanced Load Capacity now only sets the warning threshold (zero still means no warnings) and the gauge warning zone (30% if zero)
+- Web UI: the dashboard now rebuilds its gauges when the gauge list changes (after an update or settings change restarts genmon, or an add on starts sending data), so a browser refresh is no longer needed
+- Fixed the Evolution three phase Current L3 value showing V instead of A
 - Cummins PCC1302: phase and average currents are now read in whole amps (they were shown 10 times too low), which also corrects the calculated power (thanks @millerchada)
 - Cummins PCC1302: power (kW) is now available over SNMP
 
@@ -114,10 +118,7 @@ All notable changes to this project will be documented in this file.
 - Tests: added Evolution 2.0 and Power Zone 200 register captures for the simulator tests; tests/sim/anonymize_capture.py now also replaces the serial number in captures that store the registers as "Holding"
 - Fixed the Service Journal new entry time defaulting to UTC instead of the browser's local time (#1596, thanks @djmike3404)
 - Added a JSON Keys setting to genmqttin (MQTT Sensor Input) so values can be imported from topics that publish a JSON object, such as Shelly, Tasmota or Zigbee2MQTT devices. One topic can feed several sensors (#1597, thanks @dennis48755)
-- Evolution: Load Imbalance is now part of the standard status data (Status > Engine), so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)
-- Evolution: the Load Imbalance gauge is now always shown for air cooled units and external CTs. Unbalanced Load Capacity now only sets the warning threshold (zero still means no warnings) and the gauge warning zone (30% if zero)
-- Web UI: the dashboard now rebuilds its gauges when the gauge list changes (after an update or settings change restarts genmon, or an add on starts sending data), so a browser refresh is no longer needed
-- Fixed the Evolution three phase Current L3 value showing V instead of A
+
 
 ## 2.0.3 -2026-10-07
 - Added support for an auxiliary alam log (see Advanced Settings to enable) and the Known Issues wiki for more info
