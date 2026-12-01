@@ -21,6 +21,7 @@ import os
 import sys
 import re
 import unittest
+from unittest import mock
 
 import pyotp
 
@@ -232,6 +233,75 @@ class LockoutTests(unittest.TestCase):
 
 
 # -------------------------------------------------------------------------------
+class LDAPTests(unittest.TestCase):
+    """LDAP login with an admin group, a read only group, or only one of them.
+    The LDAP server is replaced by a mock that lists the user's groups."""
+
+    GROUPS = ["CN=GenAdmins,OU=Groups,DC=example,DC=com",
+              "CN=GenViewers,OU=Groups,DC=example,DC=com"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixture = GenServFixture("auth").start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fixture.stop()
+
+    def setUp(self):
+        self.fixture.new_session()
+        instance = self.fixture.instance
+        self.saved = (instance.LdapServer, instance.LdapBase, instance.DomainNetbios,
+                      instance.LdapAdminGroup, instance.LdapReadOnlyGroup)
+        instance.LdapServer = "ldap.example.com"
+        instance.LdapBase = "DC=example,DC=com"
+        instance.DomainNetbios = "EXAMPLE"
+
+    def tearDown(self):
+        instance = self.fixture.instance
+        (instance.LdapServer, instance.LdapBase, instance.DomainNetbios,
+         instance.LdapAdminGroup, instance.LdapReadOnlyGroup) = self.saved
+
+    def ldap_login(self, admin_group, readonly_group, member_of):
+        self.fixture.instance.LdapAdminGroup = admin_group
+        self.fixture.instance.LdapReadOnlyGroup = readonly_group
+        conn = mock.MagicMock()
+        conn.entries = [mock.MagicMock(memberOf=member_of)]
+        with mock.patch("ldap3.Server"), mock.patch("ldap3.Connection", return_value=conn):
+            self.fixture.login("EXAMPLE\\ldapuser", "ldappw")
+
+    def can_write(self):
+        before = len(self.fixture.calls)
+        self.fixture.post_cmd("setquiet", {"setquiet": "off"})
+        return "generator: setquiet=off" in self.fixture.calls[before:]
+
+    def test_admin_group(self):
+        self.ldap_login("GenAdmins", "GenViewers", [self.GROUPS[0]])
+        self.assertTrue(self.fixture.is_logged_in())
+        self.assertTrue(self.can_write())
+
+    def test_read_only_group(self):
+        self.ldap_login("GenAdmins", "GenViewers", [self.GROUPS[1]])
+        self.assertTrue(self.fixture.is_logged_in())
+        self.assertFalse(self.can_write())
+
+    def test_only_read_only_group_set(self):
+        # the admin group not set used to make every LDAP login fail
+        self.ldap_login(None, "GenViewers", self.GROUPS)
+        self.assertTrue(self.fixture.is_logged_in())
+        self.assertFalse(self.can_write())
+
+    def test_only_admin_group_set(self):
+        self.ldap_login("GenAdmins", None, self.GROUPS)
+        self.assertTrue(self.fixture.is_logged_in())
+        self.assertTrue(self.can_write())
+
+    def test_no_matching_group(self):
+        self.ldap_login(None, "GenViewers", [self.GROUPS[0]])
+        self.assertFalse(self.fixture.is_logged_in())
+
+
+# -------------------------------------------------------------------------------
 class MFATests(unittest.TestCase):
     """Password, then a code from an authenticator app or an email."""
 
@@ -296,6 +366,41 @@ class MFATests(unittest.TestCase):
         # the wrong code ended the login, so the password is needed again
         self.mfa(otp_code())
         self.assertFalse(self.fixture.is_logged_in())
+
+    def new_browser(self):
+        # no cookies, but unlike new_session the failed login count is kept
+        self.fixture.client = self.fixture.app.test_client()
+
+    def test_wrong_codes_lock_the_login(self):
+        # a right password must not reset the count of failed logins, or codes
+        # could be guessed forever by entering the password before each one
+        instance = self.fixture.instance
+        try:
+            for _ in range(instance.MaxLoginAttempts):
+                self.new_browser()
+                self.fixture.login(ADMIN_USER, ADMIN_PASS)
+                self.mfa("000000")
+            self.new_browser()
+            r = self.fixture.login(ADMIN_USER, ADMIN_PASS)
+            self.assertIn("Genmon &mdash; Locked", r.get_data(as_text=True))
+            self.mfa(otp_code())
+            self.assertFalse(self.fixture.is_logged_in())
+        finally:
+            # the fixture is shared by the tests in this class
+            instance.LoginAttempts = 0
+            instance.WebUILocked = False
+
+    def test_right_code_resets_failed_logins(self):
+        instance = self.fixture.instance
+        self.fixture.login(ADMIN_USER, ADMIN_PASS)
+        self.mfa("000000")
+        self.assertEqual(instance.LoginAttempts, 1)
+        self.new_browser()
+        self.fixture.login(ADMIN_USER, ADMIN_PASS)
+        self.assertEqual(instance.LoginAttempts, 1)  # not reset by the password
+        self.mfa(otp_code())
+        self.assertTrue(self.fixture.is_logged_in())
+        self.assertEqual(instance.LoginAttempts, 0)
 
     def test_trust_this_browser(self):
         self.fixture.login(ADMIN_USER, ADMIN_PASS)

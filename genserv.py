@@ -232,6 +232,10 @@ class GenServ(MySupport):
         "woff", "woff2", "ttf", "webmanifest",
     )
 
+    # Largest unpacked size of a backup restored from the web UI (the upload is
+    # at most 10 MB compressed). The power log alone may be 15 MB or more.
+    MAX_RESTORE_SIZE = 256 * 1024 * 1024
+
     # Seconds a new HTTPS connection gets to finish its TLS handshake.
     TLSHandshakeTimeout = 30
 
@@ -2631,11 +2635,24 @@ class GenServ(MySupport):
             try:
                 buf = io.BytesIO(data)
                 with tarfile.open(fileobj=buf, mode="r:gz") as tf:
-                    names = tf.getnames()
+                    members = tf.getmembers()
+                    names = [m.name for m in members]
                     # Security: reject path traversal
                     for name in names:
                         if name.startswith("/") or ".." in name:
                             return jsonify({"status": "error", "message": "Archive contains unsafe paths."}), 400
+                    # only files and folders in genmon_backup/: a symlink or hard
+                    # link restored to the config folder would make genmon (as
+                    # root) write its settings to the file the link points to
+                    for m in members:
+                        if not (m.isfile() or m.isdir()) or not (
+                                m.name == "genmon_backup" or m.name.startswith("genmon_backup/")):
+                            return jsonify({"status": "error", "message":
+                                "Archive contains links or files outside genmon_backup/: " + m.name}), 400
+                    # the upload is limited to 10 MB compressed; limit the
+                    # unpacked size too
+                    if sum(m.size for m in members) > self.MAX_RESTORE_SIZE:
+                        return jsonify({"status": "error", "message": "Archive is too large when unpacked."}), 400
                     # Sanity check: must contain genmon_backup/ with at least one .conf
                     has_conf = any(
                         n.startswith("genmon_backup/") and n.endswith(".conf") for n in names
@@ -2968,7 +2985,6 @@ class GenServ(MySupport):
     # -------------------------------------------------------------------------------
     def admin_login_helper(self):
 
-        self.LoginAttempts = 0
         try:
             # remember-me: make session persistent if checkbox was checked and days > 0
             if request.form.get("remember_me") and self.RememberMeDays > 0:
@@ -2990,6 +3006,10 @@ class GenServ(MySupport):
                 response = make_response(render_template("mfa.html", theme=self.get_theme_pref(), trust_enabled=self.bMfaTrustExtend, trust_days=self.MfaTrustDays, email_available=email_ok, has_backup_codes=has_bc))
                 return response
             else:
+                # the login is complete. With MFA the count is reset in
+                # _complete_mfa_login: a right password alone must not reset it,
+                # or MFA codes could be guessed without ever being locked out
+                self.LoginAttempts = 0
                 return redirect(url_for("root"))
         except Exception as e1:
             self.LogErrorLine("Error in admin_login_helper: " + str(e1))
@@ -3138,11 +3158,18 @@ class GenServ(MySupport):
                 loginbasestr,
                 attributes=["memberOf"],
             )
+            # only one of the two groups needs to be set: a group that is not
+            # set (None) matches no one
+            AdminCN = ReadOnlyCN = None
+            if self.LdapAdminGroup:
+                AdminCN = "CN=" + self.LdapAdminGroup.upper() + ","
+            if self.LdapReadOnlyGroup:
+                ReadOnlyCN = "CN=" + self.LdapReadOnlyGroup.upper() + ","
             for user in sorted(conn.entries):
                 for group in user.memberOf:
-                    if group.upper().find("CN=" + self.LdapAdminGroup.upper() + ",") >= 0:
+                    if AdminCN and group.upper().find(AdminCN) >= 0:
                         HasAdmin = True
-                    elif group.upper().find("CN=" + self.LdapReadOnlyGroup.upper() + ",") >= 0:
+                    elif ReadOnlyCN and group.upper().find(ReadOnlyCN) >= 0:
                         HasReadOnly = True
             conn.unbind()
         except Exception as eld1:
@@ -3238,6 +3265,7 @@ class GenServ(MySupport):
         session["logged_in"] = session.get("provisional_login", False)
         session["write_access"] = session.get("provisional_write_access", False)
         self._clear_provisional_login()
+        self.LoginAttempts = 0
 
     # -------------------------------------------------------------------------------
     # forget a password check that has not been completed with MFA, so the next
@@ -3684,6 +3712,7 @@ class GenServ(MySupport):
             session["write_access"] = write
             session["mfa_ok"] = True
             session["username"] = username
+            self.LoginAttempts = 0
             self.LogError("Passkey Login: " + username)
             return jsonify(status="ok")
         except Exception as e1:

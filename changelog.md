@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 - Fixed the Evolution three phase Current L3 value showing V instead of A
 - Cummins PCC1302: phase and average currents are now read in whole amps (they were shown 10 times too low), which also corrects the calculated power (thanks @millerchada)
 - Cummins PCC1302: power (kW) is now available over SNMP
+- Security: a web UI command with a parameter can no longer run a second command added to the parameter. A request to genmon now runs one command (an email subject can still hold several)
+- Fixed a maintenance journal note that contained a command name (e.g. clear_maint_log) running that command
+- Security: wrong MFA codes now count toward the login lockout even when the password is entered again before each code
+- Fixed LDAP login failing for every user when only one of ldap_admingroup and ldap_readonlygroup is set
+- Security: restoring a backup now refuses an archive with links or files outside genmon_backup/, or larger than 256 MB unpacked. genmonmaint.sh -t now returns an error when the restore fails
+- Fixed custom controller buttons: when several buttons are sent in one command, all of them now run (only the first ran). They are all checked before any runs, and a failed button stops the ones after it
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402

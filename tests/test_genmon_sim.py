@@ -375,8 +375,24 @@ class GenmonSimulatorTests(unittest.TestCase):
                   and not any(a in line for a in allowed)]
         self.assertEqual(errors, [], "errors in genmon.log")
 
+        # after the log check: the commands below may log validation errors
+        self.check_one_command_per_request(sim)
+
         if os.path.isdir(snapshots):
             self.check_snapshot(capture["name"], sim, snapshots)
+
+    def check_one_command_per_request(self, sim):
+        # a socket request runs one command: a JSON value with spaces reaches
+        # its handler whole, and text added to a value (genserv passes web UI
+        # parameters on, e.g. /cmd/power_log_json?power_log_json=1%20clear_maint_log)
+        # does not run a second command
+        entry = {"date": "11/02/2026 14:30", "type": "Repair", "hours": 120.5,
+                 "comment": "New battery clear_maint_log settime"}
+        self.assertEqual(sim.command("add_maint_log=" + json.dumps(entry)).strip(), "OK")
+        self.assertIn(entry["comment"], sim.command("get_maint_log_json"))
+        sim.command("power_log_json=1 clear_maint_log")
+        self.assertIn(entry["comment"], sim.command("get_maint_log_json"),
+                      "a second command in one socket request was run")
 
     def check_snapshot(self, name, sim, snapshots):
         current = sim.wait_until_steady(SNAPSHOT_COMMANDS)

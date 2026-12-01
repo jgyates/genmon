@@ -30,11 +30,14 @@
 
 import difflib
 import glob
+import io
 import json
 import os
 import re
 import sys
+import tarfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -274,6 +277,63 @@ class MaintenanceCommandTests(SettingsTestCase):
         with self.assertRaises(SystemExit):
             self.fixture.post_cmd("shutdown")
         self.assertEqual(self.fixture.shell_calls(), ["RUN sudo shutdown -h"])
+
+
+# -------------------------------------------------------------------------------
+class RestoreUploadTests(SettingsTestCase):
+    """Restoring a backup from the web UI: only files and folders in
+    genmon_backup/ are accepted, links are refused."""
+
+    @staticmethod
+    def archive(*members):
+        # members: (name, data) for a file, or (name, None, type, link) for a link
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for member in members:
+                info = tarfile.TarInfo(member[0])
+                if member[1] is None:
+                    info.type, info.linkname = member[2], member[3]
+                    tf.addfile(info)
+                else:
+                    info.size = len(member[1])
+                    tf.addfile(info, io.BytesIO(member[1]))
+        return buf.getvalue()
+
+    def upload(self, data):
+        return self.fixture.post(
+            "/upload", headers=self.fixture.csrf_headers(),
+            data={"file": (io.BytesIO(data), "genmon_backup.tar.gz")},
+            content_type="multipart/form-data")
+
+    def restore_calls(self):
+        return [c for c in self.fixture.shell_calls() if "genmonmaint.sh -t" in c]
+
+    def test_backup_restored(self):
+        r = self.upload(self.archive(("genmon_backup/genmon.conf", b"[GenMon]\n")))
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(len(self.restore_calls()), 1)
+
+    def test_refused(self):
+        conf = ("genmon_backup/genmon.conf", b"[GenMon]\n")
+        cases = {
+            "symlink": [conf, ("genmon_backup/mymail.conf", None, tarfile.SYMTYPE, "/etc/passwd")],
+            "hard link": [conf, ("genmon_backup/mymail.conf", None, tarfile.LNKTYPE, "genmon_backup/genmon.conf")],
+            "symlinked folder": [conf, ("genmon_backup/certs", None, tarfile.SYMTYPE, "/etc")],
+            "file outside genmon_backup": [conf, ("genserv.py", b"print('replaced')\n")],
+            "path traversal": [conf, ("genmon_backup/../genserv.py", b"x")],
+        }
+        for name, members in cases.items():
+            with self.subTest(name):
+                r = self.upload(self.archive(*members))
+                self.assertEqual(r.status_code, 400, r.get_data(as_text=True))
+                self.assertEqual(self.restore_calls(), [])
+
+    def test_too_large_unpacked(self):
+        with mock.patch.object(type(self.fixture.instance), "MAX_RESTORE_SIZE", 10):
+            r = self.upload(self.archive(("genmon_backup/genmon.conf", b"[GenMon]\nsitename = big\n")))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("too large", r.get_data(as_text=True))
+        self.assertEqual(self.restore_calls(), [])
 
 
 # -------------------------------------------------------------------------------

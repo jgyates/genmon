@@ -429,6 +429,16 @@ function restoregenmon() {
     sudo mv "$restore_file" ./temp_restore
     cd temp_restore || return 1
     sudo tar -xzf "$base_filename"
+    # only files and folders are restored: a link copied to the config folder
+    # would make genmon write its settings to the file the link points to
+    links=$(sudo find ./genmon_backup ! -type f ! -type d)
+    if [[ -n "$links" ]]; then
+      echo "ERROR: the backup contains links or special files, nothing was restored:"
+      echo "$links"
+      cd ..
+      sudo rm -r temp_restore
+      return 1
+    fi
     sudo cp -r ./genmon_backup/* "$config_path"
     cd ..
     sudo rm -r temp_restore
@@ -625,7 +635,8 @@ if [ "$backup_opt" = true ] ; then
 fi
 
 if [ "$restore_opt" = true ] ; then
-  restoregenmon
+  # an error status lets genserv report that the restore failed
+  restoregenmon || exit 1
 fi
 if [ "$log_opt" = true ] ; then
   archivelogs

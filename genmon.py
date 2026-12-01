@@ -960,7 +960,15 @@ class Monitor(MySupport):
                 "set_button_command": [self.Controller.SetCommandButton, (command,), True]
             }
 
-            CommandList = command.split(" ")
+            # an email subject may hold several commands separated by spaces
+            # ("generator: status maint"). A socket request is one command: only
+            # the first is run, so text added to a command's value (e.g.
+            # "power_log_json=1 clear_maint_log" from a web UI parameter) can not
+            # run a second command, and a JSON value with spaces is passed whole
+            # to its handler as before.
+            CommandList = [item for item in command.split(" ") if item.strip()]
+            if fromsocket:
+                CommandList = CommandList[:1]
         except Exception as e1:
             msgbody = "Error in ProcessCommand: " + str(e1)
             msgbody += self.EOM

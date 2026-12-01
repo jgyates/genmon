@@ -41,6 +41,10 @@ unicode = str
 
 
 class GeneratorController(MySupport):
+
+    # ExecuteCommandSequence's answer when the button's commands were sent
+    COMMAND_SENT = "The command was sent to the controller."
+
     # ---------------------GeneratorController::__init__-------------------------
     def __init__(
         self,
@@ -1142,6 +1146,9 @@ class GeneratorController(MySupport):
             
             with self.ModBus.CommAccessLock:
                 # put the lock here so if there are multiple commands they will be executed back to back
+                # every button is checked before any is run, so an invalid one
+                # does not leave the buttons before it done and the rest not
+                Sequences = []
                 for button_command in CommandSetList:
                     if not isinstance(button_command, dict) or not len(button_command):
                         self.LogError("Error on ExecuteRemoteCommand, expecting single dict: " + str(button_command))
@@ -1191,8 +1198,15 @@ class GeneratorController(MySupport):
                             self.LogError("Error in ExecuteRemoteCommand, invalid command in sequence: " + str(selected_command))
                             self.LogDebug(str(button_command))
                             return "Error in ExecuteRemoteCommand, invalid command in sequence"
-                    # execute the command selected_command
-                    return self.ExecuteCommandSequence(selected_command["command_sequence"])
+                    Sequences.append(selected_command["command_sequence"])
+
+                # run the buttons in order, stopping at one that fails
+                Result = "OK"
+                for Sequence in Sequences:
+                    Result = self.ExecuteCommandSequence(Sequence)
+                    if Result != self.COMMAND_SENT:
+                        break
+                return Result
 
         except Exception as e1:
             self.LogErrorLine("Error in ExecuteRemoteCommand: " + str(e1))
@@ -1307,7 +1321,7 @@ class GeneratorController(MySupport):
             self.LogErrorLine("Error in ExecuteCommandSequence: " + str(e1))
             self.LogDebug(str(command_sequence))
             return "Error in ExecuteCommandSequence"
-        return "The command was sent to the controller."
+        return self.COMMAND_SENT
 
     # ------------ GeneratorController:ProcessBitModifiers ----------------------
     def ProcessBitModifiers(self, entry, value, ReturnFloat = False):

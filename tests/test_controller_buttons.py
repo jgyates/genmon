@@ -81,8 +81,13 @@ class CommandButtonTestController(ButtonTestController):
         self.ModBus = _ModBus()
         self.ExecutedSequences = []
 
+    # a register whose sequence fails, to test a failed button
+    FailingReg = None
+
     def ExecuteCommandSequence(self, command_sequence):
         self.ExecutedSequences.append(command_sequence)
+        if command_sequence[0].get("reg") == self.FailingReg:
+            return "Command not found."
         return "The command was sent to the controller."
 
 
@@ -288,6 +293,46 @@ class TestExecuteRemoteCommand(unittest.TestCase):
         self.assertEqual(result, "The command was sent to the controller.")
         self.assertEqual(len(controller.ExecutedSequences), 1)
         self.assertEqual(controller.Errors, [])
+
+    # two register buttons, sent together in one set_button_command list
+    SECOND_BUTTON = {
+        "onewordcommand": "secondbutton",
+        "title": "Second Button",
+        "command_sequence": [{"reg": "0002", "reg_type": "holding", "value": "0002"}],
+    }
+
+    def two_buttons(self):
+        controller = CommandButtonTestController(
+            buttons=[dict(BUILT_IN_BUTTON), dict(self.SECOND_BUTTON)],
+            import_file_list=[], imported_buttons=[],
+        )
+        payload = [
+            {"onewordcommand": b["onewordcommand"], "command_sequence": b["command_sequence"]}
+            for b in (BUILT_IN_BUTTON, self.SECOND_BUTTON)
+        ]
+        return controller, payload
+
+    def test_every_button_in_the_list_runs(self):
+        controller, payload = self.two_buttons()
+        result = controller.SetCommandButton("set_button_command=" + json.dumps(payload))
+        self.assertEqual(result, "The command was sent to the controller.")
+        self.assertEqual([seq[0]["reg"] for seq in controller.ExecutedSequences], ["0001", "0002"])
+        self.assertEqual(controller.Errors, [])
+
+    def test_invalid_button_stops_the_whole_list(self):
+        controller, payload = self.two_buttons()
+        payload[1]["onewordcommand"] = "nosuchbutton"
+        result = controller.SetCommandButton("set_button_command=" + json.dumps(payload))
+        self.assertTrue(result.startswith("Error"), result)
+        # the first button was valid but is not run either
+        self.assertEqual(controller.ExecutedSequences, [])
+
+    def test_failed_button_stops_the_rest(self):
+        controller, payload = self.two_buttons()
+        controller.FailingReg = "0001"
+        result = controller.SetCommandButton("set_button_command=" + json.dumps(payload))
+        self.assertEqual(result, "Command not found.")
+        self.assertEqual([seq[0]["reg"] for seq in controller.ExecutedSequences], ["0001"])
 
 
 if __name__ == "__main__":
