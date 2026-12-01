@@ -146,16 +146,16 @@
     "Voltage L3-L1": "0 V"
    },
    {
-    "Current L1": "0.00 A"
+    "Current L1": "0 A"
    },
    {
-    "Current L2": "0.00 A"
+    "Current L2": "0 A"
    },
    {
-    "Current L3": "0.00 A"
+    "Current L3": "0 A"
    },
    {
-    "Average Current": "0.00 A"
+    "Average Current": "0 A"
    },
    {
     "Power": "0.00 kW"

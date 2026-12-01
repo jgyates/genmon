@@ -108,22 +108,22 @@
         "0019": {
             "length": 2,
             "text": "Current L1",
-            "comment": "40026 x0.1 A"
+            "comment": "40026 A"
         },
         "001a": {
             "length": 2,
             "text": "Current L2",
-            "comment": "40027 x0.1 A"
+            "comment": "40027 A"
         },
         "001b": {
             "length": 2,
             "text": "Current L3",
-            "comment": "40028 x0.1 A"
+            "comment": "40028 A"
         },
         "001c": {
             "length": 2,
             "text": "Average Current",
-            "comment": "40029 x0.1 A"
+            "comment": "40029 A"
         },
         "002a": {
             "length": 2,
@@ -510,36 +510,32 @@
         {
             "reg": "0019",
             "mask": "ffff",
-            "multiplier": 0.1,
-            "type": "float",
-            "round": 1,
+            "multiplier": 1,
+            "type": "int",
             "title": "Current L1",
             "units": "A"
         },
         {
             "reg": "001a",
             "mask": "ffff",
-            "multiplier": 0.1,
-            "type": "float",
-            "round": 1,
+            "multiplier": 1,
+            "type": "int",
             "title": "Current L2",
             "units": "A"
         },
         {
             "reg": "001b",
             "mask": "ffff",
-            "multiplier": 0.1,
-            "type": "float",
-            "round": 1,
+            "multiplier": 1,
+            "type": "int",
             "title": "Current L3",
             "units": "A"
         },
         {
             "reg": "001c",
             "mask": "ffff",
-            "multiplier": 0.1,
-            "type": "float",
-            "round": 1,
+            "multiplier": 1,
+            "type": "int",
             "title": "Average Current",
             "units": "A"
         },
@@ -552,10 +548,10 @@
                 {"reg": "0bb9", "mask": "ffff", "type": "int", "title": "Phase", "comment": "43002 0=Single Phase 1=Three Phase"},
                 {"reg": "power_factor", "reg_type": "config", "type": "float", "multiplier": 1, "default": 0.9, "title": "Power Factor", "comment": "three phase only: genmon.conf power_factor, 0.9 if not set"},
                 {"reg": "0015", "mask": "ffff", "type": "int", "title": "Voltage L1-L2", "comment": "40022"},
-                {"reg": "0019", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L1", "comment": "40026"},
-                {"reg": "001a", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L2", "comment": "40027"},
+                {"reg": "0019", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L1", "comment": "40026"},
+                {"reg": "001a", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L2", "comment": "40027"},
                 {"reg": "0018", "mask": "ffff", "type": "int", "title": "Average L-L Voltage", "comment": "40025"},
-                {"reg": "001c", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Average Current", "comment": "40029"}
+                {"reg": "001c", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Average Current", "comment": "40029"}
             ],
             "exec": "exec_out = round(((({2} * ({3} + {4}) / 2.0) if {0} == 0 else (1.7320508 * {5} * {6} * {1}))) / 1000.0, 2)"
         },
@@ -758,10 +754,10 @@
                 {"reg": "0bb9", "mask": "ffff", "type": "int", "title": "Phase", "comment": "43002 0=Single Phase 1=Three Phase"},
                 {"reg": "power_factor", "reg_type": "config", "type": "float", "multiplier": 1, "default": 0.9, "title": "Power Factor", "comment": "three phase only: genmon.conf power_factor, 0.9 if not set"},
                 {"reg": "0015", "mask": "ffff", "type": "int", "title": "Voltage L1-L2", "comment": "40022"},
-                {"reg": "0019", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L1", "comment": "40026"},
-                {"reg": "001a", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L2", "comment": "40027"},
+                {"reg": "0019", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L1", "comment": "40026"},
+                {"reg": "001a", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L2", "comment": "40027"},
                 {"reg": "0018", "mask": "ffff", "type": "int", "title": "Average L-L Voltage", "comment": "40025"},
-                {"reg": "001c", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Average Current", "comment": "40029"}
+                {"reg": "001c", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Average Current", "comment": "40029"}
             ],
             "exec": "exec_out = round(((({2} * ({3} + {4}) / 2.0) if {0} == 0 else (1.7320508 * {5} * {6} * {1}))) / 1000.0, 2)",
             "sensor": "power",
@@ -777,10 +773,10 @@
             {"reg": "0bb9", "mask": "ffff", "type": "int", "title": "Phase", "comment": "43002 0=Single Phase 1=Three Phase"},
             {"reg": "power_factor", "reg_type": "config", "type": "float", "multiplier": 1, "default": 0.9, "title": "Power Factor", "comment": "three phase only: genmon.conf power_factor, 0.9 if not set"},
             {"reg": "0015", "mask": "ffff", "type": "int", "title": "Voltage L1-L2", "comment": "40022"},
-            {"reg": "0019", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L1", "comment": "40026"},
-            {"reg": "001a", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Current L2", "comment": "40027"},
+            {"reg": "0019", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L1", "comment": "40026"},
+            {"reg": "001a", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Current L2", "comment": "40027"},
             {"reg": "0018", "mask": "ffff", "type": "int", "title": "Average L-L Voltage", "comment": "40025"},
-            {"reg": "001c", "mask": "ffff", "multiplier": 0.1, "type": "float", "title": "Average Current", "comment": "40029"}
+            {"reg": "001c", "mask": "ffff", "multiplier": 1, "type": "int", "title": "Average Current", "comment": "40029"}
         ],
         "exec": "exec_out = round(((({2} * ({3} + {4}) / 2.0) if {0} == 0 else (1.7320508 * {5} * {6} * {1}))) / 1000.0, 2)"
     },

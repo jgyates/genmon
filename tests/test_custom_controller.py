@@ -456,7 +456,7 @@ class CumminsPCC1302Tests(ControllerTestCase):
         "0010": 0,       # 40017 extended annunciation
         "0011": 120, "0012": 120, "0013": 120,          # L-N volts
         "0015": 208, "0016": 208, "0017": 208, "0018": 208,  # L-L volts
-        "0019": 523, "001a": 500, "001b": 510, "001c": 511,  # x0.1 A
+        "0019": 52, "001a": 50, "001b": 51, "001c": 51,  # whole amps (doc: x0.1)
         "002a": 18,      # 40043 kVA
         "002b": 600,     # 40044 x0.1 Hz
         "003c": 138,     # 40061 x0.1 V
@@ -504,8 +504,10 @@ class CumminsPCC1302Tests(ControllerTestCase):
         self.assertEqual(status["NFPA 110 Annunciation"], "Genset Running, Genset Supplying Load")
         self.assertEqual(status["Extended Annunciation"], "None")
         self.assertEqual(status["Voltage L1-L2"], "208 V")
-        self.assertEqual(status["Current L1"], "52.30 A")
-        self.assertEqual(status["Average Current"], "51.10 A")
+        self.assertEqual(status["Current L1"], "52 A")
+        self.assertEqual(status["Average Current"], "51 A")
+        # sqrt(3) x 208 V x 51 A x 0.9
+        self.assertEqual(status["Power"], "16.54 kW")
         self.assertEqual(status["Output"], "18 kVA")
         self.assertEqual(status["Frequency"], "60.00 Hz")
         self.assertEqual(status["Engine Speed"], "1800 RPM")
@@ -517,6 +519,13 @@ class CumminsPCC1302Tests(ControllerTestCase):
         self.assertNotIn("Genset State", status)
         self.assertEqual(c.GetBaseStatus(), "RUNNING")
         self.assertEqual(c.GetVoltageOutput(), 208)
+        self.assertEqual(self.code_errors(), [])
+
+    def test_power_single_phase(self):
+        # 43002 = 0: V(L1-L2) x (I1 + I2) / 2, currents in whole amps
+        c = self.pcc(self.registers(**{"0bb9": 0, "0015": 240, "0019": 40, "001a": 42}))
+        status = self.flat(c.DisplayStatus(DictOut=True)["Status"])
+        self.assertEqual(status["Power"], "9.84 kW")
         self.assertEqual(self.code_errors(), [])
 
     def test_maintenance(self):

@@ -1,6 +1,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## 2.0.5 -2026-12-01
+- Cummins PCC1302: phase and average currents are now read in whole amps (they were shown 10 times too low), which also corrects the calculated power (thanks @millerchada)
+- Cummins PCC1302: power (kW) is now available over SNMP
+
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402
 - Web UI security updates (thanks @MichaelB2018 and @skipfire)
