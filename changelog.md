@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - Fixed LDAP login failing for every user when only one of ldap_admingroup and ldap_readonlygroup is set
 - Security: restoring a backup now refuses an archive with links or files outside genmon_backup/, or larger than 256 MB unpacked. genmonmaint.sh -t now returns an error when the restore fails
 - Fixed custom controller buttons: when several buttons are sent in one command, all of them now run (only the first ran). They are all checked before any runs, and a failed button stops the ones after it
+- Added model ID for Power Zone 200 18kw
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402
