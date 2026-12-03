@@ -69,6 +69,7 @@ class MyOID(MySupport):
         default=None,
         keywords=[],
         log=None,
+        alt_keywords=None,
     ):
         self.log = log
         self.name = name
@@ -76,6 +77,9 @@ class MyOID(MySupport):
         self.return_type = return_type
         self.value = default
         self.keywords = keywords
+        # other keyword lists that also match this OID (e.g. a value that has
+        # another name on single phase units)
+        self.alt_keywords = alt_keywords if alt_keywords else []
         self.birthday = time.time()
         if return_type == str:
             pass
@@ -326,8 +330,8 @@ class GenSNMP(MySupport):
                 return None
 
             for mib in self.mibKeywordOrder:
-                if len(mib.keywords):
-                    if all(x in path for x in mib.keywords):
+                for keywords in [mib.keywords] + mib.alt_keywords:
+                    if len(keywords) and all(x in path for x in keywords):
                         self.LogDebug(str(mib.name))
                         return mib.name
             return None
@@ -350,7 +354,7 @@ class GenSNMP(MySupport):
             self.LogErrorLine("Error in GetData: " + str(e1))
 
     # ----------  GenSNMP::AddOID -----------------------------------------------
-    def AddOID(self, id, return_type, description, default, keywords):
+    def AddOID(self, id, return_type, description, default, keywords, alt_keywords=None):
 
         self.mibData.append(
             MyOID(
@@ -360,6 +364,7 @@ class GenSNMP(MySupport):
                 default,
                 keywords,
                 log=self.log,
+                alt_keywords=alt_keywords,
             )
         )
 
@@ -571,7 +576,8 @@ class GenSNMP(MySupport):
                 OID = list(eval(entry["oid"]))
                 if ControllerID != None:
                     OID.insert(0,ControllerID)
-                self.AddOID(tuple(OID), return_type, entry["description"], default,entry["keywords"])
+                self.AddOID(tuple(OID), return_type, entry["description"], default,entry["keywords"],
+                    entry.get("alt_keywords"))
             return True
         except Exception as e1:
             self.LogErrorLine(f"Error parsing {name} SNMP data: " + str(e1))

@@ -205,6 +205,23 @@ class SNMPTests(unittest.TestCase):
         self.assertEqual(self.get(BASE + (1, 1, 0, 8, 2)), "40.00")
         self.assertEqual(self.get(BASE + (1, 1, 0, 8, 3)), "30.00")
 
+    def test_alt_keywords(self):
+        # data/mib/h_100.json: the generator voltages are named L1-N, L2-N,
+        # L1-L2 on a single phase H-100 (alt_keywords) and A-B, B-C, C-A on a
+        # three phase one; both go to the same OIDs (2.0.0.19 - 21)
+        for names, values in [(["L1-N", "L2-N", "L1-L2"], ["122 V", "123 V", "245 V"]),
+                              (["A-B", "B-C", "C-A"], ["480 V", "481 V", "482 V"])]:
+            with self.subTest(names=names):
+                fixture = self.start(controller="H-100 Controller, PM-DCP Release 3.5D , HW00",
+                                     genmon_conf={"controllertype": "h_100"})
+                status = {"Status": [{"Engine": [
+                    {"Voltage " + name: value} for name, value in zip(names, values)]}]}
+                fixture.state["answers"]["status_json"] = json.dumps(status)
+                self.poll()
+                self.assertEqual(self.addon.ControllerSelected, "h_100")
+                for index, value in enumerate(values):
+                    self.assertEqual(self.get(BASE + (2, 0, 0, 19 + index)), value)
+
     def test_unknown_oid(self):
         self.start()
         varbinds, status = self.request([BASE + (9, 9, 9)])

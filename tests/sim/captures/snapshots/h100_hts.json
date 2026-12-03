@@ -199,6 +199,9 @@
     "Service": [
      {
       "Total Run Hours": "208.80"
+     },
+     {
+      "Total kW Hours": "508.00 kWh"
      }
     ]
    },
@@ -380,13 +383,13 @@
       "Average Current": "0 A"
      },
      {
-      "Voltage A-B": "0 V"
+      "Voltage L1-N": "0 V"
      },
      {
-      "Voltage B-C": "0 V"
+      "Voltage L2-N": "0 V"
      },
      {
-      "Voltage C-A": "0 V"
+      "Voltage L1-L2": "0 V"
      },
      {
       "Average Voltage": "0 V"
@@ -431,13 +434,13 @@
       "Utility Frequency": "59.99 Hz"
      },
      {
-      "Utility Voltage A-B": "122 V"
+      "Utility Voltage L1-N": "122 V"
      },
      {
-      "Utility Voltage B-C": "122 V"
+      "Utility Voltage L2-N": "122 V"
      },
      {
-      "Utility Voltage C-A": "245 V"
+      "Utility Voltage L1-L2": "245 V"
      },
      {
       "Average Utility Voltage": "244 V"

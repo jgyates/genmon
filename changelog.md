@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
 - Security: restoring a backup now refuses an archive with links or files outside genmon_backup/, or larger than 256 MB unpacked. genmonmaint.sh -t now returns an error when the restore fails
 - Fixed custom controller buttons: when several buttons are sent in one command, all of them now run (only the first ran). They are all checked before any runs, and a failed button stops the ones after it
 - Added model ID for Power Zone 200 18kw
+- H-100: on single phase units the generator voltages and the HTS/MTS/STS switch utility voltages are now named L1-N, L2-N and L1-L2 (they were named A-B, B-C and C-A, but the controller reports line to neutral and line to line on single phase). MQTT topics and Home Assistant entities for these values change name on single phase units; the SNMP OIDs are unchanged (SNMP MIB entries can now list "alt_keywords")
+- H-100: the controller's total kW hours are now shown in Maintenance > Service, when the controller provides them
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402

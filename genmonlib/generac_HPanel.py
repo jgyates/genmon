@@ -2442,6 +2442,11 @@ class HPanel(GeneratorController):
             Maintenance["Maintenance"].append({"Service": Service})
 
             Service.append({"Total Run Hours": self.GetRunHours()})
+            KWHours = self.GetKWHours()
+            if KWHours is not None:
+                Service.append(
+                    {"Total kW Hours": self.ValueOut(KWHours, "kWh", JSONNum)}
+                )
 
             IOStatus = []
             Maintenance["Maintenance"].append({"I/O Status": IOStatus})
@@ -2491,6 +2496,7 @@ class HPanel(GeneratorController):
             Battery = []
             Line = []
             Time = []
+            Labels = self.VoltageLabels()
 
             Status["Status"].append({"Engine": Engine})
             Status["Status"].append({"Alarms": Alarms})
@@ -2700,7 +2706,7 @@ class HPanel(GeneratorController):
             )
             Engine.append(
                 {
-                    "Voltage A-B": self.ValueOut(
+                    "Voltage " + Labels[0]: self.ValueOut(
                         self.GetParameter(
                             self.Reg.VOLTS_PHASE_A_B[REGISTER], ReturnInt=True
                         ),
@@ -2711,7 +2717,7 @@ class HPanel(GeneratorController):
             )
             Engine.append(
                 {
-                    "Voltage B-C": self.ValueOut(
+                    "Voltage " + Labels[1]: self.ValueOut(
                         self.GetParameter(
                             self.Reg.VOLTS_PHASE_B_C[REGISTER], ReturnInt=True
                         ),
@@ -2722,7 +2728,7 @@ class HPanel(GeneratorController):
             )
             Engine.append(
                 {
-                    "Voltage C-A": self.ValueOut(
+                    "Voltage " + Labels[2]: self.ValueOut(
                         self.GetParameter(
                             self.Reg.VOLTS_PHASE_C_A[REGISTER], ReturnInt=True
                         ),
@@ -2827,7 +2833,7 @@ class HPanel(GeneratorController):
 
                     Line.append(
                         {
-                            "Utility Voltage A-B": self.ValueOut(
+                            "Utility Voltage " + Labels[0]: self.ValueOut(
                                 self.GetParameter(
                                     self.Reg.EXT_SW_UTILITY_VOLTS_AB[REGISTER],
                                     ReturnInt=True,
@@ -2839,7 +2845,7 @@ class HPanel(GeneratorController):
                     )
                     Line.append(
                         {
-                            "Utility Voltage B-C": self.ValueOut(
+                            "Utility Voltage " + Labels[1]: self.ValueOut(
                                 self.GetParameter(
                                     self.Reg.EXT_SW_UTILITY_VOLTS_BC[REGISTER],
                                     ReturnInt=True,
@@ -2851,7 +2857,7 @@ class HPanel(GeneratorController):
                     )
                     Line.append(
                         {
-                            "Utility Voltage C-A": self.ValueOut(
+                            "Utility Voltage " + Labels[2]: self.ValueOut(
                                 self.GetParameter(
                                     self.Reg.EXT_SW_UTILITY_VOLTS_CA[REGISTER],
                                     ReturnInt=True,
@@ -3285,6 +3291,33 @@ class HPanel(GeneratorController):
     # ------------ GeneratorController:GetRunHours ------------------------------
     def GetRunHours(self):
         return self.GetParameter(self.Reg.ENGINE_HOURS[REGISTER], "", 10.0)
+
+    # ------------------- HPanel::VoltageLabels ---------------------------------
+    def VoltageLabels(self):
+        # the three voltage registers (generator and HTS/MTS/STS switch) hold
+        # A-B, B-C, C-A on a three phase unit, and L1-N, L2-N, L1-L2 on a single
+        # phase unit (Generac H-Panel Modbus map)
+        if self.Phase == "Unknown":
+            self.GetGeneratorSettings()
+        if self.Phase == "1":
+            return ["L1-N", "L2-N", "L1-L2"]
+        return ["A-B", "B-C", "C-A"]
+
+    # ------------------- HPanel::GetKWHours ------------------------------------
+    def GetKWHours(self):
+        # Engine_kW_Hours_Now (register 0x240): two UINT32 words, high word
+        # first, in kWh * 10. None when the controller does not give it (not
+        # read, all 0xff, or zero: controllers without the counter)
+        try:
+            Value = self.GetParameterStringValue(
+                RegisterStringEnum.ENGINE_KW_HOURS[REGISTER]
+            )
+            if len(Value) != 16 or Value.lower() in ("f" * 16, "0" * 16):
+                return None
+            return round(int(Value, 16) / 10.0, 1)
+        except Exception as e1:
+            self.LogErrorLine("Error in GetKWHours: " + str(e1))
+            return None
 
     # ------------------- HPanel::DisplayOutage ---------------------------------
     def DisplayOutage(self, DictOut=False, JSONNum=False):

@@ -1191,7 +1191,7 @@ h1voltageAB OBJECT-TYPE
  MAX-ACCESS read-only
  STATUS current
  DESCRIPTION
-  "(H100) The generator's voltage between A and B outputs."
+  "(H100) The generator's voltage between A and B outputs (L1 to neutral on a single phase unit)."
  ::= { h1engine 19 }
 
 h1voltageBC OBJECT-TYPE
@@ -1199,7 +1199,7 @@ h1voltageBC OBJECT-TYPE
  MAX-ACCESS read-only
  STATUS current
  DESCRIPTION
-  "(H100) The generator's voltage between B and C outputs."
+  "(H100) The generator's voltage between B and C outputs (L2 to neutral on a single phase unit)."
  ::= { h1engine 20 }
 
 h1voltageCA OBJECT-TYPE
@@ -1207,7 +1207,7 @@ h1voltageCA OBJECT-TYPE
  MAX-ACCESS read-only
  STATUS current
  DESCRIPTION
-  "(H100) The generator's voltage between C and A outputs."
+  "(H100) The generator's voltage between C and A outputs (L1 to L2 on a single phase unit)."
  ::= { h1engine 21 }
 
 h1avgVoltage OBJECT-TYPE

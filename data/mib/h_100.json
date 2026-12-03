@@ -145,7 +145,8 @@
             "integer": true,
             "description": "VoltageAB",
             "default": " ",
-            "keywords": ["Status/Engine", "Voltage A-B"]
+            "keywords": ["Status/Engine", "Voltage A-B"],
+            "alt_keywords": [["Status/Engine", "Voltage L1-N"]]
         },
         {
             "oid": "0, 0, 20",
@@ -153,7 +154,8 @@
             "integer": true,
             "description": "VoltageBC",
             "default": " ",
-            "keywords": ["Status/Engine", "Voltage B-C"]
+            "keywords": ["Status/Engine", "Voltage B-C"],
+            "alt_keywords": [["Status/Engine", "Voltage L2-N"]]
         },
         {
             "oid": "0, 0, 21",
@@ -161,7 +163,8 @@
             "integer": true,
             "description": "VoltageCA",
             "default": " ",
-            "keywords": ["Status/Engine", "Voltage C-A"]
+            "keywords": ["Status/Engine", "Voltage C-A"],
+            "alt_keywords": [["Status/Engine", "Voltage L1-L2"]]
         },
         {
             "oid": "0, 0, 22",

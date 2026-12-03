@@ -45,8 +45,14 @@ If the OID says:                       Then it will work on:
 (Any controller) or (Generic)          Any controller that works with GenMon.
 
 Be aware, some OIDs may not return data, even with the correct controller.
-A single phase H100 controller will not return data for GenMon-MIB::VoltageBC
-as that OID only populates for 3-phase generators.
+On a single phase H100 controller GenMon-MIB::h1voltageAB, h1voltageBC and
+h1voltageCA return the L1 to neutral, L2 to neutral and L1 to L2 voltages.
+
+The controller files in this directory (e.g. h_100.json) give each OID the
+"keywords" that must all be in a status path for its value. An entry can also
+have "alt_keywords", a list of other keyword lists that match the same OID,
+e.g. [["Status/Engine", "Voltage L1-N"]] for a value that has another name on
+single phase units.
 
 
 
