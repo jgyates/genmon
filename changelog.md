@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402
 - Web UI security updates (thanks @MichaelB2018 and @skipfire)
+- Security: when the web UI uses HTTPS, genmon now accepts socket connections (port 9082) only from the same system, unless "Allow LAN access to genmon" (allow_local_access) is enabled. Add ons on the same system should leave monitor_address empty; an add on that uses the system's LAN address or hostname, or runs on another computer, needs allow_local_access enabled (#1602)
 - Added Ambient Temp gauge for Evo 2.0
 - Maintenance updates for some older addon program to convert to a class architecture
 - Maintenance updates for genserv.py to convert to a class architecture

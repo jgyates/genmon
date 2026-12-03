@@ -67,7 +67,15 @@ class ClientInterface(MyCommon):
             except Exception as e1:
                 retries += 1
                 if retries >= self.max_reties:
-                    self.LogErrorLine("Error: Connect : " + str(e1))
+                    # name the address: a refused connection usually means the
+                    # add on's monitor_address or port does not match where
+                    # genmon listens (only 127.0.0.1 with HTTPS, unless
+                    # allow_local_access is enabled)
+                    self.LogErrorLine(
+                        "Error: Connect to genmon at "
+                        + str(self.host) + ":" + str(self.port)
+                        + " : " + str(e1)
+                    )
                     self.console.error("Genmon not loaded.")
                     sys.exit(1)
                 else:
