@@ -1978,6 +1978,14 @@ input, select, textarea { font: inherit; color: inherit; }
   opacity: 0.6; cursor: pointer;
 }
 
+/* ---------- 24 hour time inputs (TimeInput in genmon.js) ---- */
+.time24 { display: flex; align-items: center; gap: 4px; }
+.time24 .form-select { flex: 1 1 0; min-width: 4.5em; }
+.time24-sep { font-weight: 600; color: var(--text-2); }
+.datetime24 { display: flex; gap: 8px; flex-wrap: wrap; }
+.datetime24 .input-icon-wrap { flex: 2 1 10em; }
+.datetime24 .time24 { flex: 1 1 9em; }
+
 /* ---------- Animations -------------------------------------- */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }

@@ -102,6 +102,7 @@ class Monitor(MySupport):
         self.WeatherAPIKey = None
         self.WeatherLocation = None
         self.UseMetric = False
+        self.Use24HourTime = False
         self.WeatherMinimum = True
         self.DisableWeather = False
         self.MyWeather = None
@@ -434,6 +435,10 @@ class Monitor(MySupport):
                 self.UseMetric = self.config.ReadValue(
                     "metricweather", return_type=bool
                 )
+
+            self.Use24HourTime = self.config.ReadValue(
+                "use24hourtime", return_type=bool, default=False
+            )
 
             if self.config.HasOption("minimumweatherinfo"):
                 self.WeatherMinimum = self.config.ReadValue(
@@ -1248,6 +1253,8 @@ class Monitor(MySupport):
         StartInfo["version"] = ProgramDefaults.GENMON_VERSION
         StartInfo["code_hash"] = getattr(self, "CodeHash", "Unknown")
         StartInfo["sitename"] = self.SiteName
+        # the web UI shows times as 24 hour time (clocks, time inputs)
+        StartInfo["use24hourtime"] = getattr(self, "Use24HourTime", False)
         StartInfo["install"] = self.InstallTime
         StartInfo["python"] = (
             str(sys.version_info.major) + "." + str(sys.version_info.minor)

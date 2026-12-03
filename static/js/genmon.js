@@ -759,6 +759,73 @@ var Nav = {
 };
 
 /* ============================================================
+   TIME INPUTS
+   Browsers show <input type="time"> and "datetime-local" in 12 or 24 hour
+   time from the computer's locale, and a page cannot change that. When
+   "Use 24 Hour Time" is set, the time is two selects (hour 00-23, minute)
+   instead. Values are always "HH:MM" and "YYYY-MM-DDTHH:MM".
+   ============================================================ */
+var TimeInput = {
+  _options: function(count, selected) {
+    var h = '';
+    for (var i = 0; i < count; i++) {
+      var v = String(i).padStart(2, '0');
+      h += '<option value="' + v + '"' + (i === selected ? ' selected' : '') + '>' + v + '</option>';
+    }
+    return h;
+  },
+  /* a time field with the given id and "HH:MM" value */
+  html: function(id, value) {
+    value = value || '00:00';
+    if (!S.use24Hour)
+      return '<input class="form-input" type="time" id="' + id + '" value="' + esc(value) + '">';
+    var t = value.split(':');
+    return '<div class="time24" id="' + id + '">' +
+      '<select class="form-select" id="' + id + '-h" aria-label="Hour">' + TimeInput._options(24, parseInt(t[0], 10) || 0) + '</select>' +
+      '<span class="time24-sep">:</span>' +
+      '<select class="form-select" id="' + id + '-m" aria-label="Minute">' + TimeInput._options(60, parseInt(t[1], 10) || 0) + '</select></div>';
+  },
+  get: function(id) {
+    var $el = $('#' + id);
+    if ($el.is('input')) return $el.val();
+    return $('#' + id + '-h').val() + ':' + $('#' + id + '-m').val();
+  },
+  set: function(id, value) {
+    var $el = $('#' + id);
+    if ($el.is('input')) { $el.val(value); return; }
+    var t = (value || '00:00').split(':');
+    $('#' + id + '-h').val(String(parseInt(t[0], 10) || 0).padStart(2, '0'));
+    $('#' + id + '-m').val(String(parseInt(t[1], 10) || 0).padStart(2, '0'));
+  }
+};
+
+/* a date and time field ("YYYY-MM-DDTHH:MM") with the calendar icon */
+var DateTimeInput = {
+  html: function(id, value, calIcon) {
+    value = value || '';
+    if (!S.use24Hour)
+      return '<div class="input-icon-wrap">' + calIcon +
+        '<input class="form-input input-with-icon" type="datetime-local" id="' + id + '" value="' + esc(value) + '"></div>';
+    var dt = value.split('T');
+    return '<div class="datetime24"><div class="input-icon-wrap">' + calIcon +
+      '<input class="form-input input-with-icon" type="date" id="' + id + '" value="' + esc(dt[0] || '') + '"></div>' +
+      TimeInput.html(id + '-t', dt[1] || '00:00') + '</div>';
+  },
+  get: function(id) {
+    var $el = $('#' + id);
+    if ($el.attr('type') !== 'date') return $el.val();
+    return $el.val() + 'T' + TimeInput.get(id + '-t');
+  },
+  set: function(id, value) {
+    var $el = $('#' + id);
+    if ($el.attr('type') !== 'date') { $el.val(value); return; }
+    var dt = (value || '').split('T');
+    $el.val(dt[0] || '');
+    TimeInput.set(id + '-t', dt[1] || '00:00');
+  }
+};
+
+/* ============================================================
    ROUTER
    ============================================================ */
 var Router = {
@@ -3522,7 +3589,7 @@ var Pages = {
             return '<option>'+d+'</option>';
           }).join('') + '</select></div>' +
           '<div class="form-group"><label class="form-label">Time</label>' +
-          '<input class="form-input" type="time" id="ex-time" value="12:00"></div>' +
+          TimeInput.html('ex-time', '12:00') + '</div>' +
           '<div class="form-group"><label class="form-label">Frequency</label>' +
           '<select class="form-select" id="ex-freq">' +
           '<option>Weekly</option><option>Biweekly</option><option>Monthly</option></select></div></div>';
@@ -3603,7 +3670,7 @@ var Pages = {
       /* ── Save exercise ── */
       $('#ex-save').on('click', function() {
         if (info.LoginActive && !S.writeAccess) { Modal.alert('Denied','Write access required.'); return; }
-        var val = $('#ex-day').val()+','+$('#ex-time').val()+','+$('#ex-freq').val();
+        var val = $('#ex-day').val()+','+TimeInput.get('ex-time')+','+$('#ex-freq').val();
         API.set('setexercise', val).done(function(){ Modal.alert('Saved','Exercise schedule updated.'); })
           .fail(function(){ Modal.alert('Error','Failed to save.'); });
         if (info.WriteQuietMode) API.set('setquiet', $('#ex-quiet').is(':checked')?'On':'Off');
@@ -3682,7 +3749,7 @@ var Pages = {
         var ei = d.ExerciseInfo;
         if (ei.Day) $('#ex-day').val(ei.Day);
         if (ei.Hour != null && ei.Minute != null)
-          $('#ex-time').val(String(ei.Hour).padStart(2,'0')+':'+String(ei.Minute).padStart(2,'0'));
+          TimeInput.set('ex-time', String(ei.Hour).padStart(2,'0')+':'+String(ei.Minute).padStart(2,'0'));
         if (ei.Frequency) $('#ex-freq').val(ei.Frequency);
         if (ei.QuietMode === 'On') $('#ex-quiet').prop('checked', true);
         /* show current schedule text */
@@ -4390,8 +4457,7 @@ var Pages = {
       h += '<div class="card mb-2"><div class="card-header">' + icon('plus') + ' New Entry</div><div class="card-body">' +
         '<div class="form-row">' +
         '<div class="form-group"><label class="form-label">Date</label>' +
-        '<div class="input-icon-wrap">' + calIcon +
-        '<input class="form-input input-with-icon" type="datetime-local" id="j-date"></div></div>' +
+        DateTimeInput.html('j-date', '', calIcon) + '</div>' +
         '<div class="form-group"><label class="form-label">Type</label>' +
         '<select class="form-select" id="j-type"><option>Maintenance</option><option>Repair</option>' +
         '<option>Check</option><option>Observation</option><option>Note</option></select></div>' +
@@ -4430,7 +4496,7 @@ var Pages = {
 
       /* datetime-local wants local time; toISOString() is UTC, so shift by the offset first */
       var _now = new Date();
-      $('#j-date').val(new Date(_now.getTime() - _now.getTimezoneOffset() * 60000).toISOString().slice(0,16));
+      DateTimeInput.set('j-date', new Date(_now.getTime() - _now.getTimezoneOffset() * 60000).toISOString().slice(0,16));
 
       /* Auto-fill engine hours from the global polling data */
       if (S.runHours) {
@@ -4438,7 +4504,7 @@ var Pages = {
       }
 
       $('#j-add').on('click', function() {
-        var d = new Date($('#j-date').val());
+        var d = new Date(DateTimeInput.get('j-date'));
         var entry = {
           date: String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+'/'+
                 d.getFullYear()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),
@@ -4557,8 +4623,7 @@ var Pages = {
         '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
       var cmt = (e.comment||'').replace(/<br\s*\/?>/gi, '\n');
       var body = '<div class="form-group"><label class="form-label">Date</label>' +
-        '<div class="input-icon-wrap">' + calIcon +
-        '<input class="form-input input-with-icon" type="datetime-local" id="je-date" value="'+esc(dtVal)+'"></div></div>' +
+        DateTimeInput.html('je-date', dtVal, calIcon) + '</div>' +
         '<div class="form-group"><label class="form-label">Type</label>' +
         '<select class="form-select" id="je-type">' +
         ['Maintenance','Repair','Check','Observation','Note'].map(function(t){
@@ -4573,7 +4638,7 @@ var Pages = {
         {text:'Save', cls:'btn-primary', action:'save'}
       ]).onAction(function(a) {
         if (a !== 'save') return;
-        var d = new Date($('#je-date').val());
+        var d = new Date(DateTimeInput.get('je-date'));
         if (isNaN(d.getTime())) { Modal.alert('Error','Please enter a valid date.'); return; }
         var entry = {
           date: String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+'/'+
@@ -6946,10 +7011,8 @@ function init() {
         });
       }
 
-      /* Fetch the 24-hour clock setting */
-      API.get('settings', 8000).done(function(sd){
-        if (sd && sd.use24hourtime) S.use24Hour = (sd.use24hourtime[3] === true || sd.use24hourtime[3] === 'true');
-      });
+      /* 24 hour time for the clocks and the time inputs */
+      S.use24Hour = (data.use24hourtime === true || data.use24hourtime === 'true');
 
       Nav.build(data.pages);
       $('#loader').removeClass('active');
