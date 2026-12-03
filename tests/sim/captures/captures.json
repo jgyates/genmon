@@ -51,6 +51,19 @@
       "fueltype": "Natural Gas"
     },
     {
+      "name": "h100_hts",
+      "file": "h100_hts.json",
+      "controllertype": "h_100",
+      "address": "64",
+      "model": "Generac H-100 Industrial Generator",
+      "nominalkw": "70",
+      "controller": "H-100",
+      "fueltype": "Natural Gas",
+      "settings": {
+        "hts_transfer_switch": "True"
+      }
+    },
+    {
       "name": "powerzone",
       "file": "powerzone.json",
       "controllertype": "powerzone_pro",
