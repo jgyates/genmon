@@ -2046,6 +2046,9 @@ class GenServ(MySupport):
                 smtpauth_disable=smtpauth_disable,
                 use_html=use_html,
                 verify_cert=verify_cert,
+                use_24_hour_time=self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
+                    "use24hourtime", return_type=bool, default=False
+                ),
             )
             return jsonify({"message": ReturnMessage})
         except Exception as e1:

@@ -151,6 +151,18 @@ class DiscoveryTests(HomeAssistantTestCase):
         self.assertIsNone(self.discovery(fixture, "sensor", "power_leg1"))
         self.assertIsNotNone(self.discovery(fixture, "sensor", "utility_voltage"))
 
+    def test_output_frequency_all_controllers(self):
+        # Output Frequency is in base.json: H-100 and Power Zone have it too,
+        # not only Evolution / Nexus (issue #1605)
+        for controller in [EVOLUTION, "H-100", "Power Zone"]:
+            with self.subTest(controller=controller):
+                fixture = self.start(controller=controller)
+                self.connect(fixture)
+                config = self.discovery(fixture, "sensor", "frequency")
+                self.assertEqual(config["name"], "Output Frequency")
+                self.assertEqual(config["unit_of_measurement"], "Hz")
+                self.assertEqual(self.poll(fixture).get("genmon/sensor/frequency/state"), "0.0")
+
     def test_binary_sensors_buttons_and_switches(self):
         fixture = self.start()
         self.connect(fixture)

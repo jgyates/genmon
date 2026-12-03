@@ -71,6 +71,7 @@ disableweather= Enable the weather feature. Requires an OpenWeatherMap API key a
 weatherkey = Openweathermap.org API Key. This is required to enable weather reporting. See https://openweathermap.org/appid. Requires openweathermap library. If you installed the Generator Monitor Software before V1.9.6 and are upgrading you must run this command: "sudo pip install pyowm" from the console before the weather features will be functional
 weatherlocation = The location to report weather. Either enter City,State,Country or a openweathermap.org city ID. Automatic lookup of location requires location services to be enabled in your browser, a https connection, and a valid API key.
 metricweather = If enabled, metric units will be displayed when applicable.
+use24hourtime = If enabled, the web interface clocks and email messages will show 24 hour time (13:05) instead of 12 hour time (1:05 PM).
 minimumweatherinfo = If enabled the minimum information regarding the weather will be displayed, otherwise the maximum info will be displayed
 readonlyemailcommands= If enabled, email commands that write to the controller will be disabled (settime, setexercise, setremote, etc.)
 nominalfrequency = Frequency your generator is running. Either 50Hz or 60Hz. This is used by the web interface.

@@ -45,18 +45,6 @@
       "weather": false
     },
     {
-      "entity_id": "frequency",
-      "name": "Output Frequency",
-      "path": "Status/Engine/Frequency",
-      "device_class": "frequency",
-      "unit": "Hz",
-      "icon": "mdi:sine-wave",
-      "state_class": "measurement",
-      "enabled_default": true,
-      "monitor_stats": false,
-      "weather": false
-    },
-    {
       "entity_id": "output_voltage",
       "name": "Output Voltage",
       "path": "Status/Engine/Output Voltage",

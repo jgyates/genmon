@@ -39,7 +39,7 @@ var S = {
   baseStatus:    'READY',
   switchState:   'Auto',
   writeAccess:   false,
-  useMetric:     false,
+  use24Hour:     false,
   connected:     true,
   gauges:        [],
   tileConfig:    [],
@@ -3341,7 +3341,7 @@ var Pages = {
         if (!snap) return '<div class="clk-block ' + cssClass + ' clock-stale">' +
           '<div class="clk-lbl">' + label + '</div>' +
           '<div class="clk-time"><span class="clk-digits">--:--</span></div></div>';
-        var d = snap.date, h = d.getHours(), use24 = S.useMetric;
+        var d = snap.date, h = d.getHours(), use24 = S.use24Hour;
         var ampm = h >= 12 ? 'PM' : 'AM', hDisp = use24 ? h : (h % 12 || 12);
         return '<div class="clk-block ' + cssClass + (snap.stale ? ' clock-stale' : '') + '">' +
           '<div class="clk-lbl">' + label + '</div>' +
@@ -3426,7 +3426,7 @@ var Pages = {
       var pad = function(n) { return n < 10 ? '0'+n : ''+n; };
       var $gl = $f.find('#clk-gen-line');
       if (gSnap && gSnap.date) {
-        var gd = gSnap.date, gh = gd.getHours(), use24 = S.useMetric;
+        var gd = gSnap.date, gh = gd.getHours(), use24 = S.use24Hour;
         var gampm = gh >= 12 ? 'PM' : 'AM', ghDisp = use24 ? gh : (gh % 12 || 12);
         var gTime = pad(ghDisp) + ':' + pad(gd.getMinutes()) + (gSnap.hasSeconds ? ':' + pad(gd.getSeconds()) : '');
         $gl.html('Gen ' + gTime + (use24 ? '' : ' ' + gampm))
@@ -4611,7 +4611,7 @@ var Pages = {
       allow_iframe:'security',
       port:'comms', use_serial_tcp:'comms', serial_tcp_address:'comms',
       serial_tcp_port:'comms', modbus_tcp:'comms', serial_tcp_keepalive:'comms',
-      disableweather:'weather', minimumweatherinfo:'weather', metricweather:'system',
+      disableweather:'weather', minimumweatherinfo:'weather', metricweather:'system', use24hourtime:'system',
       weatherkey:'weather', weatherlocation:'weather',
       incoming_mail_folder:'email', processed_mail_folder:'email',
       readonlyemailcommands:'email',
@@ -6946,9 +6946,9 @@ function init() {
         });
       }
 
-      /* Fetch metric setting for 24-hour clock display */
+      /* Fetch the 24-hour clock setting */
       API.get('settings', 8000).done(function(sd){
-        if (sd && sd.metricweather) S.useMetric = (sd.metricweather[3] === true || sd.metricweather[3] === 'true');
+        if (sd && sd.use24hourtime) S.use24Hour = (sd.use24hourtime[3] === true || sd.use24hourtime[3] === 'true');
       });
 
       Nav.build(data.pages);

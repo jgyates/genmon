@@ -110,6 +110,7 @@ MAIN_SETTINGS = (
     Setting("syncdst", "boolean", "Sync Daylight Savings Time", False, "", when="setgentime"),
     Setting("synctime", "boolean", "Sync Time", False, "", when="setgentime"),
     Setting("metricweather", "boolean", "Use Metric Units", False, ""),
+    Setting("use24hourtime", "boolean", "Use 24 Hour Time", False, ""),
     Setting("optimizeforslowercpu", "boolean", "Optimize for slower CPUs", False, ""),
     Setting("disablepowerlog", "boolean", "Disable Power / Current Display", False, ""),
     Setting("disablesensorlog", "boolean", "Disable Sensor Log", False, ""),

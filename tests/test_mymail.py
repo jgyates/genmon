@@ -220,6 +220,16 @@ class SendTests(MailTestCase):
         self.assertRegex(body, r"Time: \d\d:\d\d:\d\d [AP]M")
         self.assertIsNone(text_part(message, "html"))
 
+    def test_24_hour_time(self):
+        # use24hourtime in genmon.conf: the time stamp without AM / PM
+        with open(os.path.join(self.folder, "genmon.conf"), "w") as f:
+            f.write("[GenMon]\nuse24hourtime = True\n")
+        mail = self.make_mail()
+        mail.sendEmailDirectMIME("outage", "Power out", "Utility : 0 V\n")
+        body = text_part(self.sent()[2])
+        self.assertRegex(body, r"Time: \d\d:\d\d:\d\d\s")
+        self.assertNotRegex(body, r"Time: [\d:]+ [AP]M")
+
     def test_one_recipient(self):
         mail = self.make_mail(email_recipient="only@example.com")
         mail.sendEmailDirectMIME("info", "subject", "body")
@@ -370,6 +380,16 @@ class TestEmailTests(MailTestCase):
         self.assertEqual(message["Subject"], "Genmon Test Email")
         self.assertEqual(message["From"], "Gen <genmon@example.com>")
         self.assertIn("Test email from genmon", text_part(message))
+
+    def test_time_format(self):
+        for use_24_hour_time, pattern in [(False, r"Time: \d\d:\d\d:\d\d [AP]M"),
+                                          (True, r"Time: \d\d:\d\d:\d\d\s")]:
+            with self.subTest(use_24_hour_time=use_24_hour_time):
+                MyMail.TestSendSettings(use_24_hour_time=use_24_hour_time, **self.SETTINGS)
+                body = text_part(parse(FakeSMTP.sessions[-1].sent[-1][2]))
+                self.assertRegex(body, pattern)
+                if use_24_hour_time:
+                    self.assertNotRegex(body, r"Time: [\d:]+ [AP]M")
 
     def test_html(self):
         MyMail.TestSendSettings(use_html=True, **self.SETTINGS)

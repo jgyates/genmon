@@ -72,6 +72,7 @@ class MyMail(MySupport):
         self.UseBCC = False
         self.UseHTML = False
         self.ExtendWait = 0
+        self.TimeFormat = "%I:%M:%S %p"  # set from genmon.conf in GetConfig
         self.Threads = {}  # Dict of mythread objects
         self.debug = False
         self.ModulePath = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -172,7 +173,8 @@ class MyMail(MySupport):
         tls_disable=False,
         smtpauth_disable=False,
         use_html = False,
-        verify_cert=True
+        verify_cert=True,
+        use_24_hour_time=False,
     ):
 
         try:
@@ -208,7 +210,9 @@ class MyMail(MySupport):
             # update date
             dtstamp = datetime.datetime.now().strftime("%a %d-%b-%Y")
             # update time
-            tmstamp = datetime.datetime.now().strftime("%I:%M:%S %p")
+            tmstamp = datetime.datetime.now().strftime(
+                "%H:%M:%S" if use_24_hour_time else "%I:%M:%S %p"
+            )
 
             try:
                 import email.policy
@@ -587,7 +591,22 @@ class MyMail(MySupport):
             self.LogErrorLine("ERROR: Unable to read config file : " + str(e1))
             sys.exit(1)
 
+        self.TimeFormat = self.GetTimeFormat()
         return True
+
+    # ---------- MyMail.GetTimeFormat -------------------------------------------
+    def GetTimeFormat(self):
+        """The time format for the time stamp in email messages: 24 hour time if
+        use24hourtime is set in genmon.conf, otherwise 12 hour time."""
+        try:
+            genmon_conf = os.path.join(self.ConfigFilePath, "genmon.conf")
+            if os.path.isfile(genmon_conf):
+                config = MyConfig(filename=genmon_conf, section="GenMon", log=self.log)
+                if config.ReadValue("use24hourtime", return_type=bool, default=False):
+                    return "%H:%M:%S"
+        except Exception as e1:
+            self.LogErrorLine("Error reading use24hourtime from genmon.conf: " + str(e1))
+        return "%I:%M:%S %p"
 
     # ---------- MyMail.Close ---------------------------------------------------
     def Close(self):
@@ -735,7 +754,7 @@ class MyMail(MySupport):
             # update date
             dtstamp = datetime.datetime.now().strftime("%a %d-%b-%Y")
             # update time
-            tmstamp = datetime.datetime.now().strftime("%I:%M:%S %p")
+            tmstamp = datetime.datetime.now().strftime(self.TimeFormat)
             try:
                 import email.policy
                 parent = MIMEMultipart('mixed',policy=email.policy.SMTP)
