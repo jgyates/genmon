@@ -1,0 +1,492 @@
+{
+ "logs_json": {
+  "Logs": [
+   {
+    "Alarm Log": [
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "12-02-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-25-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-25-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-25-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)",
+     "11-18-2026 <TIME> Warning BATTERY VOLTS(High)"
+    ]
+   },
+   {
+    "Run Log": [
+     "12-02-2026 <TIME> GEN STOPPED",
+     "12-02-2026 <TIME> GEN READY TO RUN ",
+     "12-02-2026 <TIME> GEN RUNNING",
+     "12-02-2026 <TIME> CRANKING ",
+     "11-25-2026 <TIME> GEN STOPPED",
+     "11-25-2026 <TIME> GEN READY TO RUN ",
+     "11-25-2026 <TIME> GEN RUNNING",
+     "11-25-2026 <TIME> IN WARM UP ",
+     "11-25-2026 <TIME> CRANKING ",
+     "11-18-2026 <TIME> GEN STOPPED",
+     "11-18-2026 <TIME> GEN READY TO RUN ",
+     "11-18-2026 <TIME> GEN RUNNING",
+     "11-18-2026 <TIME> CRANKING ",
+     "11-15-2026 <TIME> GEN STOPPED",
+     "11-15-2026 <TIME> GEN READY TO RUN ",
+     "11-15-2026 <TIME> TOTAL POWER KW ",
+     "11-15-2026 <TIME> TOTAL POWER KW ",
+     "11-15-2026 <TIME> TOTAL POWER KW ",
+     "11-15-2026 <TIME> TOTAL POWER KW ",
+     "11-15-2026 <TIME> TOTAL POWER KW "
+    ]
+   }
+  ]
+ },
+ "maint_json": {
+  "Maintenance": [
+   {
+    "Model": "Generac H-100 Industrial Generator"
+   },
+   {
+    "Name Plate Info": "1234567"
+   },
+   {
+    "Controller Detected": "H-100 Controller, PM-DCP Release 3.5D , HW00"
+   },
+   {
+    "Controller Software Version": "PM-DCP Release 3.5D , HW00, $Date: 2009/01/06 <TIME> $"
+   },
+   {
+    "Minimum GenLink Version": "3.0.2, 2.24.4"
+   },
+   {
+    "Nominal RPM": "1800"
+   },
+   {
+    "Rated kW": "70"
+   },
+   {
+    "Nominal Frequency": "60"
+   },
+   {
+    "Fuel Type": "Natural Gas"
+   },
+   {
+    "Fuel Level Sensor": "0 %"
+   },
+   {
+    "Controller Power Up Time": "01-11-2024 <TIME>"
+   },
+   {
+    "Controller Last Power Fail": "01-11-2024 <TIME>"
+   },
+   {
+    "Generator Settings": [
+     {
+      "Target RPM": "1800"
+     },
+     {
+      "Number of Flywheel Teeth": "164"
+     },
+     {
+      "Phase": "1"
+     },
+     {
+      "CT Ratio": "300"
+     }
+    ]
+   },
+   {
+    "Engine Settings": [
+     {
+      "Engine Transfer Enable": "Disabled"
+     },
+     {
+      "Preheat Enable": "Disabled"
+     },
+     {
+      "Start detection RPM": "800"
+     },
+     {
+      "Crank Time": "15 s"
+     },
+     {
+      "Alarm Hold Off Time": "15 s"
+     },
+     {
+      "Engine Warm Up Time": "0 s"
+     },
+     {
+      "Engine Cool Down Time": "60 s"
+     },
+     {
+      "Pause Between Cranks Attempts": "5 s"
+     },
+     {
+      "Start Attempts": "3"
+     },
+     {
+      "Load Accept Frequency": "57 Hz"
+     },
+     {
+      "Load Accept Voltage": "216 V"
+     }
+    ]
+   },
+   {
+    "Governor Settings": [
+     {
+      "Soft Start Frequency": "0 Hz"
+     },
+     {
+      "Governor Target Frequency": "60.00 Hz"
+     }
+    ]
+   },
+   {
+    "Regulator Settings": [
+     {
+      "Voltage KP": "50 V"
+     },
+     {
+      "Voltage KI": "50 V"
+     },
+     {
+      "Voltage KD": "30 V"
+     },
+     {
+      "Volts Per Hz": "8"
+     },
+     {
+      "High Voltage Limit": "288 V"
+     },
+     {
+      "Low Voltage Limit": "192 V"
+     },
+     {
+      "Target Volts": "240 V"
+     },
+     {
+      "VF Corner 1": "58 Hz"
+     },
+     {
+      "VF Corner 2": "60 Hz"
+     },
+     {
+      "Rated Power": "70"
+     },
+     {
+      "Power Factor": "1.00"
+     },
+     {
+      "kW Demand": "0 kW"
+     },
+     {
+      "Panel Type": "9"
+     }
+    ]
+   },
+   {
+    "Service": [
+     {
+      "Total Run Hours": "208.80"
+     }
+    ]
+   },
+   {
+    "I/O Status": [
+     {
+      "Inputs": [
+       "HUIO-2 Config 16",
+       "HUIO-1 Config 15",
+       "HUIO-1 Config 14",
+       "HUIO-1 Config 13",
+       "HUIO-1 Config 12",
+       "DI-2 Fuel Pressure",
+       "Switch In Auto",
+       "HUIO-4 Config 27",
+       "HUIO-4 Config 26",
+       "HUIO-4 Config 25",
+       "HUIO-3 Config 21",
+       "HUIO-3 Config 20",
+       "HUIO-2 Config 19",
+       "HUIO-2 Config 18",
+       "HUIO-2 Config 17"
+      ]
+     },
+     {
+      "Outputs": [
+       "Key in Auto Position",
+       "Stopped",
+       "Ready to Run",
+       "Line Power",
+       "DI-2, Digital Input #6 Active / Ruptured Basin, Gas Leak, Low Fuel Pressure",
+       "Digital Input Key in Auto Active",
+       "Check for ILC"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "outage_json": {
+  "Outage": [
+   {
+    "Status": "Not Supported"
+   },
+   {
+    "System In Outage": "No"
+   }
+  ]
+ },
+ "registers_json": {
+  "Registers": {
+   "Holding": {
+    "0080": "841f",
+    "0081": "f8f2",
+    "0082": "0540",
+    "0083": "0000",
+    "0084": "0000",
+    "0085": "0000",
+    "0086": "0000",
+    "0087": "0424",
+    "0088": "0210",
+    "0089": "0077",
+    "008a": "00000000",
+    "008c": "00000064",
+    "008e": "00000001",
+    "0090": "00000319",
+    "0092": "00000000",
+    "0096": "000000a1",
+    "0098": "00000000",
+    "009a": "00000000",
+    "009c": "0000053c",
+    "009e": "00000000",
+    "00a0": "00000000",
+    "00a2": "00000000",
+    "00a4": "00000000",
+    "00a6": "00000000",
+    "00a8": "00000000",
+    "00aa": "00000000",
+    "00ac": "00000000",
+    "00ae": "00000000",
+    "00b0": "00000064",
+    "00b2": "00000000",
+    "00b4": "00000000",
+    "00b6": "00002710",
+    "00e0": "1439",
+    "00e1": "0e04",
+    "00e2": "0c02",
+    "00e3": "1a00",
+    "012e": "0000",
+    "012f": "0000",
+    "0130": "00000828",
+    "0132": "0008",
+    "019c": "0000",
+    "019d": "0000",
+    "019e": "0000",
+    "01a0": "0100",
+    "01a1": "0000",
+    "01a2": "0001",
+    "022b": "ffff",
+    "0ea1": "0140",
+    "0ea2": "0001",
+    "0ea7": "00f0",
+    "0eaa": "003c",
+    "0ead": "007a",
+    "0eae": "007a",
+    "0eaf": "00f5",
+    "0eb0": "0000",
+    "0eb1": "0000",
+    "0eb2": "0000",
+    "0eb4": "00f4",
+    "0eb5": "0000",
+    "0eb6": "176f",
+    "0eb7": "0064",
+    "0eb8": "0000",
+    "0eb9": "0000",
+    "0eba": "0000",
+    "0ebc": "01a8",
+    "0ebf": "0108",
+    "0ec0": "0000"
+   }
+  }
+ },
+ "status_json": {
+  "Status": [
+   {
+    "Engine": [
+     {
+      "Engine State": "Stopped, Key SW Auto"
+     },
+     {
+      "Generator Status": "Stopped             "
+     },
+     {
+      "Switch State": "Auto"
+     },
+     {
+      "Output Power": "0.00 kW"
+     },
+     {
+      "Power Factor": "1.00"
+     },
+     {
+      "RPM": "0"
+     },
+     {
+      "Frequency": "0.00 Hz"
+     },
+     {
+      "Throttle Position": "161 Stp"
+     },
+     {
+      "Coolant Temp": "100 F"
+     },
+     {
+      "Coolant Level": "793 Stp"
+     },
+     {
+      "Oil Pressure": "1 psi"
+     },
+     {
+      "Oil Temp": "0 F"
+     },
+     {
+      "Fuel Level": "0"
+     },
+     {
+      "Oxygen Sensor": "0"
+     },
+     {
+      "Current Phase A": "0 A"
+     },
+     {
+      "Current Phase B": "0 A"
+     },
+     {
+      "Current Phase C": "0 A"
+     },
+     {
+      "Average Current": "0 A"
+     },
+     {
+      "Voltage A-B": "0 V"
+     },
+     {
+      "Voltage B-C": "0 V"
+     },
+     {
+      "Voltage C-A": "0 V"
+     },
+     {
+      "Average Voltage": "0 V"
+     },
+     {
+      "Air Fuel Duty Cycle": "1000.00"
+     }
+    ]
+   },
+   {
+    "Alarms": [
+     {
+      "Number of Active Alarms": "0"
+     },
+     {
+      "Number of Acknowledged Alarms": "0"
+     }
+    ]
+   },
+   {
+    "Battery": [
+     {
+      "Battery Voltage": "13.40 V"
+     },
+     {
+      "Battery Charger Current": "0.00 A"
+     }
+    ]
+   },
+   {
+    "Line State": [
+     {
+      "Transfer Switch State": "Utility"
+     },
+     {
+      "Target Utility Voltage": "240 V"
+     },
+     {
+      "Target Utility Frequency": "60 Hz"
+     },
+     {
+      "Utility Frequency": "59.99 Hz"
+     },
+     {
+      "Utility Voltage A-B": "122 V"
+     },
+     {
+      "Utility Voltage B-C": "122 V"
+     },
+     {
+      "Utility Voltage C-A": "245 V"
+     },
+     {
+      "Average Utility Voltage": "244 V"
+     },
+     {
+      "Utility Current Phase A": "0 A"
+     },
+     {
+      "Utility Current Phase B": "0 A"
+     },
+     {
+      "Utility Current Phase C": "0 A"
+     },
+     {
+      "Average Utility Current": "0 A"
+     },
+     {
+      "Utility Power Factor": "1.00"
+     },
+     {
+      "Utility Power": "0 kW"
+     },
+     {
+      "Switch Reported Generator Average Voltage": "0 V"
+     },
+     {
+      "Switch Reported Generator Average Frequency": "0.00 Hz"
+     },
+     {
+      "Backup Battery Volts": "4.24 V"
+     },
+     {
+      "Switch Software Version": "264"
+     },
+     {
+      "Switch Selected": "0"
+     }
+    ]
+   },
+   {
+    "Time": [
+     {
+      "Monitor Time": "<NOW>"
+     },
+     {
+      "Generator Time": "Wednesday December 2, 2026 <TIME>"
+     }
+    ]
+   }
+  ]
+ }
+}
