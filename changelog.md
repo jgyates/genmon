@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - H-100: the controller's total kW hours are now shown in Maintenance > Service, when the controller provides them
 - Home Assistant: Output Frequency is now published for H-100, Power Zone, Basler and ComAp, not only Evolution/Nexus (#1605, thanks @WestCoast2021)
 - Added "Use 24 Hour Time" (use24hourtime) to show 24 hour time in the web UI clocks, the exercise time and service journal time inputs, and email time stamps. The web UI clocks no longer follow "Use Metric Units" (#1605, thanks @WestCoast2021)
+- Custom controllers: the "Unknown Base State" report is no longer sent when the registers for the engine, generator and switch states have not been read (for example when communication with the controller is failing)
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402

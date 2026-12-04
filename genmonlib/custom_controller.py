@@ -2497,6 +2497,37 @@ class CustomController(GeneratorController):
             self.LogErrorLine("Error in CheckExternalCTData: " + str(e1))
             return DefaultReturn
 
+    # ------------ CustomController:StateRegistersHaveData ----------------------
+    # return True only if every register used by the given state entries has
+    # been read from the controller (config entries are ignored)
+    def StateRegistersHaveData(self, key_names):
+        try:
+            for key_name in key_names:
+                entry_list = self.controllerimport.get(key_name, None)
+                if not isinstance(entry_list, list):
+                    continue
+                for entry in entry_list:
+                    if not isinstance(entry, dict) or not "reg" in entry:
+                        continue
+                    reg_type = entry.get("reg_type", "holding")
+                    Register = entry["reg"].lower()
+                    if reg_type == "config":
+                        continue
+                    elif reg_type == "coil":
+                        RegList = self.Coils
+                    elif reg_type == "input":
+                        RegList = self.Inputs
+                    elif reg_type == "file":
+                        RegList = self.FileData
+                    else:
+                        RegList = self.Holding
+                    if Register not in RegList:
+                        return False
+            return True
+        except Exception as e1:
+            self.LogErrorLine("Error in StateRegistersHaveData: " + str(e1))
+            return False
+
     # ------------ CustomController:GetBaseStatus -------------------------------
     # return one of the following: "ALARM", "SERVICEDUE", "EXERCISING", "RUNNING",
     # "RUNNING-MANUAL", "OFF", "MANUAL", "READY"
@@ -2557,7 +2588,13 @@ class CustomController(GeneratorController):
             elif SwitchState.lower() == "inactive" or EngineStatus.lower() == "inactive" or GeneratorStatus.lower() == "inactive":
                 return "READY"
             else:
-                if self.InitComplete and self.ModBus.RxPacketCount != 0:
+                # only report if the registers behind the states have been read,
+                # otherwise the states are unknown because there is no data
+                if (
+                    self.InitComplete
+                    and self.ModBus.RxPacketCount != 0
+                    and self.StateRegistersHaveData(["engine_state", "generator_status", "switch_state"])
+                ):
                     message = (
                         "Unknown Base State: "
                         + str(EngineStatus)
