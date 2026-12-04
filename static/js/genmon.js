@@ -580,7 +580,13 @@ var Modal = {
             } else {
               self.close();
               S.connected = true; UI.connBadge(); API._errs = 0;
-              Pages.render(S.currentPage);
+              /* a saved setting may be in start_info (24 hour time):
+                 get it again before drawing the page */
+              API.get('start_info_json', 10000).done(function(data) {
+                if (!data) return;
+                S.startInfo = data;
+                TimeInput.useStartInfo(data);
+              }).always(function() { Pages.render(S.currentPage); });
             }
           }
         })
@@ -766,6 +772,10 @@ var Nav = {
    instead. Values are always "HH:MM" and "YYYY-MM-DDTHH:MM".
    ============================================================ */
 var TimeInput = {
+  /* the setting comes in start_info_json (read at startup and after a restart) */
+  useStartInfo: function(data) {
+    S.use24Hour = !!data && (data.use24hourtime === true || data.use24hourtime === 'true');
+  },
   _options: function(count, selected) {
     var h = '';
     for (var i = 0; i < count; i++) {
@@ -7012,7 +7022,7 @@ function init() {
       }
 
       /* 24 hour time for the clocks and the time inputs */
-      S.use24Hour = (data.use24hourtime === true || data.use24hourtime === 'true');
+      TimeInput.useStartInfo(data);
 
       Nav.build(data.pages);
       $('#loader').removeClass('active');

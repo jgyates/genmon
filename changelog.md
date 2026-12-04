@@ -17,6 +17,8 @@ All notable changes to this project will be documented in this file.
 - Added model ID for Power Zone 200 18kw
 - H-100: on single phase units the generator voltages and the HTS/MTS/STS switch utility voltages are now named L1-N, L2-N and L1-L2 (they were named A-B, B-C and C-A, but the controller reports line to neutral and line to line on single phase). MQTT topics and Home Assistant entities for these values change name on single phase units; the SNMP OIDs are unchanged (SNMP MIB entries can now list "alt_keywords")
 - H-100: the controller's total kW hours are now shown in Maintenance > Service, when the controller provides them
+- Home Assistant: Output Frequency is now published for H-100, Power Zone, Basler and ComAp, not only Evolution/Nexus (#1605, thanks @WestCoast2021)
+- Added "Use 24 Hour Time" (use24hourtime) to show 24 hour time in the web UI clocks, the exercise time and service journal time inputs, and email time stamps. The web UI clocks no longer follow "Use Metric Units" (#1605, thanks @WestCoast2021)
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402
