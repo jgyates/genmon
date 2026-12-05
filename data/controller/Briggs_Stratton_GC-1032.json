@@ -238,6 +238,16 @@
       "title": "Power Status",
       "text": "Exercising",
       "value": "7100"
+    },
+    {
+      "reg": "004f",
+      "reg_type": "input",
+      "mask": "7F00",
+      "type": "bits",
+      "title": "Power Status",
+      "text": "Generating",
+      "value": "2B00",
+      "comment": "Utility failed, Auto mode, load on generator, running. Seen on firmware 0x0407 (firmware 0x1203 reports 3B00 in an outage)"
     }
   ],
   "alarm_conditions": [
@@ -808,7 +818,7 @@
             "reg": "001e",
             "reg_type": "input",
             "mask": "ffff",
-            "multiplier": 0.1,
+            "multiplier": 1,
             "type": "float",
             "title": "Load Total Percent",
             "units": "%"
@@ -1062,7 +1072,7 @@
             "mask": "ffff",
             "multiplier": 0.1,
             "type": "float",
-            "title": "Utility L2-L3 Volts",
+            "title": "Utility L3-L1 Volts",
             "units": "V",
             "include": "offgrid,threephase"
           },
@@ -1219,7 +1229,7 @@
     },
     {
       "type": "list",
-      "separator": ".0",
+      "separator": ".",
       "title": "Controller Firmware",
       "value": [
         {
@@ -1233,6 +1243,7 @@
           "reg": "0055",
           "reg_type": "input",
           "type": "int",
+          "format": "%02d",
           "title": "Minor",
           "mask": "ff00",
           "shiftright": 8
@@ -1454,7 +1465,7 @@
       "mask": "ffff",
       "multiplier": 0.1,
       "type": "float",
-      "title": "L3-L2 Volts",
+      "title": "L3-L1 Volts",
       "units": "V",
       "sensor": "linevolts",
       "nominal": 240,
@@ -1483,7 +1494,7 @@
       "nominal": 60
     },
     {
-      "reg": "0008",
+      "reg": "0009",
       "reg_type": "input",
       "mask": "ffff",
       "multiplier": 0.1,
