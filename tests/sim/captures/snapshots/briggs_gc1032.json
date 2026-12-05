@@ -182,6 +182,9 @@
     "Engine State": "Running, Fuel Relay Open"
    },
    {
+    "Generator Status": "Generating"
+   },
+   {
     "Utility Power": "Failure"
    },
    {
@@ -190,7 +193,7 @@
    {
     "Engine": [
      {
-      "Load Total Percent": "0.90 %"
+      "Load Total Percent": "9.00 %"
      },
      {
       "Load Total (kW)": "3.50 kW"

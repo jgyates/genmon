@@ -20,6 +20,10 @@ All notable changes to this project will be documented in this file.
 - Home Assistant: Output Frequency is now published for H-100, Power Zone, Basler and ComAp, not only Evolution/Nexus (#1605, thanks @WestCoast2021)
 - Added "Use 24 Hour Time" (use24hourtime) to show 24 hour time in the web UI clocks, the exercise time and service journal time inputs, and email time stamps. The web UI clocks no longer follow "Use Metric Units" (#1605, thanks @WestCoast2021)
 - Custom controllers: the "Unknown Base State" report is no longer sent when the registers for the engine, generator and switch states have not been read (for example when communication with the controller is failing)
+- Briggs & Stratton GC-1030 series: Generator Status now shows "Generating" during an outage on controllers that report Auto mode while running on load (it was blank)
+- Briggs & Stratton GC-1030 series: Load Total Percent was shown 10 times too low
+- Briggs & Stratton GC-1030 series: a controller firmware version with a two digit minor number was shown with an extra zero (3.18 was shown as 3.018)
+- Briggs & Stratton GC-1030 series, three phase: the L3 Frequency gauge showed the L2 frequency, and the L3-L1 voltages were named L3-L2 (gauge) and Utility L2-L3 (Status > Line). MQTT topics and Home Assistant entities for these two voltages change name on three phase units
 
 ## 2.0.4 -2026-11-19
 - Added initial support for Kohler APM402
