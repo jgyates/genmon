@@ -3038,6 +3038,9 @@ class GenServ(MySupport):
         admin_pass_ok = secrets.compare_digest(submitted_pass, self.HTTPAuthPass or "")
         ro_user_ok = secrets.compare_digest(submitted_user, (self.HTTPAuthUser_RO or "").lower())
         ro_pass_ok = secrets.compare_digest(submitted_pass, self.HTTPAuthPass_RO or "")
+        # an account that is not set up (None) must never match an empty login
+        admin_user_ok = admin_user_ok and bool(self.HTTPAuthUser) and self.HTTPAuthPass is not None
+        ro_user_ok = ro_user_ok and bool(self.HTTPAuthUser_RO) and self.HTTPAuthPass_RO is not None
 
         if admin_user_ok and admin_pass_ok:
             if not self.bUseMFA:
