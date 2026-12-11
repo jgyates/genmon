@@ -562,6 +562,34 @@ class MopekaTests(unittest.TestCase):
         fixture.run_thread("TankCheckThread", waits=[False, False, False])
         self.assertEqual([d["Percentage"] for d in fixture.commands(TANK_DATA)], [50.0, 50.0])
 
+    def test_stale_reading_warns_once(self):
+        # genmon#1610: the Bluetooth adapter hung, the library kept the last
+        # reading and it was sent for hours with no warning
+        fixture, sensors = self.start(["aa:bb:cc:dd:ee:01"], send_notices="True")
+        sensor = sensors["AA:BB:CC:DD:EE:01"]
+        sensor.last_reading = self.reading(600)
+        clock = [1000.0]
+
+        def run(passes):
+            with mock.patch.object(fixture.module.time, "time", side_effect=lambda: clock[0]):
+                for _ in range(passes):
+                    fixture.run_thread("TankCheckThread", waits=[False])
+                    clock[0] += 60
+
+        def notices():
+            return [n for n in fixture.commands("generator: notify_message=")
+                    if "No new readings" in n["body"]]
+
+        run(5)      # the same reading for 5 minutes: not stale yet
+        self.assertEqual(notices(), [])
+        clock[0] += fixture.addon.StaleSeconds
+        run(3)      # stale: one notice, and the level is still sent
+        self.assertEqual(len(notices()), 1)
+        self.assertEqual(fixture.commands(TANK_DATA)[-1]["Percentage"], 50.0)
+        sensor.last_reading = self.reading(600)   # a new reading: current again
+        run(1)
+        self.assertNotIn("AA:BB:CC:DD:EE:01", fixture.addon.StaleSensors)
+
 
 if __name__ == "__main__":
     unittest.main()

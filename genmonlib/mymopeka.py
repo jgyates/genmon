@@ -9,6 +9,7 @@
 # MODIFICATIONS:
 # -------------------------------------------------------------------------------
 
+import errno
 import sys
 try:
     from genmonlib.mysupport import MySupport
@@ -305,6 +306,7 @@ class MopekaBT(MySupport):
         self.rejected_advertisments = 0
         self.skipped_advertisments = 0
         self.zero_lenght_advertisments = 0
+        self.adapter_not_responding = False  # logged once until the adapter works again
         self.min_reading_quality = min_reading_quality
         if self.min_reading_quality > 3:
             self.min_reading_quality = 3
@@ -400,7 +402,20 @@ class MopekaBT(MySupport):
             
             self.scan_active = True
             self.controller.start_scanning()
+            self.adapter_not_responding = False
             self.LogDebug("Start Scan " + self.ModeType)
+        except OSError as e1:
+            if e1.errno != errno.ETIMEDOUT:
+                self.LogErrorLine("Error in MopekaBT:Start: " + str(e1))
+            elif not self.adapter_not_responding:
+                # the controller did not answer when bleson turned it on: the
+                # adapter is hung (genmon#1610), not something genmon can fix
+                self.adapter_not_responding = True
+                self.LogError("Error in MopekaBT:Start: the Bluetooth adapter (hci%d) is not "
+                    "responding (%s). Restart Bluetooth (sudo systemctl restart hciuart bluetooth) "
+                    "or reboot." % (self.hci_index, str(e1)))
+            else:
+                self.LogDebug("MopekaBT:Start: Bluetooth adapter still not responding: " + str(e1))
         except Exception as e1:
             self.LogErrorLine("Error in MopekaBT:Start: " + str(e1))
     

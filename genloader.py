@@ -581,6 +581,7 @@ class Loader(MySupport):
             except Exception:
                 continue  # not installed
             folders = set()
+            deleted = False  # the record still lists the files once removed
             for path in distribution.files or []:
                 parts = path.parts
                 if not parts or parts[0] != package:
@@ -590,10 +591,11 @@ class Loader(MySupport):
                 try:
                     if os.path.isfile(full):
                         os.remove(full)
+                        deleted = True
                 except OSError:
                     pass
-            if not folders:
-                continue
+            if not deleted:
+                continue  # nothing there (removed on an earlier start)
             top = str(distribution.locate_file(package))
             # compiled files Python made later (other versions) in the
             # package's own __pycache__ folders

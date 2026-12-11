@@ -82,6 +82,11 @@ class GenMopekaData(MySupport):
         self.tank_address = None
         self.debug = False
         self.UseMopekaLib = False
+        # per sensor: the last reading seen, when it was first seen, and the
+        # sensors that have stopped sending new readings
+        self.LastPacket = {}
+        self.LastPacketTime = {}
+        self.StaleSensors = set()
 
         try:
 
@@ -104,6 +109,9 @@ class GenMopekaData(MySupport):
             self.send_notices = self.config.ReadValue("send_notices", return_type=bool, default=False)
             self.min_reading_quality = self.config.ReadValue("min_reading_quality", return_type=int, default=0, NoLog=True)
             self.UseMopekaLib = self.config.ReadValue("use_old_lib", return_type=bool, default=False)
+            # a sensor advertises every few seconds, so no new reading for this
+            # long means the Bluetooth adapter (or the sensor) has stopped
+            self.StaleSeconds = max(15 * 60, 3 * (self.PollTime * 60 + self.scan_time))
 
             if self.MonitorAddress != None:
                 self.MonitorAddress = self.MonitorAddress.strip()
@@ -479,13 +487,13 @@ class GenMopekaData(MySupport):
                 sensor_list =  self.mopeka.sensors 
 
             if self.UseMopekaLib:
-                reading_depth = sensor_list[bd_address]._last_packet.TankLevelInMM
-                self.LogDebug("Tank Level in mm: " + str(reading_depth))
-                battery = sensor_list[bd_address]._last_packet.BatteryPercent
+                packet = sensor_list[bd_address]._last_packet
             else:
-                reading_depth = sensor_list[bd_address].last_reading.TankLevelInMM
-                self.LogDebug("Tank Level in mm: " + str(reading_depth))
-                battery = sensor_list[bd_address].last_reading.BatteryPercent
+                packet = sensor_list[bd_address].last_reading
+            self.CheckForNewReading(bd_address, packet)
+            reading_depth = packet.TankLevelInMM
+            self.LogDebug("Tank Level in mm: " + str(reading_depth))
+            battery = packet.BatteryPercent
 
             if battery < 15:
                 message = "Warning, battery is low. Battery percentage is " + str(
@@ -499,6 +507,33 @@ class GenMopekaData(MySupport):
         except Exception as e1:
             self.LogErrorLine("Error in GetTankReading: " + str(e1))
             return None
+
+    # ---------- GenMopekaData::CheckForNewReading------------------------------------
+    def CheckForNewReading(self, bd_address, packet):
+        # the libraries keep the last reading, so a sensor that is no longer
+        # heard still has one: warn when it has not changed for StaleSeconds
+        # (genmon#1610: the adapter hung and the old level was sent for hours)
+        try:
+            now = time.time()
+            if packet is not self.LastPacket.get(bd_address, None):
+                self.LastPacket[bd_address] = packet
+                self.LastPacketTime[bd_address] = now
+                if bd_address in self.StaleSensors:
+                    self.StaleSensors.discard(bd_address)
+                    self.LogError("New readings received from Mopeka sensor " + str(bd_address))
+                return
+            if bd_address in self.StaleSensors:
+                return
+            minutes = int((now - self.LastPacketTime[bd_address]) / 60)
+            if now - self.LastPacketTime[bd_address] >= self.StaleSeconds:
+                self.StaleSensors.add(bd_address)
+                message = ("No new readings from Mopeka sensor %s for %d minutes. "
+                    "The Bluetooth adapter may need a restart (sudo systemctl restart hciuart bluetooth, "
+                    "or reboot), or the sensor may be out of range or its battery dead." % (str(bd_address), minutes))
+                self.LogError(message)
+                self.SendMessage("Genmon Warning for Mopeka Sensor Add On", message, "error", True)
+        except Exception as e1:
+            self.LogErrorLine("Error in CheckForNewReading: " + str(e1))
 
     # ---------- GenMopekaData::MmToInches--------------------------------------------
     def MmToInches(self, mm):

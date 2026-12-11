@@ -831,6 +831,13 @@ class StrayPackageTests(unittest.TestCase):
         # the library itself is kept
         self.assertTrue(os.path.isfile(self.path("fakelib", "__init__.py")))
 
+    def test_already_removed(self):
+        # the record still lists the files after they are gone: later starts
+        # report nothing (genmon#1610 logged the removal on every start)
+        self.install("fakelib", ["fakelib/__init__.py", "tests/__init__.py", "tests/test_one.py"])
+        self.assertEqual(len(genloader.Loader.RemoveStrayPackages({"fakelib": "tests"})), 1)
+        self.assertEqual(genloader.Loader.RemoveStrayPackages({"fakelib": "tests"}), [])
+
     def test_other_files_kept(self):
         # a file in the folder that the library did not install is never removed
         self.install("fakelib", ["tests/__init__.py", "tests/test_one.py"])

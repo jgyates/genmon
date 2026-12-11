@@ -136,6 +136,10 @@ All notable changes to this project will be documented in this file.
 - Tests: added Evolution 2.0 and Power Zone 200 register captures for the simulator tests; tests/sim/anonymize_capture.py now also replaces the serial number in captures that store the registers as "Holding"
 - Fixed the Service Journal new entry time defaulting to UTC instead of the browser's local time (#1596, thanks @djmike3404)
 - Added a JSON Keys setting to genmqttin (MQTT Sensor Input) so values can be imported from topics that publish a JSON object, such as Shelly, Tasmota or Zigbee2MQTT devices. One topic can feed several sensors (#1597, thanks @dennis48755)
+- genmopeka: a warning is now logged (and sent as a notice when notices are enabled) when a Mopeka sensor sends no new reading for 15 minutes or three poll cycles, whichever is longer. Before, the last tank level was sent with no warning when the Bluetooth adapter stopped receiving (#1610)
+- genmopeka: when the Bluetooth adapter does not respond, the log now says so once, with how to restart it, instead of "[Errno 110] Connection timed out" every scan (#1610)
+- genloader: "Removed bleson ... (installed by a library by mistake)" is no longer logged on every start, only when the files are removed
+
 
 
 ## 2.0.3 -2026-10-07
