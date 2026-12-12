@@ -22,7 +22,7 @@ GENMON = os.path.join(REPO_DIR, "genmon.py")
 sys.path.insert(0, REPO_DIR)
 from genmonlib.mysupport import MySupport  # noqa: E402
 
-MySupport.PermissionsOK = staticmethod(lambda: True)
+MySupport.PermissionsOK = staticmethod(lambda *args, **kwargs: True)
 
 sys.argv = [GENMON] + sys.argv[1:]
 runpy.run_path(GENMON, run_name="__main__")

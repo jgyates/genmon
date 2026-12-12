@@ -335,13 +335,70 @@ class AddOnStartTests(SupportTestCase):
         self.assertIn("bad conf", self.console.getvalue())
 
     def test_permissions(self):
-        # root on Linux; Windows and macOS without root
-        for platform, euid, expected in [("linux", 0, True), ("linux", 1000, False),
-                                         ("darwin", 501, True), ("win32", None, True)]:
+        # root on Linux; Windows and macOS without root; no other OS
+        for platform, euid, expected in [("linux", 0, True), ("darwin", 501, True),
+                                         ("win32", None, True), ("freebsd", 0, False)]:
             with self.subTest(platform=platform, euid=euid), \
                     mock.patch.object(sys, "platform", platform), \
                     mock.patch.object(mysupport.os, "geteuid", return_value=euid, create=True):
-                self.assertEqual(MySupport.PermissionsOK(), expected)
+                self.assertEqual(MySupport.PermissionsOK(self.folder), expected)
+
+    def check_without_root(self, denied=()):
+        # Linux without root; os.access refuses the paths in denied (the
+        # tests may run as root, which can write anything)
+        messages = []
+        log = types.SimpleNamespace(error=messages.append)
+        real_access = os.access
+        with mock.patch.object(sys, "platform", "linux"), \
+                mock.patch.object(mysupport.os, "geteuid", return_value=1000, create=True), \
+                mock.patch.object(mysupport.os, "access",
+                                  side_effect=lambda path, mode: path not in denied and real_access(path, mode)):
+            ok = MySupport.PermissionsOK(self.folder, log=log)
+        return ok, "\n".join(messages)
+
+    def test_permissions_without_root(self):
+        self.conf()
+        ok, message = self.check_without_root()
+        self.assertTrue(ok)
+        self.assertIn("Running without root", message)
+
+    def test_permissions_config_file_not_writable(self):
+        self.conf()
+        ok, message = self.check_without_root(denied=(self.path("genmon.conf"),))
+        self.assertFalse(ok)
+        self.assertIn("These config files in " + self.folder + " can not be written: genmon.conf\n", message)
+        self.assertIn("sudo", message)
+        # a long list is shortened
+        for name in ["a.conf", "b.conf", "c.conf", "d.conf"]:
+            with open(self.path(name), "w"):
+                pass
+        ok, message = self.check_without_root(denied=tuple(self.path(name) for name in
+                                                           ["a.conf", "b.conf", "c.conf", "d.conf", "genmon.conf"]))
+        self.assertFalse(ok)
+        self.assertIn("can not be written: a.conf, b.conf, c.conf and 2 more\n", message)
+
+    def test_permissions_folders(self):
+        log_folder = os.path.join(self.folder, "logs")
+        self.conf(loglocation=log_folder)
+        ok, message = self.check_without_root()
+        self.assertFalse(ok)
+        self.assertIn("The log folder " + log_folder + " does not exist", message)
+        os.mkdir(log_folder)
+        ok, message = self.check_without_root(denied=(self.folder,))
+        self.assertFalse(ok)
+        self.assertIn("The config folder " + self.folder + " can not be written", message)
+        self.assertNotIn("log folder", message)
+
+    def test_add_on_permissions(self):
+        # an add-on stops when PermissionsOK fails, after reading -c
+        self.conf()
+        with mock.patch.object(sys, "argv", ["genfoo.py", "-c", self.folder]), \
+                mock.patch.object(sys, "stderr", io.StringIO()), \
+                mock.patch.object(MySupport, "PermissionsOK", return_value=False) as check:
+            with self.assertRaises(SystemExit) as stop:
+                MySupport.SetupAddOnProgram("genfoo")
+        self.assertEqual(stop.exception.code, 2)
+        self.assertEqual(check.call_args.args[0], self.folder)
 
     def test_init_info(self):
         self.conf(server_port="9100", multi_instance="True")

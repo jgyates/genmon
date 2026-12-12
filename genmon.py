@@ -120,10 +120,7 @@ class Monitor(MySupport):
 
         self.console = SetupLogger("genmon_console", log_file="", stream=True)
 
-        if not MySupport.PermissionsOK():
-            self.LogConsole(
-                "You need to have root privileges to run this script.\nPlease try again, this time using 'sudo'."
-            )
+        if not MySupport.PermissionsOK(self.ConfigFilePath, log=self.console):
             sys.exit(1)
 
         if not os.path.isfile(os.path.join(self.ConfigFilePath, "genmon.conf")):

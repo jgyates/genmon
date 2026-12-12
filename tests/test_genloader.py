@@ -176,10 +176,168 @@ class GenLoaderTests(unittest.TestCase):
             self.assertEqual(call[1][stream], subprocess.DEVNULL)
 
     # ---- InstallLibrary / ExecuteCommandList ------------------------------
-    def run_pip(self, process):
-        with mock.patch.object(genloader, "Popen", return_value=process), \
-                mock.patch.object(self.loader, "CheckBaseSoftware", return_value=True):
-            return self.loader.InstallLibrary("chump")
+    def run_pip(self, process, root=True, writable=True):
+        with mock.patch.object(genloader, "Popen", return_value=process) as popen, \
+                mock.patch.object(self.loader, "CheckBaseSoftware", return_value=True), \
+                mock.patch.object(genloader.Loader, "IsRoot", return_value=root), \
+                mock.patch.object(genloader.Loader, "PythonEnvWritable", return_value=writable):
+            result = self.loader.InstallLibrary("chump")
+            self.pip_calls = popen.call_count
+            return result
+
+    def test_install_library_without_root(self):
+        # pip runs when this user can write to the Python environment
+        self.assertTrue(self.run_pip(FakeProcess(0), root=False))
+        self.assertEqual(self.pip_calls, 1)
+        # it does not run when it can not; the command to run is logged
+        self.assertFalse(self.run_pip(FakeProcess(0), root=False, writable=False))
+        self.assertEqual(self.pip_calls, 0)
+        self.assertTrue(any("can not write to" in m and "Install it with: sudo " in m
+                            and "-m pip install chump" in m for m in self.log.messages))
+        # when pip fails without root, the command is logged too
+        self.log.messages.clear()
+        self.assertFalse(self.run_pip(FakeProcess(1, stderr=b"Permission denied"), root=False))
+        self.assertTrue(any(m.startswith("Install it with: sudo ") for m in self.log.messages))
+        # as root it is not
+        self.log.messages.clear()
+        self.assertFalse(self.run_pip(FakeProcess(1, stderr=b"ERROR")))
+        self.assertFalse(any("Install it with" in m for m in self.log.messages))
+
+    # ---- OS packages (apt) ------------------------------------------------
+    def test_library_dependency_apt(self):
+        self.assertEqual(self.loader.LibraryDependency("chump")["apt"], [])
+        self.assertEqual(self.loader.LibraryDependency("x", Apt=["libx-dev"])["apt"], ["libx-dev"])
+
+    def test_missing_apt_packages(self):
+        installed = {"cmake": b"install ok installed", "libgone": b"deinstall ok config-files"}
+
+        def dpkg_query(command, **kwargs):
+            status = installed.get(command[-1])
+            return FakeProcess(0, stdout=status) if status else FakeProcess(1, stderr=b"no packages found")
+
+        with mock.patch.object(genloader, "Popen", side_effect=dpkg_query):
+            self.assertEqual(self.loader.MissingAptPackages(["cmake", "libgone", "libnew"]),
+                             ["libgone", "libnew"])
+        # without dpkg nothing is known to be missing
+        with mock.patch.object(genloader, "Popen", side_effect=FileNotFoundError("dpkg-query")):
+            self.assertEqual(self.loader.MissingAptPackages(["cmake"]), [])
+
+    def install_apt(self, packages, root, result=True):
+        self.loader.AptUpdated = False
+        with mock.patch.object(genloader.Loader, "IsRoot", return_value=root), \
+                mock.patch.object(self.loader, "ExecuteCommandList", return_value=result) as run:
+            ok = self.loader.InstallAptPackages(packages)
+        return ok, [call.args[0] for call in run.call_args_list]
+
+    def test_install_apt_packages(self):
+        # as root apt-get runs directly, once for the update
+        ok, commands = self.install_apt(["cmake", "libx-dev"], root=True)
+        self.assertTrue(ok)
+        self.assertEqual(commands[0][:2], ["apt-get", "-yqq"])
+        self.assertEqual(commands[-1], ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-yqq",
+                                        "install", "cmake", "libx-dev"])
+        self.assertTrue(self.loader.AptUpdated)
+        # without root, with "sudo -n" so it never waits for a password
+        ok, commands = self.install_apt(["cmake"], root=False)
+        self.assertTrue(ok)
+        for command in commands:
+            self.assertEqual(command[:2], ["sudo", "-n"])
+        # nothing to install, nothing run
+        ok, commands = self.install_apt([], root=False)
+        self.assertTrue(ok)
+        self.assertEqual(commands, [])
+
+    def test_install_apt_packages_failed(self):
+        ok, commands = self.install_apt(["libx-dev"], root=False, result=False)
+        self.assertFalse(ok)
+        self.assertIn("Error: Unable to install libx-dev. Install them with: sudo apt-get install libx-dev",
+                      self.log.messages)
+
+    def test_check_tools_needed(self):
+        # the build tools and the library's own packages, only those missing
+        module = self.loader.LibraryDependency("x", Apt=["libx-dev", "cmake"])
+        with mock.patch.object(self.loader, "MissingAptPackages", side_effect=lambda p: p[1:]) as missing, \
+                mock.patch.object(self.loader, "InstallAptPackages", return_value=True) as install:
+            self.assertTrue(self.loader.CheckToolsNeeded(module))
+        missing.assert_called_once_with(["cmake", "libx-dev"])
+        install.assert_called_once_with(["libx-dev"])
+
+    def test_check_system_passes_the_library(self):
+        # CheckSystem installs the OS packages of the library it installs
+        module = self.loader.LibraryDependency("nosuchlibrary_x", Apt=["libx-dev"])
+        self.loader.RemoveStrayPackages = lambda: []
+        with mock.patch.object(self.loader, "GetModuleList", return_value=[module]), \
+                mock.patch.object(self.loader, "ShouldCheckLibrary", return_value=True), \
+                mock.patch.object(self.loader, "CheckToolsNeeded", return_value=False) as tools, \
+                mock.patch.object(self.loader, "InstallLibrary", return_value=True) as install:
+            self.assertTrue(self.loader.CheckSystem())
+        tools.assert_called_once_with(module)
+        # pip is tried even when the OS packages could not be installed
+        install.assert_called_once_with("nosuchlibrary_x", version=None)
+
+    def check_system_fails(self, root):
+        self.loader.RemoveStrayPackages = lambda: []
+        module = self.loader.LibraryDependency("nosuchlibrary_x")
+        with mock.patch.object(self.loader, "GetModuleList", return_value=[module]), \
+                mock.patch.object(self.loader, "ShouldCheckLibrary", return_value=True), \
+                mock.patch.object(self.loader, "CheckToolsNeeded", return_value=True), \
+                mock.patch.object(self.loader, "InstallLibrary", return_value=False), \
+                mock.patch.object(genloader.Loader, "IsRoot", return_value=root):
+            return self.loader.CheckSystem()
+
+    def test_check_system_hint_without_root(self):
+        # without root the log gives the command that installs them all
+        self.assertFalse(self.check_system_fails(root=False))
+        hint = [m for m in self.log.messages if m.startswith("To install all the missing libraries run: bash ")]
+        self.assertEqual(len(hint), 1)
+        self.assertTrue(hint[0].endswith("genmonmaint.sh -d -c /etc/genmon/"))
+        self.log.messages.clear()
+        self.assertFalse(self.check_system_fails(root=True))
+        self.assertFalse(any("To install all" in m for m in self.log.messages))
+
+    # ---- KeepEnvOwner -----------------------------------------------------
+    def keep_env_owner(self, root=True, venv=True, owner=1000):
+        # a venv with files owned by root (uid 0) and by its owner; lstat and
+        # lchown are fakes, so nothing is changed
+        prefix = tempfile.mkdtemp(prefix="genloader_venv_")
+        self.addCleanup(shutil.rmtree, prefix, ignore_errors=True)
+        os.makedirs(os.path.join(prefix, "lib", "new"))
+        for name in ["lib/new/a.py", "lib/old.py"]:
+            open(os.path.join(prefix, name), "w").close()
+        owners = {os.path.join(prefix, "lib", "old.py"): owner}
+        changed = []
+        fake_stat = types.SimpleNamespace(st_uid=owner, st_gid=owner + 1)
+        # listed before stat and lstat are replaced (os.walk uses them)
+        walk = list(os.walk(prefix))
+        with mock.patch.object(genloader.Loader, "IsRoot", return_value=root), \
+                mock.patch.object(genloader.os, "walk", return_value=walk), \
+                mock.patch.object(genloader.sys, "prefix", prefix), \
+                mock.patch.object(genloader.sys, "base_prefix", prefix if not venv else "/usr"), \
+                mock.patch.object(genloader.os, "stat", return_value=fake_stat), \
+                mock.patch.object(genloader.os, "lstat",
+                                  side_effect=lambda p: types.SimpleNamespace(st_uid=owners.get(p, 0))), \
+                mock.patch.object(genloader.os, "lchown",
+                                  side_effect=lambda p, u, g: changed.append((os.path.relpath(p, prefix), u, g)),
+                                  create=True):
+            self.loader.KeepEnvOwner()
+        return sorted(changed)
+
+    def test_keep_env_owner(self):
+        # the files root added go to the venv's owner
+        self.assertEqual(self.keep_env_owner(),
+                         [("lib", 1000, 1001), ("lib/new", 1000, 1001), ("lib/new/a.py", 1000, 1001)])
+        # not without root, not for the system Python, not for a venv root owns
+        self.assertEqual(self.keep_env_owner(root=False), [])
+        self.assertEqual(self.keep_env_owner(venv=False), [])
+        self.assertEqual(self.keep_env_owner(owner=0), [])
+
+    def test_install_library_keeps_env_owner(self):
+        with mock.patch.object(self.loader, "KeepEnvOwner") as keep:
+            self.assertTrue(self.run_pip(FakeProcess(0)))
+        keep.assert_called_once_with()
+        with mock.patch.object(self.loader, "KeepEnvOwner") as keep:
+            self.assertFalse(self.run_pip(FakeProcess(1)))
+        keep.assert_not_called()
 
     def test_install_library_ok_with_warning(self):
         # pip writes warnings to stderr even when the install works
@@ -681,6 +839,28 @@ class GenLoaderConfigTests(unittest.TestCase):
         self.assertEqual(started, [self.loader.CachedConfig[m]["module"] for m in enabled])
         self.assertEqual(started[0], "genmon.py")
         self.assertIn("genslack.py", started)
+
+    # ---- -d (only install the libraries) ----------------------------------
+    def new_loader(self, **options):
+        # the loader's log and console messages are not printed
+        with mock.patch.object(genloader, "SetupLogger",
+                               side_effect=lambda name, *args, **kwargs: make_logger("new_" + name)[0]), \
+                mock.patch.object(genloader.Loader, "CheckSystem", return_value=False) as check, \
+                mock.patch.object(genloader.Loader, "StartModules") as start, \
+                mock.patch.object(genloader.Loader, "StopModules") as stop:
+            loader = genloader.Loader(ConfigFilePath=self.folder, loglocation=self.folder, **options)
+        return loader, check, start, stop
+
+    def test_install_libraries_only(self):
+        loader, check, start, stop = self.new_loader(install_libraries=True)
+        check.assert_called_once_with()
+        start.assert_not_called()
+        stop.assert_not_called()
+        self.assertFalse(loader.LibrariesOK)
+        # without -d (and -s) the libraries are not checked
+        loader, check, start, stop = self.new_loader()
+        check.assert_not_called()
+        self.assertTrue(loader.LibrariesOK)
 
 
 

@@ -189,6 +189,17 @@ class ShellScriptTests(unittest.TestCase):
         self.assertNotIn("requires Python", output)
         self.assertIn("GIT reset --hard origin/master", output)
 
+    def test_install_add_on_libraries(self):
+        # -d runs genloader.py -d with the config folder
+        config = self.config_folder("etc genmon")
+        code, output = self.run_script("genmonmaint.sh", "-d", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertIn("Installing the libraries for the enabled add-ons", output)
+        with open(self.record) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [os.path.join(self.genmon, "genloader.py"), "-d", "-c",
+                              config.rstrip("/") + "/"])
+
     def test_no_python_2_option(self):
         code, output = self.run_script("genmonmaint.sh", "-p", "3", returncode=True)
         self.assertEqual(code, 1)

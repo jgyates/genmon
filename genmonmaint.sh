@@ -25,6 +25,7 @@ backup_opt=false
 restore_opt=false
 log_opt=false
 refresh_opt=false
+addonlibraries_opt=false
 update_opt=false
 noprompt_opt=false
 cleanpython_opt=false
@@ -163,6 +164,16 @@ function removestraypackages() {
   sudo "$pythoncommand" -c 'import sys; sys.path.insert(0, sys.argv[1]); from genloader import Loader; Loader.RemoveStrayPackages()' "$genmondir"
 }
 #-------------------------------------------------------------------------------
+# genmon's Python environment (genenv) belongs to the owner of the genmon
+# folder, not root, so genmon can install libraries without root (see
+# InstallLibrary in genloader.py). pip runs with sudo here, so the files it
+# added are given back afterwards. Nothing to do for the system Python.
+function fixenvowner() {
+  if [ "$managedpackages" = true ] && [ -d "$genmondir/genenv" ]; then
+    sudo chown -R "$(stat -c "%U:%G" "$genmondir")" "$genmondir/genenv"
+  fi
+}
+#-------------------------------------------------------------------------------
 # This function will update the pip libraries used
 function updatelibraries() {
 
@@ -170,7 +181,21 @@ function updatelibraries() {
   sudo "$pythoncommand" -m pip install --upgrade -r "$genmondir/requirements.txt" -U "$pipoptions"
   removestraypackages
   installgpio
+  fixenvowner
   echo "Done."
+}
+#-------------------------------------------------------------------------------
+# Install the libraries and OS packages the enabled add-ons need (genloader.py
+# -d). genloader.log gives this command when genmon, running without root,
+# could not install them itself.
+function installaddonlibraries() {
+
+  local result
+  echo "Installing the libraries for the enabled add-ons...."
+  sudo "$pythoncommand" "$genmondir/genloader.py" -d -c "$config_path"
+  result=$?
+  fixenvowner
+  return $result
 }
 
 #-------------------------------------------------------------------------------
@@ -254,6 +279,7 @@ function installgenmon() {
     sudo "$pythoncommand" -m pip install -r "$genmondir/requirements.txt" "$pipoptions"
     removestraypackages
     installgpio
+    fixenvowner
 
     sudo chmod 775 "$genmondir/startgenmon.sh"
     sudo chmod 775 "$genmondir/genmonmaint.sh"
@@ -507,6 +533,7 @@ function printhelp() {
   echo "  -b           Backup genmon configuration"
   echo "  -t           Specify full path of the backup to restore"
   echo "  -r           Refresh (update) required libraries"
+  echo "  -d           Install the libraries the enabled add-ons need"
   echo "  -u           Update genmon to the latest version"
   echo "  -v           Display github hash for current source tree"
   echo "  -C           Remove *.pyc files (clean pre-compiled python files)"
@@ -522,7 +549,7 @@ function printhelp() {
 #-------------------------------------------------------------------------------
 # main entry
 
-while getopts ":hfbt:iruvnc:Csl:" opt; do
+while getopts ":hfbt:irduvnc:Csl:" opt; do
   #echo $OPTARG
   case ${opt} in
     h )
@@ -558,6 +585,9 @@ while getopts ":hfbt:iruvnc:Csl:" opt; do
       ;;
     r )
       refresh_opt=true
+      ;;
+    d )
+      addonlibraries_opt=true
       ;;
     v ) 
       githubhash
@@ -646,6 +676,11 @@ if [ "$refresh_opt" = true ] ; then
   env_activate
   updatelibraries
   env_deactivate
+fi
+
+if [ "$addonlibraries_opt" = true ] ; then
+  # an error status if a library could not be installed
+  installaddonlibraries || exit 1
 fi
 
 if [ "$update_opt" = true ] ; then

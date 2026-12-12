@@ -680,12 +680,6 @@ class MySupport(MyCommon):
         # additional (seventh) return value.
         console = SetupLogger(prog_name + "_console", log_file="", stream=True)
 
-        if not MySupport.PermissionsOK():
-            console.error(
-                "\nYou need to have root privileges to run this script.\nPlease try again, this time using 'sudo'. Exiting.\n"
-            )
-            sys.exit(2)
-
         HelpStr = (
             "\nsudo python "
             + prog_name
@@ -728,6 +722,9 @@ class MySupport(MyCommon):
                 ConfigFilePath = arg.strip()
             elif opt in extra_lookup:
                 extra_values[extra_lookup[opt]] = arg.strip()
+
+        if not MySupport.PermissionsOK(ConfigFilePath, log=console):
+            sys.exit(2)
 
         try:
             port, loglocation, multi_instance = MySupport.GetGenmonInitInfo(
@@ -782,12 +779,62 @@ class MySupport(MyCommon):
         return port, loglocation, multi_instance
 
     # ---------------------MySupport::PermissionsOK------------------------------
+    # True when running as root, or when the config folder and the log folder
+    # can be written. Without root the hardware (serial port, GPIO, I2C,
+    # Bluetooth) and ports below 1024 need group membership or capabilities,
+    # so a warning is given. When the folders can not be written the reason is
+    # given and False is returned.
     @staticmethod
-    def PermissionsOK():
+    def PermissionsOK(configfilepath=None, log=None):
 
-        if MyPlatform.IsOSLinux() and os.geteuid() == 0:
-            return True
         # Windows and macOS (for development and testing) do not need root
         if MyPlatform.IsOSWindows() or MyPlatform.IsOSMac():
             return True
-        return False
+        if not MyPlatform.IsOSLinux():
+            return False
+        if os.geteuid() == 0:
+            return True
+
+        def report(message):
+            if log is not None:
+                log.error(message)
+            else:
+                print(message)
+
+        if configfilepath is None or configfilepath == "":
+            configfilepath = MyCommon.DefaultConfPath
+        try:
+            loglocation = MySupport.GetGenmonInitInfo(configfilepath)[1]
+        except Exception:
+            loglocation = ProgramDefaults.LogPath
+
+        problems = []
+        for name, folder in [("config folder", configfilepath), ("log folder", loglocation)]:
+            if not os.path.isdir(folder):
+                problems.append("The " + name + " " + folder + " does not exist")
+            elif not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
+                problems.append("The " + name + " " + folder + " can not be written")
+        # existing config files are changed in place
+        if os.path.isdir(configfilepath) and os.access(configfilepath, os.R_OK | os.X_OK):
+            files = []
+            for filename in sorted(os.listdir(configfilepath)):
+                path = os.path.join(configfilepath, filename)
+                if filename.endswith(".conf") and os.path.isfile(path) and not os.access(path, os.R_OK | os.W_OK):
+                    files.append(filename)
+            if files:
+                more = " and %d more" % (len(files) - 3) if len(files) > 3 else ""
+                problems.append("These config files in " + configfilepath + " can not be written: "
+                                + ", ".join(files[:3]) + more)
+
+        if problems:
+            report(
+                "\n".join(problems)
+                + "\nRun this program with sudo, or give this user access to these files."
+            )
+            return False
+
+        report(
+            "Running without root. The serial port, GPIO, I2C, Bluetooth and "
+            "ports below 1024 need group membership or capabilities for this user."
+        )
+        return True

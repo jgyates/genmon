@@ -1,6 +1,15 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## 2.0.6 - unreleased
+- First steps toward running genmon without root. Installs that start genmon with sudo (all current installs) work as before
+- genmon, genloader and the add ons no longer require root on Linux. Without root they run when the user can write to the config folder, the log folder and the config files, and show a warning that the serial port, GPIO, I2C, Bluetooth and ports below 1024 need group membership or capabilities. Otherwise they stop and list what can not be written. The -h option now works without sudo
+- genloader: stopping a module by name now only stops the copies run by the current user (root when started with sudo)
+- genloader: a library in the dependency list can now name the OS packages it needs (Apt), which are installed with apt-get when the library is installed. The build tools (cmake) are now checked with dpkg
+- genloader without root: OS packages are installed with passwordless sudo when available (it never waits for a password), and libraries with pip when the user owns genmon's Python environment. What can not be installed is logged with the command to run, and a single command that installs all of them: genmonmaint.sh -d
+- Added genmonmaint.sh -d and genloader.py -d: install the libraries and OS packages the enabled add ons need, without starting or stopping genmon
+- genmonmaint.sh -i and -r now give genmon's Python environment (genenv) to the owner of the genmon folder, as an update (-u) already did, and genloader keeps the libraries it installs as root owned by that user, so genmon can install libraries without root later
+
 ## 2.0.5 -2026-12-01
 - Evolution: Load Imbalance is now part of the standard status data (Status > Engine), so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)
 - Evolution: the Load Imbalance gauge is now always shown for air cooled units and external CTs. Unbalanced Load Capacity now only sets the warning threshold (zero still means no warnings) and the gauge warning zone (30% if zero)
