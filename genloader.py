@@ -32,7 +32,7 @@ except ImportError:  # Python 3.7, which genmon no longer supports (see PythonSu
 try:
     from genmonlib.myconfig import MyConfig
     from genmonlib.myfileutil import AtomicWrite
-    from genmonlib.mylog import SetupLogger
+    from genmonlib.mylog import ConsoleLogPath, OpenConsoleLog, SetupLogger
     from genmonlib.mysupport import MySupport
     from genmonlib.program_defaults import ProgramDefaults
 
@@ -101,6 +101,8 @@ class Loader(MySupport):
             self.bSystemIsNotLinux = True
         self.bSystemIsWindows = self.IsWindows()
 
+        # the modules' console logs go here too (LoadModule)
+        self.LogLocation = loglocation
         # log errors in this module to a file
         if log == None:
             self.log = SetupLogger(
@@ -1514,22 +1516,34 @@ class Loader(MySupport):
             else:
                 self.LogInfo("Starting " + fullmodulename)
 
-            # genloader exits after starting the modules, so nothing would read a
-            # pipe; a module writing to a closed pipe gets BrokenPipeError
-            OutputStream = subprocess.DEVNULL
+            # the module's console output (stdout and stderr) goes to its console
+            # log, e.g. an error before its own log is set up. Not a pipe:
+            # genloader exits after starting the modules, so nothing would read
+            # it, and a module writing to a closed pipe gets BrokenPipeError
+            ConsoleLog = None
+            try:
+                ConsoleLog = OpenConsoleLog(ConsoleLogPath(self.LogLocation, modulename))
+            except Exception as e1:
+                self.LogInfo("Unable to open the console log for " + modulename + ": " + str(e1))
 
             executelist = [sys.executable, fullmodulename]
             if args != None:
                 executelist.extend(args.split())
             # This will make all the programs use the same config files
             executelist.extend(["-c", self.ConfigFilePath])
-            # close_fds=True
-            pid = subprocess.Popen(
-                executelist,
-                stdout=OutputStream,
-                stderr=OutputStream,
-                stdin=OutputStream,
-            )
+            try:
+                pid = subprocess.Popen(
+                    executelist,
+                    stdout=ConsoleLog if ConsoleLog is not None else subprocess.DEVNULL,
+                    stderr=subprocess.STDOUT if ConsoleLog is not None else subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
+                    # written as it happens, not when a buffer fills (or never,
+                    # if the program crashes)
+                    env=dict(os.environ, PYTHONUNBUFFERED="1"),
+                )
+            finally:
+                if ConsoleLog is not None:
+                    ConsoleLog.close()   # the module has its own copy
             return self.UpdatePID(modulename, pid.pid)
 
         except Exception as e1:

@@ -138,9 +138,18 @@ class ShellScriptTests(unittest.TestCase):
         os.mkdir(logs)
         with open(os.path.join(logs, "genmon.log"), "w") as f:
             f.write("log\n")
+        # the console logs genloader makes, only when not empty
+        for name, text in [("genserv_console.log", "Traceback\n"), ("genserv_console.log.1", "old\n"),
+                           ("genslack_console.log", "")]:
+            with open(os.path.join(logs, name), "w") as f:
+                f.write(text)
         self.run_script("genmonmaint.sh", "-l", logs)  # no trailing slash
         with tarfile.open(os.path.join(self.genmon, "genmon_logs.tar.gz")) as tar:
-            self.assertIn("genmon_logs/genmon.log", tar.getnames())
+            names = tar.getnames()
+        self.assertIn("genmon_logs/genmon.log", names)
+        self.assertIn("genmon_logs/genserv_console.log", names)
+        self.assertIn("genmon_logs/genserv_console.log.1", names)
+        self.assertNotIn("genmon_logs/genslack_console.log", names)
 
     def test_start_passes_the_config_folder(self):
         # one argument, even with a space in it
@@ -277,6 +286,9 @@ class PythonPathTests(unittest.TestCase):
 
         log_file = self.make(os.path.join(self.root, "log"), "genmon.log")
         data_file = self.make(os.path.join(self.root, "conf"), "update.txt")
+        # console logs (genloader.py) are sent when not empty
+        console_file = self.make(os.path.join(self.root, "log"), "genserv_console.log")
+        open(os.path.join(self.root, "log", "genslack_console.log"), "w").close()
         for slash in ["", "/"]:
             with self.subTest(slash=slash or "no slash"):
                 monitor = types.SimpleNamespace(
@@ -284,7 +296,7 @@ class PythonPathTests(unittest.TestCase):
                     ConfigFilePath=os.path.join(self.root, "conf") + slash,
                     LogErrorLine=mock.Mock())
                 files = [os.path.normpath(f) for f in genmon.Monitor.GetLogFileNames(monitor)]
-                self.assertEqual(files, [log_file, data_file])
+                self.assertEqual(files, [log_file, console_file, data_file])
 
     def test_one_time_maint(self):
         # old config files in the genmon folder are moved into the config

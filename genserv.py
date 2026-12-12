@@ -15,6 +15,7 @@ import errno
 import hashlib
 import hmac
 import json
+import logging
 import os
 import os.path
 import secrets
@@ -476,6 +477,10 @@ class GenServ(MySupport):
     # ------------ GenServ::Run--------------------------------------------------
     # start the web server, does not return until the server stops
     def Run(self):
+
+        # werkzeug writes a line for every request to the console, which
+        # genloader saves in genserv_console.log; keep its warnings and errors
+        logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
         if self.bUseSecureHTTP and self.OldHTTPPort is not None and self.OldHTTPPort != self.HTTPPort:
             t = threading.Thread(target=self.StartHTTPRedirectServer, daemon=True)

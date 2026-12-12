@@ -81,6 +81,8 @@ class GenLoaderTests(unittest.TestCase):
         self.loader.bSystemIsWindows = False
         self.loader.ConfigFilePath = "/etc/genmon/"
         self.loader.PIDFile = "/nonexistent/genloader.pids"
+        self.loader.LogLocation = tempfile.mkdtemp(prefix="genloader_logs_")
+        self.addCleanup(shutil.rmtree, self.loader.LogLocation, ignore_errors=True)
 
     def test_python_version(self):
         with mock.patch.object(genloader.sys, "version_info", (3, 9, 2)):
@@ -177,11 +179,31 @@ class GenLoaderTests(unittest.TestCase):
         self.assertEqual(call[0][0], [sys.executable, "/genmon/addon/genlog.py",
                                       "-f", "/home/pi/LogFile.csv", "-c", "/etc/genmon/"])
 
-    def test_module_output_not_piped(self):
-        # genloader exits after starting the modules, nothing would read a pipe
+    def test_module_output_to_console_log(self):
+        # stdout and stderr go to the module's console log (not a pipe:
+        # genloader exits after starting the modules, nothing would read it)
+        console_log = os.path.join(self.loader.LogLocation, "genlog_console.log")
+        with open(console_log, "w") as f:
+            f.write("the last run\n")
+        call = self.start(None)
+        self.assertEqual(call[1]["stdout"].name, console_log)
+        self.assertTrue(call[1]["stdout"].closed)   # the module has its own copy
+        self.assertEqual(call[1]["stderr"], subprocess.STDOUT)
+        self.assertEqual(call[1]["stdin"], subprocess.DEVNULL)
+        self.assertEqual(call[1]["env"]["PYTHONUNBUFFERED"], "1")
+        # the last run's output is kept
+        with open(console_log + ".1") as f:
+            self.assertEqual(f.read(), "the last run\n")
+
+    def test_module_output_without_console_log(self):
+        # a log folder that can not be written: the output is thrown away, as
+        # before, and the module still starts
+        self.loader.LogLocation = os.path.join(self.loader.LogLocation, "nope")
         call = self.start(None)
         for stream in ["stdout", "stderr", "stdin"]:
             self.assertEqual(call[1][stream], subprocess.DEVNULL)
+        self.assertTrue(any(m.startswith("Unable to open the console log for genlog.py")
+                            for m in self.log.messages))
 
     # ---- InstallLibrary / ExecuteCommandList ------------------------------
     def run_pip(self, process, root=True, writable=True):

@@ -417,6 +417,10 @@ function archivelogs() {
     sudo cp "$log_path"genneevo.log ./genmon_logs
     sudo cp "$log_path"genhalink.log ./genmon_logs
     sudo cp "$log_path"genhubitat.log ./genmon_logs
+    # the programs' console output (genloader.py), if any
+    for console_log in "$log_path"*_console.log "$log_path"*_console.log.1; do
+      [ -s "$console_log" ] && sudo cp "$console_log" ./genmon_logs
+    done
 
     tar -zcvf genmon_logs.tar.gz genmon_logs/
     sudo rm -r genmon_logs

@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 - genloader: stopping a module by name now only stops the copies run by the current user (root when started with sudo)
 - genloader: the log made at startup, before genloader's settings are read, now goes to the log folder set in genmon.conf (loglocation) instead of always /var/log/
 - genloader: messages at startup (permission problems, "genloader already running") are now written to genloader.log as well as the console, since nothing reads the console when genmon is started from crontab. Starting and stopping each module is now recorded in genloader.log
+- genloader: the console output of each program it starts (e.g. an error before the program's own log is set up) is now saved in <program>_console.log in the log folder, with the previous run's output in <program>_console.log.1. It was thrown away before. genmon keeps these files under 256 KB, and they are included when log files are sent or archived (genmonmaint.sh -l) if not empty
+- genserv no longer writes a line for every web request to its console output
 - genloader: a library in the dependency list can now name the OS packages it needs (Apt), which are installed with apt-get when the library is installed. The build tools (cmake) are now checked with dpkg
 - genloader without root: OS packages are installed with passwordless sudo when available (it never waits for a password), and libraries with pip when the user owns genmon's Python environment. What can not be installed is logged with the command to run, and a single command that installs all of them: genmonmaint.sh -d
 - Added genmonmaint.sh -d and genloader.py -d: install the libraries and OS packages the enabled add ons need, without starting or stopping genmon
