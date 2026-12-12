@@ -13,6 +13,7 @@
 #
 # -------------------------------------------------------------------------------
 
+import array
 import collections
 import datetime
 import json
@@ -95,13 +96,19 @@ class GeneratorController(MySupport):
         self.OutageLog = os.path.join(ConfigFilePath, "outage.txt")
         self.outagelog_max_entries = 100
         self.MinimumOutageDuration = 0
-        self.PowerLogMaxSize = 15.0  # 15 MB max size
+        self.PowerLogMaxSize = 5.0  # 5 MB max size (about 640 hours of running)
         self.PowerLog = os.path.join(ConfigFilePath, "kwlog.txt")
         self.MaxPowerLogEntries = 8000
         self.FuelLog = os.path.join(ConfigFilePath, "fuellog.txt")
         self.FuelLock = threading.RLock()
-        self.PowerLogList = []
         self.PowerLock = threading.RLock()
+        # the power log in memory, read from the file when first needed (LoadPowerLog)
+        self.PowerLogLoaded = False
+        self.PowerLogTimes = array.array("d")
+        self.PowerLogValues = array.array("d")
+        self.PowerLogTotals = (0.0, 0.0, 0)
+        self.PowerLogFastTime = None
+        self.PowerLogHours = {}  # PowerLogTime: (year, month, day, hour) -> seconds since the epoch
         self.SensorLogPath = os.path.join(ConfigFilePath, "sensordata")
         self.SensorLogMaxSize = 5.0  # 5 MB max size per sensor
         self.MaxSensorLogEntries = 2000
@@ -268,7 +275,7 @@ class GeneratorController(MySupport):
                     "min_outage_duration", return_type=int, default=0
                 )
                 self.PowerLogMaxSize = self.config.ReadValue(
-                    "kwlogmax", return_type=float, default=15.0
+                    "kwlogmax", return_type=float, default=5.0
                 )
                 self.MaxPowerLogEntries = self.config.ReadValue(
                     "max_powerlog_entries", return_type=int, default=8000
@@ -1866,9 +1873,13 @@ class GeneratorController(MySupport):
                     + str(Value)
                 )
                 return
-            if len(self.PowerLogList):
-                self.PowerLogList.insert(0, [TimeStamp, Value])
-            self.LogToFile(self.PowerLog, TimeStamp, Value)
+            # the lock keeps a write from landing while PrunePowerLog rewrites the file
+            with self.PowerLock:
+                self.LogToFile(self.PowerLog, TimeStamp, Value)
+                if self.PowerLogLoaded and len(self.PowerLog) and not self.Simulation:
+                    Entry = self.ParsePowerLogEntry(TimeStamp + "," + Value)
+                    if Entry is not None:
+                        self.AddPowerLogEntry(Entry[0], Entry[1])
         except Exception as e1:
             self.LogErrorLine("Error in LogToPowerLog: " + str(e1))
 
@@ -1890,6 +1901,12 @@ class GeneratorController(MySupport):
             return "Unknown"
 
     # ------------ GeneratorController::PrunePowerLog----------------------------
+    # Housekeeping, once a day. Once the power log is 85% of its maximum size
+    # (kwlogmax) the entries older than Minutes are removed and, if it is still
+    # 85% or more, the oldest entries too, down to 70% of the maximum (with a notice,
+    # since the estimated fuel in the tank is worked out from the whole log).
+    # The log is never emptied. The entries kept are copied as written, in one
+    # pass, and the file is replaced at once.
     def PrunePowerLog(self, Minutes):
 
         if not Minutes:
@@ -1897,51 +1914,63 @@ class GeneratorController(MySupport):
             return self.ClearPowerLog()
 
         try:
+            with self.PowerLock:
+                if not len(self.PowerLog) or not os.path.isfile(self.PowerLog):
+                    return "OK"
+                MaxBytes = self.PowerLogMaxSize * 1024 * 1024
+                LogSize = os.path.getsize(self.PowerLog)
+                if LogSize < MaxBytes * 0.85:
+                    return "OK"
 
-            LogSize = os.path.getsize(self.PowerLog)
-            if float(LogSize) / (1024 * 1024) < self.PowerLogMaxSize * 0.85:
-                return "OK"
+                self.LoadPowerLog()
+                Count = len(self.PowerLogTimes)
+                Keep = Count - self.PowerLogStart(Minutes)
+                # still 85% or more: keep as many of the newest entries as fit in 70%
+                BytesPerEntry = float(LogSize) / max(Count, 1)
+                Trimmed = Keep * BytesPerEntry >= MaxBytes * 0.85
+                if Trimmed:
+                    Keep = min(Keep, int(MaxBytes * 0.70 / BytesPerEntry))
+                Drop = Count - Keep
 
-            if float(LogSize) / (1024 * 1024) >= self.PowerLogMaxSize * 0.98:
-                msgbody = "The genmon kwlog (power log) file size is 98 percent of the maximum. Once "
-                msgbody += "the log reaches 100 percent of the log will be reset. This will result "
-                msgbody += "inaccurate fuel estimation (if you are using this feature). You can  "
-                msgbody += "either increase the size of the kwlog on the advanced settings page,"
-                msgbody += "or reset your power log."
+                Lines = []
+                Times = array.array("d")
+                Values = array.array("d")
+                Seen = 0
+                with open(self.PowerLog, "r") as LogFile:
+                    for line in LogFile:
+                        Entry = self.ParsePowerLogEntry(line)
+                        if Entry is None:
+                            continue
+                        Seen += 1
+                        if Seen > Drop:
+                            Lines.append(line.strip())
+                            Times.append(Entry[0])
+                            Values.append(Entry[1])
+                if not len(Lines):
+                    # note the start of the log
+                    Now = time.time()
+                    Lines.append(time.strftime("%x %X", time.localtime(Now)) + ",0.0")
+                    Times.append(time.mktime(time.localtime(Now)))
+                    Values.append(0.0)
+                if not self.Simulation:
+                    AtomicWrite(self.PowerLog, "\n".join(Lines) + "\n")
+                self.SetPowerLogEntries(Times, Values)
+
+            self.LogError("Power log pruned: %d of %d entries removed" % (Drop, Count))
+            if Trimmed:
+                msgbody = (
+                    "The genmon power log (kwlog) reached its maximum size of %.2f MB, so its oldest entries "
+                    "were removed. The log now starts at %s. Fuel used before then is no longer included in "
+                    "the estimated fuel in the tank (if you use this feature). To keep more of the log, "
+                    "increase \"Maximum size Power Log (MB)\" on the Advanced settings page."
+                    % (self.PowerLogMaxSize, time.strftime("%x %X", time.localtime(Times[0])))
+                )
                 self.MessagePipe.SendMessage(
-                    "Notice: Power Log file size warning",
+                    "Notice: Power Log size limit reached",
                     msgbody,
                     msgtype="warn",
                     onlyonce=True,
                 )
-
-            # is the file size too big?
-            if float(LogSize) / (1024 * 1024) >= self.PowerLogMaxSize:
-                self.ClearPowerLog()
-                self.LogError("Power Log entries deleted due to size reaching maximum.")
-                return "OK"
-
-            # if we get here the power log is 85% full or greater so let's try to reduce the size by
-            # deleting entries that are older than the input Minutes
-            CmdString = "power_log_json=%d" % Minutes
-            PowerLog = self.GetPowerHistory(CmdString, NoReduce=True)
-
-            self.ClearPowerLog(NoCreate=True)
-            # Write oldest log entries first
-            for Items in reversed(PowerLog):
-                self.LogToPowerLog(Items[0], Items[1])
-
-            # Add null entry at the end
-            if not os.path.isfile(self.PowerLog):
-                TimeStamp = datetime.datetime.now().strftime("%x %X")
-                self.LogToPowerLog(TimeStamp, "0.0")
-
-            # if the power log is now empty add one entry
-            LogSize = os.path.getsize(self.PowerLog)
-            if LogSize == 0:
-                TimeStamp = datetime.datetime.now().strftime("%x %X")
-                self.LogToPowerLog(TimeStamp, "0.0")
-
             return "OK"
 
         except Exception as e1:
@@ -1955,204 +1984,203 @@ class GeneratorController(MySupport):
             if not len(self.PowerLog):
                 return "Power Log Disabled"
 
-            if not os.path.isfile(self.PowerLog):
-                return "Power Log is empty"
-            try:
-                with self.PowerLock:
+            with self.PowerLock:
+                if not os.path.isfile(self.PowerLog):
+                    return "Power Log is empty"
+                try:
                     os.remove(self.PowerLog)
-                    time.sleep(1)
-            except:
-                pass
+                except Exception:
+                    pass
+                self.SetPowerLogEntries(array.array("d"), array.array("d"))
 
-            self.PowerLogList = []
-
-            if not NoCreate:
-                # add zero entry to note the start of the log
-                TimeStamp = datetime.datetime.now().strftime("%x %X")
-                self.LogToPowerLog(TimeStamp, "0.0")
+                if not NoCreate:
+                    # add zero entry to note the start of the log
+                    TimeStamp = datetime.datetime.now().strftime("%x %X")
+                    self.LogToPowerLog(TimeStamp, "0.0")
 
             return "Power Log cleared"
         except Exception as e1:
             self.LogErrorLine("Error in  ClearPowerLog: " + str(e1))
             return "Error in  ClearPowerLog: " + str(e1)
 
-    # ------------ GeneratorController::ReducePowerSamples-----------------------
-    def ReducePowerSamples(self, PowerList, MaxSize):
+    # The power log in memory: the time (seconds since the epoch) and kW of
+    # each entry in two arrays, oldest first (16 bytes an entry; a 5 MB log
+    # has about 220,000 entries), and running totals for the whole log so the
+    # estimated fuel in the tank does not go through every entry each time.
+    # Read from the file the first time it is needed, then kept up to date by
+    # LogToPowerLog. Use with PowerLock held.
 
-        if MaxSize == 0:
-            self.LogError("RecducePowerSamples: Error: Max size is zero")
-            return []
-
-        if len(PowerList) < MaxSize:
-            self.LogError("RecducePowerSamples: Error: Can't reduce ")
-            return PowerList
-
+    # ------------ GeneratorController::PowerLogTime-----------------------------
+    # the time of a power log entry ("%x %X", local time) in seconds since the
+    # epoch, or None. strptime is slow for a log of hundreds of thousands of
+    # entries, so mm/dd/yy hh:mm:ss is converted by hand when that is what
+    # "%x %X" gives here (the usual locale). The same time as strptime and
+    # mktime, except in the few time zones whose clocks change at half past
+    def PowerLogTime(self, TimeStamp):
         try:
-            # if we have too many entries, then delete some
-            if len(PowerList) > MaxSize:
-                return self.RemovePowerSamples(PowerList, MaxSize)
-        except Exception as e1:
-            self.LogErrorLine("Error in RecducePowerSamples: %s" % str(e1))
-            return PowerList
-
-        return PowerList
-
-    # ------------ GeneratorController::AverageTwoSamples-----------------------
-    def AverageTwoSamples(self, a, b):
-        try:
-            if float(a[1]) == 0:
-                return a
-            if float(b[1]) == 0:
-                return b
-             
-            average = (float(a[1]) + float(b[1])) / 2.0
-            average = round(average, 2)
-            return [a[0], str(average)]
-        except Exception as e1:
-            self.LogErrorLine("Error in AverageTwoSamples: %s" % str(e1))
-            return a
-    # ------------ GeneratorController::ReduceList------------------------------
-    def ReduceList(self, inputlist):
-        try:
-
-            if len(inputlist) < 2:
-                return inputlist
-            if len(inputlist) % 2 == 0:
-                # even
-                Length = len(inputlist)
-                isEven = True
-            else:
-                Length = len(inputlist) - 1
-                isEven = False
-            OutList = []
-
-            for k in range(0,Length,2):
-                try:
-                    # check to see if there are zero entries for the power
-                    if float(inputlist[k][1]) == 0 or float(inputlist[k+1][1]) == 0:
-                        OutList.append(inputlist[k])
-                        OutList.append(inputlist[k+1])
-                    else:
-                        OutList.append(self.AverageTwoSamples(inputlist[k],inputlist[k+1]))
-                except Exception as e1:
-                    self.LogErrorLine("Error in ReduceList (2): " + str(e1) +", " + str(k) + ", " + str(Length))
-                    self.LogErrorLine("isEven = " + str(isEven))
-            if not isEven:
-                OutList.append(inputlist[-1])
-            return OutList
-        except Exception as e1:
-            self.LogErrorLine("Error in ReduceList: %s" % str(e1))
-            return inputlist
-    # ------------ GeneratorController::RemovePowerSamples-----------------------
-    def RemovePowerSamples(self, inputList, MaxSize):
-
-        try:
-
-            if len(inputList) <= MaxSize:
-                self.LogError("RemovePowerSamples: Error: Can't remove ")
-                return inputList
-            
-            
-            '''
-            This code is removed as it is a work in progress to reduce the working set of power log samples
-            NewList = inputList[:]   # copy
-            try:
-                for i in range(10):
-                    if len(NewList) <= MaxSize:
-                        break
-                    NewList = self.ReduceList(NewList)
-
-            except Exception as e1:
-                self.LogError("RemovePowerSamples: Error: in list reduction: " + str(e1))
-
-            self.LogDebug("Post Reduce RemovePowerSamples:" + str(len(NewList)))'
-            '''
-            # This will just remove all samples but the first MaxSize. This will only do anything if the above
-            # code fails to find valid samples to remove (i.e. all samples are zero)
-            if len(inputList) > MaxSize:
-                NewList = inputList[:MaxSize]
-
-            return NewList
-        except Exception as e1:
-            self.LogErrorLine("Error in RemovePowerSamples: %s" % str(e1))
-            return NewList
-
-    # ------------ GeneratorController::GetPowerLogForMinutes--------------------
-    def GetPowerLogForMinutes(self, Minutes=0, InputList = None):
-        try:
-            ReturnList = []
-            if InputList == None:
-                PowerList = self.ReadPowerLogFromFile()
-            else:
-                PowerList = InputList
-            if not Minutes:
-                return PowerList
-            CurrentTime = datetime.datetime.now()
-
-            # PowerList is newest-first (ReadPowerLogFromFile inserts each appended
-            # power-log line at index 0). Iterate newest-first and stop at the first
-            # entry older than the requested window -- every later entry is older
-            # too -- instead of strptime-parsing the entire power log (up to
-            # MaxPowerLogEntries) on every call. Output is unchanged.
-            for Time, Power in PowerList:
-                try:
-                    struct_time = time.strptime(Time, "%x %X")
-                    LogEntryTime = datetime.datetime.fromtimestamp(time.mktime(struct_time))
-                except Exception as e1:
-                    self.LogErrorLine("Error in GetPowerLogForMinutes: " + str(e1))
-                    continue
-                Delta = CurrentTime - LogEntryTime
-                if self.GetDeltaTimeMinutes(Delta) < Minutes:
-                    ReturnList.append([Time, Power])
-                else:
-                    break
-            return ReturnList
-        except Exception as e1:
-            self.LogErrorLine("Error in GetPowerLogForMinutes: " + str(e1))
-            return ReturnList
-
-    # ------------ GeneratorController::ReadPowerLogFromFile---------------------
-    def ReadPowerLogFromFile(self, Minutes=0, NoReduce=False):
-
-        # check to see if a log file exist yet
-        if not os.path.isfile(self.PowerLog):
-            return []
-        PowerList = []
-
-        with self.PowerLock:
-            # return cached list if we have read the file before
-            if len(self.PowerLogList) and not Minutes:
-                return self.PowerLogList
-            if Minutes:
-                return self.GetPowerLogForMinutes(Minutes)
-
-            try:
-                with open(self.PowerLog, "r") as LogFile:  # opens file
-                    for line in LogFile:
-                        line = line.strip()  # remove whitespace at beginning and end
-
-                        if not len(line):
-                            continue
-                        if line[0] == "#":  # comment
-                            continue
-                        line = self.removeNonPrintable(line)
-                        Items = line.split(",")
-                        if len(Items) != 2:
-                            continue
-                        # remove any kW labels that may be there
-                        Items[1] = self.removeAlpha(Items[1])
-                        PowerList.insert(0, [Items[0], Items[1]])
-
-            except Exception as e1:
-                self.LogErrorLine(
-                    "Error in  ReadPowerLogFromFile (parse file): " + str(e1)
+            if self.PowerLogFastTime is None:
+                self.PowerLogFastTime = (
+                    datetime.datetime(2001, 2, 3, 4, 5, 6).strftime("%x %X") == "02/03/01 04:05:06"
                 )
+            if (
+                self.PowerLogFastTime
+                and len(TimeStamp) == 17
+                and TimeStamp[2] == "/" and TimeStamp[5] == "/" and TimeStamp[8] == " "
+                and TimeStamp[11] == ":" and TimeStamp[14] == ":"
+                and (TimeStamp[0:2] + TimeStamp[3:5] + TimeStamp[6:8]
+                     + TimeStamp[9:11] + TimeStamp[12:14] + TimeStamp[15:17]).isdigit()
+            ):
+                Month = int(TimeStamp[0:2])
+                Day = int(TimeStamp[3:5])
+                Year = int(TimeStamp[6:8])
+                Hour = int(TimeStamp[9:11])
+                Minute = int(TimeStamp[12:14])
+                Second = int(TimeStamp[15:17])
+                if 1 <= Month <= 12 and 1 <= Day <= 31 and Hour < 24 and Minute < 60 and Second < 62:
+                    # two digit years as strptime reads them: 69-99 are 1969-1999
+                    Year += 1900 if Year >= 69 else 2000
+                    # mktime once an hour (clocks change on the hour)
+                    Key = (Year, Month, Day, Hour)
+                    HourStart = self.PowerLogHours.get(Key)
+                    if HourStart is None:
+                        if len(self.PowerLogHours) > 10000:
+                            self.PowerLogHours.clear()
+                        HourStart = time.mktime((Year, Month, Day, Hour, 0, 0, 0, 0, -1))
+                        self.PowerLogHours[Key] = HourStart
+                    return HourStart + Minute * 60 + Second
+            return time.mktime(time.strptime(TimeStamp, "%x %X"))
+        except Exception:
+            return None
 
-            if len(PowerList) > self.MaxPowerLogEntries and not NoReduce:
-                PowerList = self.ReducePowerSamples(PowerList, self.MaxPowerLogEntries)
-            if not len(self.PowerLogList):
-                self.PowerLogList = PowerList
-        return PowerList
+    # ------------ GeneratorController::ParsePowerLogEntry-----------------------
+    # a power log line ("timestamp,kW") as (seconds since the epoch, kW), or
+    # None for a comment, a blank line or a line that can not be read
+    def ParsePowerLogEntry(self, line):
+        try:
+            line = line.strip()
+            if not len(line) or line[0] == "#":
+                return None
+            Items = self.removeNonPrintable(line).split(",")
+            if len(Items) != 2:
+                return None
+            Epoch = self.PowerLogTime(Items[0])
+            if Epoch is None:
+                return None
+            try:
+                Power = float(Items[1])
+            except ValueError:
+                # remove any kW labels that may be there
+                Power = float(self.removeAlpha(Items[1]))
+            if not math.isfinite(Power):
+                return None
+            return Epoch, Power
+        except Exception:
+            return None
+
+    # ------------ GeneratorController::LoadPowerLog-----------------------------
+    def LoadPowerLog(self):
+
+        if self.PowerLogLoaded:
+            return
+        Times = array.array("d")
+        Values = array.array("d")
+        try:
+            if len(self.PowerLog) and os.path.isfile(self.PowerLog):
+                with open(self.PowerLog, "r") as LogFile:
+                    for line in LogFile:
+                        Entry = self.ParsePowerLogEntry(line)
+                        if Entry is not None:
+                            Times.append(Entry[0])
+                            Values.append(Entry[1])
+        except Exception as e1:
+            self.LogErrorLine("Error in LoadPowerLog: " + str(e1))
+        self.SetPowerLogEntries(Times, Values)
+
+    # ------------ GeneratorController::SetPowerLogEntries-----------------------
+    def SetPowerLogEntries(self, Times, Values):
+        self.PowerLogTimes = Times
+        self.PowerLogValues = Values
+        self.PowerLogTotals = self.SumPowerLog(0)
+        self.PowerLogLoaded = True
+
+    # ------------ GeneratorController::AddPowerLogEntry-------------------------
+    def AddPowerLogEntry(self, Epoch, Power):
+        if len(self.PowerLogTimes) and self.PowerLogValues[-1] != 0:
+            Seconds, Sum, Pairs = self.PowerLogTotals
+            self.PowerLogTotals = (
+                Seconds + Epoch - self.PowerLogTimes[-1],
+                Sum + (self.PowerLogValues[-1] + Power) / 2,
+                Pairs + 1,
+            )
+        self.PowerLogTimes.append(Epoch)
+        self.PowerLogValues.append(Power)
+
+    # ------------ GeneratorController::SumPowerLog------------------------------
+    # (seconds run, sum of the average kW of each interval, intervals) from
+    # entry Start to the newest. An interval is the time from one entry to the
+    # next; an interval that starts at 0 kW is not running time.
+    def SumPowerLog(self, Start):
+        Times = self.PowerLogTimes
+        Values = self.PowerLogValues
+        Seconds = 0.0
+        Sum = 0.0
+        Pairs = 0
+        for j in range(Start, len(Times) - 1):
+            Power = Values[j]
+            if Power != 0:
+                Seconds += Times[j + 1] - Times[j]
+                Sum += (Power + Values[j + 1]) / 2
+                Pairs += 1
+        return Seconds, Sum, Pairs
+
+    # ------------ GeneratorController::PowerLogStart----------------------------
+    # index of the oldest entry less than Minutes old (0, all entries, when
+    # Minutes is 0). Counts back from the newest entry and stops at the first
+    # one that is older.
+    def PowerLogStart(self, Minutes):
+        Times = self.PowerLogTimes
+        Start = len(Times)
+        if not Minutes:
+            return 0
+        Now = time.time()
+        while Start > 0 and int((Now - Times[Start - 1]) / 60) < Minutes:
+            Start -= 1
+        return Start
+
+    # ------------ GeneratorController::GetPowerLogEntries-----------------------
+    # the entries less than Minutes old (all for 0) as [timestamp, kW] strings,
+    # newest first. More than MaxEntries are thinned out evenly over the period.
+    def GetPowerLogEntries(self, Minutes=0, MaxEntries=None):
+        with self.PowerLock:
+            self.LoadPowerLog()
+            Start = self.PowerLogStart(Minutes)
+            Entries = list(zip(self.PowerLogTimes[Start:], self.PowerLogValues[Start:]))
+        if MaxEntries is not None and MaxEntries >= 2 and len(Entries) > MaxEntries:
+            Entries = self.DecimateList(Entries, MaxEntries)
+        return [
+            [time.strftime("%x %X", time.localtime(Epoch)), str(Power)]
+            for Epoch, Power in reversed(Entries)
+        ]
+
+    # ----------  GeneratorController::GetAveragePower---------------------------
+    # the average power (kW) and the seconds run in the last Minutes (the whole
+    # log for 0). Averages the intervals between entries, each counted once.
+    def GetAveragePower(self, Minutes=0):
+
+        try:
+            with self.PowerLock:
+                self.LoadPowerLog()
+                Start = self.PowerLogStart(Minutes)
+                if Start == 0:
+                    Seconds, Sum, Pairs = self.PowerLogTotals
+                else:
+                    Seconds, Sum, Pairs = self.SumPowerLog(Start)
+            if Pairs == 0:
+                return 0, 0
+            return Sum / Pairs, Seconds
+        except Exception as e1:
+            self.LogErrorLine("Error in  GetAveragePower: " + str(e1))
+            return 0, 0
 
     # ------------ GeneratorController::GetPowerHistory--------------------------
     def GetPowerHistory(self, CmdString, NoReduce=False, FromUI=False):
@@ -2223,17 +2251,12 @@ class GeneratorController(MySupport):
                 self.LogDebug("Reducing from UI: " + CmdString)
                 Minutes = (60 *24 * 31) # Minutes in month
 
-            PowerList = self.ReadPowerLogFromFile(Minutes=Minutes)
-
-            # Shorten list to self.MaxPowerLogEntries if specific duration requested
-            # if not KWHours and len(PowerList) > self.MaxPowerLogEntries and Minutes and not NoReduce:
-            if len(PowerList) > self.MaxPowerLogEntries and Minutes and not NoReduce:
-                PowerList = self.ReducePowerSamples(PowerList, self.MaxPowerLogEntries)
+            # totals are worked out from every entry in the period
             if KWHours:
-                AvgPower, TotalSeconds = self.GetAveragePower(PowerList)
+                AvgPower, TotalSeconds = self.GetAveragePower(Minutes)
                 return "%.2f" % ((TotalSeconds / 3600) * AvgPower)
             if FuelConsumption:
-                AvgPower, TotalSeconds = self.GetAveragePower(PowerList)
+                AvgPower, TotalSeconds = self.GetAveragePower(Minutes)
                 Consumption, Label = self.GetFuelConsumption(AvgPower, TotalSeconds)
                 if Consumption == None:
                     return "Unknown"
@@ -2241,61 +2264,17 @@ class GeneratorController(MySupport):
                     self.LogDebug("WARNING: Fuel Consumption is less than zero in GetPowerHistory: %d" % Consumption)
                 return "%.2f %s" % (Consumption, Label)
             if RunHours:
-                AvgPower, TotalSeconds = self.GetAveragePower(PowerList)
+                AvgPower, TotalSeconds = self.GetAveragePower(Minutes)
                 return "%.2f" % (TotalSeconds / 60.0 / 60.0)
 
-            return PowerList
+            # the entries themselves (the power graph): at most MaxPowerLogEntries,
+            # spread over the period
+            return self.GetPowerLogEntries(Minutes, None if NoReduce else self.MaxPowerLogEntries)
 
         except Exception as e1:
             self.LogErrorLine("Error in  GetPowerHistory: " + str(e1))
             msgbody = "Error in  GetPowerHistory: " + str(e1)
             return msgbody
-
-    # ----------  GeneratorController::GetAveragePower---------------------------
-    # a list of the power log is passed in (already parsed for a time period)
-    # returns a time period and average power used for that time period
-    def GetAveragePower(self, PowerList):
-
-        try:
-            TotalTime = datetime.timedelta(seconds=0)
-            Entries = 0
-            TotalPower = 0.0
-            LastPower = 0.0
-            LastTime = None
-            for Items in PowerList:
-                try:
-                    # is the power value a float?
-                    Power = float(Items[1])
-                except Exception:
-                    Power = 0.0
-                    continue
-                try:
-                    # This should be date time
-                    struct_time = time.strptime(Items[0], "%x %X")
-                    LogEntryTime = datetime.datetime.fromtimestamp(
-                        time.mktime(struct_time)
-                    )
-                except Exception as e1:
-                    self.LogErrorLine("Invalid time entry in power log: " + str(e1))
-                    continue
-
-                # Changes in Daylight savings time will effect this
-                if LastTime == None or Power == 0:
-                    TotalTime += LogEntryTime - LogEntryTime
-                else:
-                    TotalTime += LastTime - LogEntryTime
-                    TotalPower += (Power + LastPower) / 2
-                    Entries += 1
-                LastTime = LogEntryTime
-                LastPower = Power
-
-            if Entries == 0:
-                return 0, 0
-            TotalPower = TotalPower / Entries
-            return TotalPower, TotalTime.total_seconds()
-        except Exception as e1:
-            self.LogErrorLine("Error in  GetAveragePower: " + str(e1))
-            return 0, 0
 
     # ----------  GeneratorController::DecimateList-----------------------------
     # Sensor logging helper
@@ -2662,18 +2641,18 @@ class GeneratorController(MySupport):
                 if self.WaitForExit("PowerMeter", 10):
                     return
 
-                # Housekeeping on kw Log
-                if LastValue == 0:
-                    if (
-                        self.GetDeltaTimeMinutes(
-                            datetime.datetime.now() - LastPruneTime
-                        )
-                        > 1440
-                    ):  # check every day
-                        self.PrunePowerLog(
-                            60 * 24 * 30 * 36
-                        )  # delete log entries greater than three years
-                        LastPruneTime = datetime.datetime.now()
+                # Housekeeping on kw Log, also while running (a run of weeks
+                # must not take the log past its maximum size)
+                if (
+                    self.GetDeltaTimeMinutes(
+                        datetime.datetime.now() - LastPruneTime
+                    )
+                    > 1440
+                ):  # check every day
+                    self.PrunePowerLog(
+                        60 * 24 * 30 * 36
+                    )  # delete log entries greater than three years
+                    LastPruneTime = datetime.datetime.now()
 
                 if (
                     self.GetDeltaTimeMinutes(

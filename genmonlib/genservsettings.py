@@ -266,7 +266,7 @@ ADVANCED_SETTINGS = (
     Setting("fuel_log_freq", "float", "Fuel Log Frequency", "15.0", "number"),
     # Setting("fuel_log", "string", "Fuel Log Path and File Name", ""),
     Setting("kwlogmax", "string", "Maximum size Power Log (MB)", ""),
-    Setting("max_powerlog_entries", "int", "Maximum Entries in Power Log", "8000", "digits"),
+    Setting("max_powerlog_entries", "int", "Maximum Power Log Entries Shown", "8000", "digits"),
     Setting("currentdivider", "float", "Current Divider", "", "number"),
     Setting("currentoffset", "float", "Current Offset", "", "number"),
     Setting("legacy_power", "boolean", "Use Legacy Power Calculation", False),

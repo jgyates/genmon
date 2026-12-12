@@ -309,6 +309,170 @@ class PowerLogTests(GeneracTestCase):
             self.assertEqual(c.ClearPowerLog(NoCreate=True), "Power Log cleared")
         self.assertEqual(c.ClearPowerLog(), "Power Log is empty")
 
+    def write_runs(self, c, runs):
+        """Write runs straight to the power log file the way the PowerMeter
+        thread logs them: a 0 kW entry a second before the start, a changing
+        value every 10 seconds, a 0 kW entry at the end. runs: (days ago,
+        hours). Returns the number of entries."""
+        lines = []
+        now = datetime.datetime.now().replace(microsecond=0)
+        for days, hours in runs:
+            t = now - datetime.timedelta(days=days)
+            lines.append("%s,0.0" % (t - datetime.timedelta(seconds=1)).strftime("%x %X"))
+            for i in range(int(hours * 360)):
+                lines.append("%s,%.2f" % (t.strftime("%x %X"), 5.0 + (i % 7) / 10.0))
+                t += datetime.timedelta(seconds=10)
+            lines.append("%s,0.0" % t.strftime("%x %X"))
+        with open(c.PowerLog, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        c.PowerLogLoaded = False  # read the file again
+        return len(lines)
+
+    def log_lines(self, c):
+        with open(c.PowerLog) as f:
+            return [line.strip() for line in f if line.strip()]
+
+    def test_totals_use_whole_log(self):
+        # 100 one hour runs, 36,200 entries: more than max_powerlog_entries
+        # (8000), which used to cut every total down to about 22 hours
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        self.assertEqual(self.write_runs(c, [(200 - 2 * k, 1.0) for k in range(100)]), 36200)
+        self.assertEqual(c.GetPowerHistory("power_log_json=0,time"), "100.00")
+        # the last 29 days: runs 2, 4, ... 28 days ago (14 runs)
+        self.assertEqual(c.GetPowerHistory("power_log_json=%d,time" % (29 * 24 * 60)), "14.00")
+        kwh = float(c.GetPowerHistory("power_log_json=0,kw"))
+        self.assertAlmostEqual(kwh, 100 * 5.3, delta=1.0)
+
+    def test_new_entries_kept_in_step(self):
+        # totals kept up to date as entries are logged match reading the file again
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        self.write_runs(c, [(3, 1.0)])
+        self.assertEqual(c.GetPowerHistory("power_log_json=0,time"), "1.00")
+        now = datetime.datetime.now()
+        for minutes, kw in [(50, "0.0"), (40, "4.0"), (30, "6.0"), (20, "0.0")]:
+            c.LogToPowerLog((now - datetime.timedelta(minutes=minutes)).strftime("%x %X"), kw)
+        running = [c.GetPowerHistory("power_log_json=0," + kind) for kind in ("time", "kw", "fuel")]
+        self.assertEqual(running[0], "1.33")  # and 20 minutes more
+        c.PowerLogLoaded = False
+        self.assertEqual([c.GetPowerHistory("power_log_json=0," + kind) for kind in ("time", "kw", "fuel")], running)
+
+    def test_history_thinned_over_period(self):
+        # more than max_powerlog_entries: spread over the whole period, newest first
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        self.write_runs(c, [(20, 1.0), (10, 1.0), (1, 1.0)])
+        everything = c.GetPowerHistory("power_log_json", NoReduce=True)
+        self.assertEqual(len(everything), 3 * 362)
+        c.MaxPowerLogEntries = 100
+        history = c.GetPowerHistory("power_log_json")
+        self.assertEqual(len(history), 100)
+        self.assertEqual(history[0], everything[0])
+        self.assertEqual(history[-1], everything[-1])
+        self.assertEqual(c.GetPowerHistory("power_log_json=0,time"), "3.00")  # totals are not thinned
+
+    def test_reading_the_log(self):
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        with open(c.PowerLog, "w") as f:
+            f.write("# a comment\n\n"
+                    "01/02/26 03:04:05,0.0\n"
+                    "01/02/26 03:04:15,5.5 kW\n"   # a kW label
+                    "01/02/26 03:04:25,nan\n"      # not a number
+                    "not a time,5.0\n"
+                    "01/02/26 03:04:35,1,2\n"
+                    "01/02/26 03:04:45,0.0\n")
+        self.assertEqual(c.GetPowerHistory("power_log_json", NoReduce=True),
+                         [["01/02/26 03:04:45", "0.0"], ["01/02/26 03:04:15", "5.5"],
+                          ["01/02/26 03:04:05", "0.0"]])
+        # the quick conversion gives the same time as strptime
+        for stamp in ("01/02/26 03:04:05", "12/31/99 23:59:59", "07/04/68 12:00:00"):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(c.PowerLogTime(stamp),
+                                 genmonlib.controller.time.mktime(genmonlib.controller.time.strptime(stamp, "%x %X")))
+        self.assertIsNone(c.PowerLogTime("13/02/26 03:04:05"))
+
+    @unittest.skipUnless(hasattr(genmonlib.controller.time, "tzset"), "needs time.tzset")
+    def test_reading_times_across_clock_changes(self):
+        # the quick conversion (mktime once an hour) gives the same times as
+        # strptime and mktime on the days the clocks change
+        time_module = genmonlib.controller.time
+        old_tz = os.environ.get("TZ")
+        os.environ["TZ"] = "America/New_York"
+        time_module.tzset()
+        try:
+            c = self.controller("evo_ac")
+            for stamp in ("03/08/26 01:59:59", "03/08/26 03:00:00", "03/08/26 03:30:10",
+                          "11/01/26 00:59:59", "11/01/26 01:30:00", "11/01/26 02:00:00",
+                          "11/01/26 02:45:30"):
+                with self.subTest(stamp=stamp):
+                    self.assertEqual(c.PowerLogTime(stamp),
+                                     time_module.mktime(time_module.strptime(stamp, "%x %X")))
+        finally:
+            if old_tz is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old_tz
+            time_module.tzset()
+
+    def test_prune_below_limit(self):
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        self.write_runs(c, [(2000, 1.0), (1, 1.0)])
+        before = self.log_lines(c)
+        c.PowerLogMaxSize = 1.0  # the log is about 17 KB
+        self.assertEqual(c.PrunePowerLog(60 * 24 * 30 * 36), "OK")
+        self.assertEqual(self.log_lines(c), before)
+
+    def test_prune_removes_old_entries(self):
+        # at 85% of the maximum: entries older than three years go. That is
+        # enough (below 85%), so the rest, more than max_powerlog_entries, is
+        # kept as written
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        c.MessagePipe = mock.Mock()
+        self.write_runs(c, [(4 * 365, 4.0)] + [(100 - k, 1.0) for k in range(30)])
+        before = self.log_lines(c)
+        old = 4 * 360 + 2
+        c.PowerLogMaxSize = os.path.getsize(c.PowerLog) / (1024 * 1024) / 0.90
+        self.assertEqual(c.PrunePowerLog(60 * 24 * 30 * 36), "OK")
+        self.assertEqual(self.log_lines(c), before[old:])
+        self.assertEqual(len(before) - old, 30 * 362)
+        self.assertEqual(c.GetPowerHistory("power_log_json=0,time"), "30.00")
+        c.MessagePipe.SendMessage.assert_not_called()
+
+    def test_prune_trims_oldest_when_still_too_big(self):
+        # nothing older than three years, but at 85%: the oldest entries go,
+        # down to 70% of the maximum, with a notice. The newest are kept.
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        c.MessagePipe = mock.Mock()
+        self.write_runs(c, [(100 - k, 1.0) for k in range(30)])
+        before = self.log_lines(c)
+        c.PowerLogMaxSize = os.path.getsize(c.PowerLog) / (1024 * 1024) / 0.90
+        self.assertEqual(c.PrunePowerLog(60 * 24 * 30 * 36), "OK")
+        after = self.log_lines(c)
+        self.assertLessEqual(os.path.getsize(c.PowerLog), c.PowerLogMaxSize * 1024 * 1024 * 0.71)
+        self.assertGreater(os.path.getsize(c.PowerLog), c.PowerLogMaxSize * 1024 * 1024 * 0.65)
+        self.assertEqual(after, before[-len(after):])
+        self.assertEqual(c.MessagePipe.SendMessage.call_count, 1)
+        self.assertEqual(c.MessagePipe.SendMessage.call_args[0][0], "Notice: Power Log size limit reached")
+        # what is in memory is what is in the file
+        hours = c.GetPowerHistory("power_log_json=0,time")
+        c.PowerLogLoaded = False
+        self.assertEqual(c.GetPowerHistory("power_log_json=0,time"), hours)
+
+    def test_prune_never_empties_the_log(self):
+        c = self.controller("evo_ac")
+        c.Simulation = False
+        c.MessagePipe = mock.Mock()
+        self.write_runs(c, [(4 * 365, 1.0)])
+        c.PowerLogMaxSize = 0.000001
+        self.assertEqual(c.PrunePowerLog(60 * 24 * 30 * 36), "OK")
+        self.assertEqual([kw for _, kw in c.GetPowerHistory("power_log_json")], ["0.0"])
+        self.assertEqual(len(self.log_lines(c)), 1)
+
 
 # -------------------------------------------------------------------------------
 class OutageHistoryTests(GeneracTestCase):
