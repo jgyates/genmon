@@ -840,6 +840,26 @@ class GenLoaderConfigTests(unittest.TestCase):
         self.assertEqual(started[0], "genmon.py")
         self.assertIn("genslack.py", started)
 
+    # ---- StartupLogLocation -----------------------------------------------
+    def test_startup_log_location(self):
+        logs = os.path.join(self.folder, "logs") + os.sep
+        os.mkdir(logs)
+        old = tempfile.mkdtemp(prefix="genloader_old_etc_") + os.sep
+        self.addCleanup(shutil.rmtree, old, ignore_errors=True)
+        default = genloader.ProgramDefaults.LogPath
+        # no genmon.conf anywhere: the default
+        self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), default)
+        # an old install with genmon.conf still in /etc/
+        with open(os.path.join(old, "genmon.conf"), "w") as f:
+            f.write("[GenMon]\nloglocation = " + logs + "\n")
+        self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), logs)
+        # genmon.conf in the config folder is used first
+        self.write_conf("genmon.conf", "GenMon", {"loglocation": self.folder})
+        self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), self.folder)
+        # a log folder that does not exist: the default
+        self.write_conf("genmon.conf", "GenMon", {"loglocation": os.path.join(self.folder, "nope")})
+        self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), default)
+
     # ---- -d (only install the libraries) ----------------------------------
     def new_loader(self, **options):
         # the loader's log and console messages are not printed

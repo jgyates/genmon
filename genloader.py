@@ -762,6 +762,27 @@ class Loader(MySupport):
             return False
 
     # ---------------------------------------------------------------------------
+    # the log folder (loglocation in genmon.conf) for the log made before the
+    # Loader. An old install may still have genmon.conf in /etc/ until
+    # OneTimeMaint moves it to the config folder. The default (/var/log/) if
+    # the folder does not exist.
+    @staticmethod
+    def StartupLogLocation(ConfigFilePath, OldConfigPath="/etc/"):
+
+        ConfPath = ConfigFilePath
+        if not os.path.isfile(os.path.join(ConfigFilePath, "genmon.conf")) and os.path.isfile(
+            os.path.join(OldConfigPath, "genmon.conf")
+        ):
+            ConfPath = OldConfigPath
+        try:
+            LogLocation = MySupport.GetGenmonInitInfo(ConfPath)[1]
+            if os.path.isdir(LogLocation):
+                return LogLocation
+        except Exception:
+            pass
+        return ProgramDefaults.LogPath
+
+    # ---------------------------------------------------------------------------
     @staticmethod
     def OneTimeMaint(ConfigFilePath, log):
 
@@ -1724,7 +1745,9 @@ if __name__ == "__main__":
         sys.exit(2)
 
     if not Loader.IsWindows():
-        tmplog = SetupLogger("genloader", "/var/log/" + "genloader.log")
+        tmplog = SetupLogger(
+            "genloader", os.path.join(Loader.StartupLogLocation(ConfigFilePath), "genloader.log")
+        )
         if Loader.OneTimeMaint(ConfigFilePath, tmplog):
             time.sleep(1.5)
     port, loglocation, multi_instance = MySupport.GetGenmonInitInfo(
