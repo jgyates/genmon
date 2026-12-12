@@ -783,6 +783,28 @@ class Loader(MySupport):
         return ProgramDefaults.LogPath
 
     # ---------------------------------------------------------------------------
+    # the log used before the Loader sets up its own: genloader.log in the log
+    # folder (see StartupLogLocation) and the console, so a message printed at
+    # startup is kept when nothing reads the console (crontab). The console
+    # only on Windows, or when genloader.log can not be opened (e.g. without
+    # root); under systemd the console goes to the journal.
+    @staticmethod
+    def StartupLog(ConfigFilePath):
+
+        if not Loader.IsWindows():
+            try:
+                return SetupLogger(
+                    "genloader",
+                    os.path.join(Loader.StartupLogLocation(ConfigFilePath), "genloader.log"),
+                    stream=True,
+                )
+            except Exception as e1:
+                log = SetupLogger("genloader", "", stream=True)
+                log.error("Unable to open genloader.log: " + str(e1))
+                return log
+        return SetupLogger("genloader", "", stream=True)
+
+    # ---------------------------------------------------------------------------
     @staticmethod
     def OneTimeMaint(ConfigFilePath, log):
 
@@ -1371,7 +1393,7 @@ class Loader(MySupport):
     # ---------------------------------------------------------------------------
     def StopModules(self):
 
-        self.LogConsole("Stopping....")
+        self.LogInfo("Stopping....")
         if not len(self.LoadOrder):
             self.LogInfo("Error, nothing to stop.")
             return False
@@ -1416,7 +1438,7 @@ class Loader(MySupport):
     # ---------------------------------------------------------------------------
     def StartModules(self):
 
-        self.LogConsole("Starting....")
+        self.LogInfo("Starting....")
 
         if not len(self.LoadOrder):
             self.LogInfo("Error, nothing to start.")
@@ -1488,9 +1510,9 @@ class Loader(MySupport):
                 args = None
 
             if args != None:
-                self.LogConsole("Starting " + fullmodulename + " " + args)
+                self.LogInfo("Starting " + fullmodulename + " " + args)
             else:
-                self.LogConsole("Starting " + fullmodulename)
+                self.LogInfo("Starting " + fullmodulename)
 
             # genloader exits after starting the modules, so nothing would read a
             # pipe; a module writing to a closed pipe gets BrokenPipeError
@@ -1559,7 +1581,7 @@ class Loader(MySupport):
                     LoadInfo.append("-f")
                     LoadInfo.append(modulename)
 
-            self.LogConsole("Stopping " + modulename)
+            self.LogInfo("Stopping " + modulename)
             process = Popen(LoadInfo, stdout=PIPE)
             process.communicate()
             return self.UpdatePID(modulename, "")
@@ -1741,21 +1763,21 @@ if __name__ == "__main__":
         print(HelpStr)
         sys.exit(2)
 
-    if not MySupport.PermissionsOK(ConfigFilePath):
+    # messages until the Loader sets up its own log
+    startlog = Loader.StartupLog(ConfigFilePath)
+
+    if not MySupport.PermissionsOK(ConfigFilePath, log=startlog):
         sys.exit(2)
 
     if not Loader.IsWindows():
-        tmplog = SetupLogger(
-            "genloader", os.path.join(Loader.StartupLogLocation(ConfigFilePath), "genloader.log")
-        )
-        if Loader.OneTimeMaint(ConfigFilePath, tmplog):
+        if Loader.OneTimeMaint(ConfigFilePath, startlog):
             time.sleep(1.5)
     port, loglocation, multi_instance = MySupport.GetGenmonInitInfo(
         ConfigFilePath, log=None
     )
 
     if MySupport.IsRunning(os.path.basename(__file__), multi_instance=multi_instance):
-        print("\ngenloader already running.")
+        startlog.error("genloader already running.")
         sys.exit(2)
 
     LoaderObject = Loader(

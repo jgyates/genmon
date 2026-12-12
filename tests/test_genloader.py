@@ -21,6 +21,7 @@
 
 import ast
 import glob
+import io
 import json
 import logging
 import re
@@ -163,6 +164,13 @@ class GenLoaderTests(unittest.TestCase):
                 call = self.start(args)
                 self.assertEqual(call[0][0], [sys.executable, "/genmon/addon/genlog.py",
                                               "-c", "/etc/genmon/"])
+
+    def test_start_and_stop_are_logged(self):
+        # the progress lines go to genloader.log, not only the console
+        self.start("-f /tmp/out.csv")
+        self.assertIn("Starting /genmon/addon/genlog.py -f /tmp/out.csv", self.log.messages)
+        self.unload([sys.executable, "/home/pi/genmon/addon/genlog.py"])
+        self.assertIn("Stopping genlog.py", self.log.messages)
 
     def test_start_module_with_args(self):
         call = self.start("  -f   /home/pi/LogFile.csv ")
@@ -839,6 +847,32 @@ class GenLoaderConfigTests(unittest.TestCase):
         self.assertEqual(started, [self.loader.CachedConfig[m]["module"] for m in enabled])
         self.assertEqual(started[0], "genmon.py")
         self.assertIn("genslack.py", started)
+
+    # ---- StartupLog -------------------------------------------------------
+    def startup_log(self, location):
+        # the console (stderr) is kept in a string; the logger is reset after
+        console = io.StringIO()
+        self.addCleanup(genloader.SetupLogger, "genloader", "")
+        with mock.patch.object(genloader.Loader, "StartupLogLocation", return_value=location), \
+                mock.patch.object(genloader.Loader, "IsWindows", return_value=False), \
+                mock.patch.object(sys, "stderr", console):
+            log = genloader.Loader.StartupLog(self.folder)
+            log.error("a startup message")
+        return console.getvalue()
+
+    def test_startup_log(self):
+        # genloader.log in the log folder and the console
+        console = self.startup_log(self.folder)
+        self.assertIn("a startup message", console)
+        with open(os.path.join(self.folder, "genloader.log")) as f:
+            self.assertIn("a startup message", f.read())
+
+    def test_startup_log_console_only(self):
+        # a log folder that can not be used: the console, with the reason
+        console = self.startup_log(os.path.join(self.folder, "nope"))
+        self.assertIn("Unable to open genloader.log: ", console)
+        self.assertIn("a startup message", console)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "nope")))
 
     # ---- StartupLogLocation -----------------------------------------------
     def test_startup_log_location(self):
