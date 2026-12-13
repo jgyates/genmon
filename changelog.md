@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - genloader without root: OS packages are installed with passwordless sudo when available (it never waits for a password), and libraries with pip when the user owns genmon's Python environment. What can not be installed is logged with the command to run, and a single command that installs all of them: genmonmaint.sh -d
 - Added genmonmaint.sh -d and genloader.py -d: install the libraries and OS packages the enabled add ons need, without starting or stopping genmon
 - genmonmaint.sh -i and -r now give genmon's Python environment (genenv) to the owner of the genmon folder, as an update (-u) already did, and genloader keeps the libraries it installs as root owned by that user, so genmon can install libraries without root later
+- Home Assistant: fixed Evolution / Nexus creating a second Utility Voltage Maximum and Utility Voltage Minimum entity from the Outage page. The existing Utility Voltage Max / Min entities are renamed Utility Voltage Maximum / Minimum (the entity IDs do not change). The extra entities stop updating and can be deleted in Home Assistant (#1612, thanks @el0552t)
 
 ## 2.0.5 -2026-12-01
 - Evolution: Load Imbalance is now part of the standard status data (Status > Engine), so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)

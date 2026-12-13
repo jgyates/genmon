@@ -168,7 +168,7 @@
     },
     {
       "entity_id": "utility_voltage_max",
-      "name": "Utility Voltage Max",
+      "name": "Utility Voltage Maximum",
       "path": "Status/Line/Utility Max Voltage",
       "device_class": "voltage",
       "unit": "V",
@@ -180,7 +180,7 @@
     },
     {
       "entity_id": "utility_voltage_min",
-      "name": "Utility Voltage Min",
+      "name": "Utility Voltage Minimum",
       "path": "Status/Line/Utility Min Voltage",
       "device_class": "voltage",
       "unit": "V",

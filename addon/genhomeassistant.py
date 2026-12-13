@@ -188,7 +188,7 @@ SENSOR_DEFINITIONS = {
         "state_class": "measurement",
     },
     "utility_voltage_max": {
-        "name": "Utility Voltage Max",
+        "name": "Utility Voltage Maximum",
         "path": "Status/Line/Utility Max Voltage",
         "device_class": "voltage",
         "unit": "V",
@@ -197,7 +197,7 @@ SENSOR_DEFINITIONS = {
         "enabled_default": False,
     },
     "utility_voltage_min": {
-        "name": "Utility Voltage Min",
+        "name": "Utility Voltage Minimum",
         "path": "Status/Line/Utility Min Voltage",
         "device_class": "voltage",
         "unit": "V",
