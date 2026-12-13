@@ -26,10 +26,10 @@
    "@@ -62 +62 @@",
    "-displayunknown = False",
    "+displayunknown = true",
-   "@@ -278 +278 @@",
+   "@@ -296 +296 @@",
    "-kwlogmax = 5",
    "+kwlogmax = 2.0",
-   "@@ -412,0 +413,2 @@",
+   "@@ -430,0 +431,2 @@",
    "+nominalfrequency = 50",
    "+ui_prefs = {\"theme\":\"light\"}"
   ],
@@ -1966,7 +1966,7 @@
    "extend_wait": [
     "int",
     "Extend email retry",
-    49,
+    50,
     0,
     "Number of additional seconds to wait to retry sending failed emails.",
     "digits",
@@ -2087,7 +2087,7 @@
    "login_lockout_seconds": [
     "int",
     "Login lockout duration in seconds",
-    52,
+    53,
     300,
     "The number of seconds to perform a lockout if failed logins exceed Maximum Login Attempts. For example if this value is 300 seconds (5 min) and max attempt is 5, then if 5 logins failures occur in a row within 5 minutes, the a lockout will occur for 5 minutes.",
     "digits",
@@ -2109,7 +2109,7 @@
    "max_login_attempts": [
     "int",
     "Maxmum login attempts before temporary lockout",
-    51,
+    52,
     5,
     "The maximum number of failed login attempts to the web interface before a temporary lockout is started. A lockout will prevent any login attempts. If the login failures occur within the time frame of lockout duration then then logins will be blocked for the number of seconds of lockout duration. Set to zero to disable.",
     "digits",
@@ -2153,7 +2153,7 @@
    "multi_instance": [
     "boolean",
     "Allow Multiple Genmon Instances",
-    50,
+    51,
     false,
     "If Enabled this setting will allow multiple instances of genmon to be used on one system. Note that other settings will also need to be changed. See the wiki for additional details.",
     0,
@@ -2219,7 +2219,7 @@
    "preferred_network_adapter": [
     "string",
     "Preferred Network Adapter",
-    55,
+    56,
     "",
     "If genmon fails to identify your network adapter correctly in cases where multiple adapters are present, set this value to the adapter name that you would like genmon to report as the active network device. Note: only WLAN adapters display statistics.",
     0,
@@ -2340,7 +2340,7 @@
    "uselinuxwifisignalgauge": [
     "boolean",
     "Show Wifi Signal Strength Gauge",
-    53,
+    54,
     true,
     "if enabled and running linux the WiFi signal will be displayed on a gauge in the web interface. Note, the gauge will not show if you are using Ethernet for your network.",
     0,
@@ -2362,7 +2362,7 @@
    "user_url": [
     "string",
     "User URL",
-    48,
+    49,
     "",
     "A user defined URL link to include in status emails sent from the software when the generator status changes",
     0,
@@ -2373,7 +2373,7 @@
    "useraspberrypicputempgauge": [
     "boolean",
     "Show CPU Temperature Gauge",
-    56,
+    57,
     true,
     "If enabled and running on a Linux system, the CPU temperature will be displayed on a gauge in the web interface.",
     0,
@@ -2414,10 +2414,21 @@
     "GenMon",
     "watchdog_addition"
    ],
+   "web_handshake_timeout": [
+    "int",
+    "HTTPS Handshake Timeout (seconds)",
+    48,
+    30,
+    "Seconds a new HTTPS connection to the web interface gets to finish its TLS handshake before it is dropped. The default is 30. Only used with HTTPS.",
+    "digits range:1:300",
+    "<CONF>/genmon.conf",
+    "GenMon",
+    "web_handshake_timeout"
+   ],
    "wifiispercent": [
     "boolean",
     "Wifi Gauge is percentage",
-    54,
+    55,
     false,
     "Some Linux wifi drivers (like USB wifi adapters) may return a percentage instead of a raw signal strength. If your wifi gauge is not working as expected, try enabling this setting. Note, the built in raspberry pi driver returns signal strength, not percentage so if using the on board adapter this setting should be disabled.",
     0,

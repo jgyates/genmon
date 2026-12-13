@@ -1,4 +1,5 @@
 Flask
+cheroot
 flask-compress
 configparser
 pyserial

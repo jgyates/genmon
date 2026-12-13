@@ -120,6 +120,13 @@ class SaveTests(SettingsTestCase):
                          "5000")
         self.assertEqual(self.setting("get_advanced_settings", "max_powerlog_entries"), 5000)
 
+    def test_handshake_timeout_saved(self):
+        # web_handshake_timeout is on the Advanced page; genserv uses it after the restart
+        self.assertEqual(self.setting("get_advanced_settings", "web_handshake_timeout"), 30)
+        self.save("set_advanced_settings", "web_handshake_timeout=15")
+        self.assertEqual(self.fixture.conf_value("genmon.conf", "web_handshake_timeout", "GenMon"), "15")
+        self.assertEqual(self.setting("get_advanced_settings", "web_handshake_timeout"), 15)
+
     def test_add_on_settings(self):
         self.save("set_add_on_settings", json.dumps({
             "genlog": {"enable": "true", "parameters": {"filename": "/home/pi/test.csv"}},

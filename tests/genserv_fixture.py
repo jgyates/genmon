@@ -14,7 +14,7 @@
 #          - conf/*.conf is copied to a temporary config folder, and the
 #            settings for the chosen mode are written to genmon.conf.
 #          - The genmon connection (ClientInterface) answers every command with
-#            canned JSON, mail is faked, app.run does nothing, and
+#            canned JSON, mail is faked, the web server does not start, and
 #            subprocess.check_output / subprocess.run are replaced, so no shell
 #            script, reboot or shutdown runs. Every command is recorded in
 #            fixture.calls.
@@ -83,6 +83,20 @@ START_INFO = {
     "Sensors": {},
 }
 
+
+# -------------------------------------------------------------------------------
+def web_server_patches():
+    """Patches that stop genserv's web server (cheroot) from opening a port. The
+    module is imported here first, so genserv.py gets this same module."""
+    try:
+        from genmonlib import mywebserver
+    except ImportError:  # a genserv.py from before mywebserver.py
+        return []
+    if not mywebserver.Available():
+        return []
+    return [mock.patch.object(mywebserver.WebServer, "run", lambda self: None)]
+
+
 # files and folders genserv expects next to genserv.py
 LINKED_FILES = ["static", "templates", "genmonlib", "data", "startgenmon.sh", "genmonmaint.sh"]
 
@@ -96,6 +110,7 @@ class GenServFixture(object):
         self.extra_settings = settings or {}
         self.extension_file = extension_file
         self.calls = []  # genmon commands, emails and shell commands, in order
+        self.flask_run_calls = []  # keyword arguments of each Flask app.run call
         self.shell_failure = None  # output of a shell script that fails (exit code 1)
         self.patches = []
         self.old_signals = {}
@@ -273,7 +288,8 @@ class GenServFixture(object):
         self.patches = [
             mock.patch.object(genmonlib.myclient, "ClientInterface", FakeClient),
             mock.patch.object(genmonlib.mymail, "MyMail", FakeMail),
-            mock.patch.object(flask.Flask, "run", lambda *args, **kwargs: None),
+            mock.patch.object(flask.Flask, "run", lambda app, **kwargs: self.flask_run_calls.append(kwargs)),
+            *web_server_patches(),
             mock.patch.object(genmonlib.mysupport.MySupport, "SetupAddOnProgram",
                               staticmethod(lambda *args, **kwargs: setup_result)),
             # the same on every machine, so shell commands use the .sh names

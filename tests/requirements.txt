@@ -2,6 +2,7 @@
 # the tests only use part of it (no Raspberry Pi hardware or add-on libraries).
 # The simulator tests also need requirements-sim.txt.
 flask
+cheroot
 pyotp
 pyopenssl
 # genserv LDAP login (test_genserv_auth.py LDAPTests; the LDAP server is a mock)

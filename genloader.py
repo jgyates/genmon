@@ -313,6 +313,7 @@ class Loader(MySupport):
         return {
             "base": [
                 self.LibraryDependency("flask"),  # Web server
+                self.LibraryDependency("cheroot"),  # Web server genserv runs Flask in
                 self.LibraryDependency("serial", "pyserial"),  # Serial
                 self.LibraryDependency("crcmod"),  # Modbus CRC
                 self.LibraryDependency("pyowm"),  # Open Weather API

@@ -40,6 +40,7 @@ try:
         session,
         url_for,
     )
+    from werkzeug.exceptions import RequestEntityTooLarge
 except Exception as e1:
     print(
         "\n\nThis program requires the Flask library. Please see the project documentation at https://github.com/jgyates/genmon.\n"
@@ -64,6 +65,7 @@ try:
     from genmonlib.mysupport import MySupport
     from genmonlib.myplatform import MyPlatform
     from genmonlib.program_defaults import ProgramDefaults
+    from genmonlib import mywebserver
     from genmonlib.genservsettings import (
         ADDON_CHECKS,
         ADDONS,
@@ -125,6 +127,9 @@ if os.path.isfile(
     import genservext  # noqa: F401  (runs the site's extension)
 
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 300
+# Flask refuses a larger request before reading it (the web server, cheroot,
+# has the same limit; this one is for Flask's own server)
+app.config["MAX_CONTENT_LENGTH"] = mywebserver.MAX_REQUEST_BODY
 
 
 # -------------------------------------------------------------------------------
@@ -305,6 +310,12 @@ class GenServ(MySupport):
         self.OldHTTPPort = None
         self.ListenIPAddress = "0.0.0.0"
         self.RedirectServer = None
+        self.WebServer = None
+        # genmon.conf web_threads and web_timeout (the cheroot web server only)
+        self.WebThreads = mywebserver.WEB_THREADS
+        self.WebTimeout = mywebserver.SOCKET_TIMEOUT
+        # genmon.conf web_use_flask: Flask's own web server instead of cheroot
+        self.UseFlaskServer = False
         self.favicon = "favicon.ico"
         self.AppPath = ""
 
@@ -486,6 +497,59 @@ class GenServ(MySupport):
             t = threading.Thread(target=self.StartHTTPRedirectServer, daemon=True)
             t.start()
 
+        if self.SSLContext is not None:
+            WebSSLContext = self.LoadSSLContext(self.SSLContext)
+            if WebSSLContext is None:
+                # e.g. a custom key that doesn't match its certificate. Like a
+                # missing certificate file: keep the web interface reachable.
+                self.LogError("Unable to use the HTTPS certificate: reverting to self signed cert.")
+                WebSSLContext = self.LoadSSLContext(self.generate_adhoc_ssl_context() or "adhoc")
+            if WebSSLContext is None:
+                self.LogError("Unable to create a self signed certificate, the web server can not start")
+                sys.exit(1)
+            self.SSLContext = WebSSLContext
+
+        if self.UseFlaskServer:
+            self.LogError("web_use_flask is set in genmon.conf, using the Flask web server")
+            return self.RunFlaskServer()
+
+        if not mywebserver.Available():
+            self.LogError(
+                "The cheroot library is not available ("
+                + str(mywebserver.CHEROOT_IMPORT_ERROR)
+                + "), using the Flask web server"
+            )
+            return self.RunFlaskServer()
+
+        for attempt in (1, 2):
+            self.WebServer = mywebserver.WebServer(
+                app,
+                self.ListenIPAddress,
+                self.HTTPPort,
+                ssl_context=self.SSLContext,
+                log_error=self.LogError,
+                log_debug=self.LogDebug,
+                handshake_timeout=self.TLSHandshakeTimeout,
+                threads=self.WebThreads,
+                timeout=self.WebTimeout,
+            )
+            try:
+                self.WebServer.run()
+                return
+            except Exception as e1:
+                self.LogErrorLine("Error in the web server: " + str(e1))
+                if not mywebserver.AddressInUse(e1):
+                    sys.exit(1)
+                if attempt == 2:
+                    sys.exit(0)
+                # retry once
+                self.LogError("Retrying the web server")
+                time.sleep(2)
+
+    # ------------ GenServ::RunFlaskServer---------------------------------------
+    # Flask's own web server, used if cheroot can not be used
+    def RunFlaskServer(self):
+
         WebSSLContext = self.SSLContext
         WebRequestHandler = None
         if self.SSLContext is not None:
@@ -607,6 +671,7 @@ class GenServ(MySupport):
                 + str(e1)
             )
 
+    # --------------------------------------------------------------------------
     def DeferTLSHandshake(self, ssl_context):
         """Returns (context, deferred): an SSL context that leaves the TLS handshake
         of each connection to the thread that handles it (see
@@ -619,17 +684,8 @@ class GenServ(MySupport):
         connection until that client goes away, which may be never. tests/test_web_stall.py
         reproduces it. On any error the context is returned unchanged."""
         try:
-            import ssl
-
-            from werkzeug.serving import generate_adhoc_ssl_context as _wz_adhoc
-            from werkzeug.serving import load_ssl_context
-
-            context = ssl_context
-            if isinstance(context, tuple):
-                context = load_ssl_context(*context)
-            elif context == "adhoc":
-                context = _wz_adhoc()
-            if not isinstance(context, ssl.SSLContext):
+            context = self.LoadSSLContext(ssl_context)
+            if context is None:
                 return ssl_context, False
 
             wrap_socket = context.wrap_socket
@@ -645,6 +701,47 @@ class GenServ(MySupport):
         except Exception as e1:
             self.LogErrorLine("Error in DeferTLSHandshake: " + str(e1))
             return ssl_context, False
+
+    # -------------------------------------------------------------------------------
+    def ReadIntSetting(self, name, default, minimum, maximum):
+        """Whole number setting name from genmon.conf, default if it is not there
+        or not a number from minimum to maximum (logged)."""
+        config = self.ConfigFiles[self.GENMON_CONFIG]
+        if not config.HasOption(name):
+            return default
+        value = config.ReadValue(name, default="")
+        try:
+            number = int(str(value).strip())
+            if minimum <= number <= maximum:
+                return number
+        except ValueError:
+            pass
+        self.LogError(
+            "Invalid value for %s in genmon.conf: %s (a number from %d to %d), using %d"
+            % (name, value, minimum, maximum, default)
+        )
+        return default
+
+    # -------------------------------------------------------------------------------
+    def LoadSSLContext(self, ssl_context):
+        """self.SSLContext (an ssl.SSLContext, a (certificate file, key file)
+        tuple or "adhoc") as an ssl.SSLContext, or None if it can't be loaded."""
+        try:
+            import ssl
+
+            from werkzeug.serving import generate_adhoc_ssl_context as _wz_adhoc
+            from werkzeug.serving import load_ssl_context
+
+            context = ssl_context
+            if isinstance(context, tuple):
+                context = load_ssl_context(*context)
+            elif context == "adhoc":
+                context = _wz_adhoc()
+            if isinstance(context, ssl.SSLContext):
+                return context
+        except Exception as e1:
+            self.LogErrorLine("Error loading the HTTPS certificate: " + str(e1))
+        return None
 
     # -------------------------------------------------------------------------------
     def MakeTLSHandshakeRequestHandler(self):
@@ -1261,6 +1358,15 @@ class GenServ(MySupport):
             self.wait_for_init_seconds = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
                     "wait_for_init_seconds", return_type=int, default=15
                     )
+
+            # web server tuning, only in genmon.conf (not in the web interface)
+            self.WebThreads = self.ReadIntSetting("web_threads", mywebserver.WEB_THREADS, 2, 200)
+            self.WebTimeout = self.ReadIntSetting("web_timeout", mywebserver.SOCKET_TIMEOUT, 1, 300)
+            self.TLSHandshakeTimeout = self.ReadIntSetting(
+                "web_handshake_timeout", GenServ.TLSHandshakeTimeout, 1, 300)
+            self.UseFlaskServer = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
+                "web_use_flask", return_type=bool, default=False
+            )
 
             self.bUseMFA = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
                 "usemfa", return_type=bool, default=False
@@ -2621,7 +2727,12 @@ class GenServ(MySupport):
             if not self.HasWriteAccess():
                 return jsonify({"status": "error", "message": "Write access required."}), 403
 
-            if "file" not in request.files:
+            try:
+                files = request.files
+            except RequestEntityTooLarge:
+                # more than MAX_CONTENT_LENGTH, refused before it was read
+                return jsonify({"status": "error", "message": "File too large. Maximum size is 10 MB."}), 413
+            if "file" not in files:
                 return jsonify({"status": "error", "message": "No file provided."}), 400
 
             f = request.files["file"]

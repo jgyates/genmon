@@ -134,5 +134,55 @@ class CertificateTests(unittest.TestCase):
         self.assertEqual(x509.load_der_x509_certificate(der), load(self.crt))
 
 
+def write_certificate(cert_path, key_path, key=None):
+    """A self-signed certificate for localhost in cert_path, and key (default:
+    the certificate's own key) in key_path"""
+    cert_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(cert_key.public_key()).serial_number(1)
+            .not_valid_before(now).not_valid_after(now + datetime.timedelta(days=2))
+            .sign(cert_key, hashes.SHA256()))
+    with open(cert_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(key_path, "wb") as f:
+        f.write((key or cert_key).private_bytes(serialization.Encoding.PEM,
+                                                serialization.PrivateFormat.TraditionalOpenSSL,
+                                                serialization.NoEncryption()))
+    return cert
+
+
+class CustomCertificateTests(unittest.TestCase):
+    """cert_mode = custom: the certificate is loaded when the web server starts"""
+
+    def start(self, key=None):
+        folder = tempfile.mkdtemp(prefix="genserv_custom_")
+        self.addCleanup(shutil.rmtree, folder)
+        cert_path, key_path = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+        cert = write_certificate(cert_path, key_path, key)
+        fixture = GenServFixture("auth", settings={
+            "cert_mode": "custom", "certfile": cert_path, "keyfile": key_path}).start()
+        self.addCleanup(fixture.stop)
+        with open(os.path.join(fixture.log_dir, "genserv.log")) as f:
+            return fixture.instance, cert, f.read()
+
+    def test_loaded(self):
+        genserv, _, log = self.start()
+        self.assertIsInstance(genserv.SSLContext, ssl.SSLContext)
+        self.assertNotIn("reverting to self signed cert", log)
+
+    def test_key_that_does_not_match(self):
+        # genserv used to exit, leaving no web interface; now it uses a self
+        # signed certificate, as when the files are missing
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        genserv, _, log = self.start(key=other_key)
+        self.assertIsInstance(genserv.SSLContext, ssl.SSLContext)
+        self.assertIn("Error loading the HTTPS certificate", log)
+        self.assertIn("Unable to use the HTTPS certificate: reverting to self signed cert.", log)
+        if genserv.WebServer is not None:  # cheroot: started with the self signed one
+            self.assertIs(genserv.WebServer.ssl_adapter.context, genserv.SSLContext)
+
+
 if __name__ == "__main__":
     unittest.main()

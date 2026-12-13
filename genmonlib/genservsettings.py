@@ -272,6 +272,8 @@ ADVANCED_SETTINGS = (
     Setting("legacy_power", "boolean", "Use Legacy Power Calculation", False),
     Setting("disableplatformstats", "boolean", "Disable Platform Stats", False),
     Setting("https_port", "int", "Override HTTPS port", "", "digits"),
+    Setting("web_handshake_timeout", "int", "HTTPS Handshake Timeout (seconds)", 30,
+            "digits range:1:300"),
     Setting("user_url", "string", "User URL", ""),
     Setting("extend_wait", "int", "Extend email retry", "0", "digits", file="mail"),
     Setting("multi_instance", "boolean", "Allow Multiple Genmon Instances", False),
