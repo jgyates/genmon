@@ -12,6 +12,20 @@ import os
 import shutil
 
 
+# ---------- MakeLogFolder ------------------------------------------------------
+# The log folder of a new install (/var/log/genmon/) does not exist until the
+# first start. True if the folder exists or was made (e.g. not without root).
+def MakeLogFolder(folder):
+
+    if not folder or os.path.isdir(folder):
+        return True
+    try:
+        os.makedirs(folder, mode=0o755)
+        return True
+    except OSError:
+        return False
+
+
 # ---------- SetupLogger --------------------------------------------------------
 def SetupLogger(logger_name, log_file, level=logging.INFO, stream=False):
 
@@ -25,6 +39,7 @@ def SetupLogger(logger_name, log_file, level=logging.INFO, stream=False):
     logger.setLevel(level)
 
     if log_file != "":
+        MakeLogFolder(os.path.dirname(log_file))
         formatter = logging.Formatter("%(asctime)s : %(message)s")
         rotate = logging.handlers.RotatingFileHandler(
             log_file, mode="a", maxBytes=50000, backupCount=5

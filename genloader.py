@@ -32,7 +32,7 @@ except ImportError:  # Python 3.7, which genmon no longer supports (see PythonSu
 try:
     from genmonlib.myconfig import MyConfig
     from genmonlib.myfileutil import AtomicWrite
-    from genmonlib.mylog import ConsoleLogPath, OpenConsoleLog, SetupLogger
+    from genmonlib.mylog import ConsoleLogPath, MakeLogFolder, OpenConsoleLog, SetupLogger
     from genmonlib.mysupport import MySupport
     from genmonlib.program_defaults import ProgramDefaults
 
@@ -767,8 +767,8 @@ class Loader(MySupport):
     # ---------------------------------------------------------------------------
     # the log folder (loglocation in genmon.conf) for the log made before the
     # Loader. An old install may still have genmon.conf in /etc/ until
-    # OneTimeMaint moves it to the config folder. The default (/var/log/) if
-    # the folder does not exist.
+    # OneTimeMaint moves it to the config folder. The folder is made if needed
+    # (a new install's /var/log/genmon/); the default (/var/log/) if it can not be.
     @staticmethod
     def StartupLogLocation(ConfigFilePath, OldConfigPath="/etc/"):
 
@@ -779,7 +779,7 @@ class Loader(MySupport):
             ConfPath = OldConfigPath
         try:
             LogLocation = MySupport.GetGenmonInitInfo(ConfPath)[1]
-            if os.path.isdir(LogLocation):
+            if MakeLogFolder(LogLocation):
                 return LogLocation
         except Exception:
             pass

@@ -26,6 +26,43 @@ sys.path.insert(0, REPO_DIR)
 from genmonlib import mylog  # noqa: E402
 
 
+class LogFolderTests(unittest.TestCase):
+    """New installs keep their logs in /var/log/genmon/, made on the first start"""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="genmon log folder ")
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+
+    def test_setup_logger_makes_the_folder(self):
+        path = os.path.join(self.folder, "var", "log", "genmon", "genmon.log")
+        log = mylog.SetupLogger("log_folder_test", path)
+        self.addCleanup(mylog.SetupLogger, "log_folder_test", "")
+        log.error("written")
+        with open(path) as f:
+            self.assertIn("written", f.read())
+
+    def test_make_log_folder(self):
+        self.assertTrue(mylog.MakeLogFolder(self.folder))  # exists
+        self.assertTrue(mylog.MakeLogFolder(""))
+        new = os.path.join(self.folder, "genmon")
+        self.assertTrue(mylog.MakeLogFolder(new))
+        self.assertTrue(os.path.isdir(new))
+        with open(os.path.join(self.folder, "a file"), "w"):
+            pass
+        self.assertFalse(mylog.MakeLogFolder(os.path.join(self.folder, "a file", "genmon")))
+
+    def test_new_installs_only(self):
+        # the genmon.conf a new install copies has the new folder; the default
+        # used when genmon.conf has no loglocation stays /var/log/, and an
+        # existing genmon.conf is never replaced, so existing installs keep theirs
+        from genmonlib.myconfig import MyConfig
+        from genmonlib.program_defaults import ProgramDefaults
+
+        shipped = MyConfig(filename=os.path.join(REPO_DIR, "conf", "genmon.conf"), section="GenMon")
+        self.assertEqual(shipped.ReadValue("loglocation"), "/var/log/genmon/")
+        self.assertEqual(ProgramDefaults.LogPath, "/var/log/")
+
+
 class ConsoleLogTests(unittest.TestCase):
 
     def setUp(self):

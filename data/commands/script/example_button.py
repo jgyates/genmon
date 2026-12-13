@@ -23,7 +23,7 @@ except Exception as e1:
     print("Error: " + str(e1))
     sys.exit(1)
 
-loglocation = "/var/log"
+loglocation = "/var/log/genmon"
 scriptbasename = os.path.splitext(os.path.basename(__file__))[0]
 
 # -------------------------------------------------------------------------------

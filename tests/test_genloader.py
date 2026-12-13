@@ -889,12 +889,25 @@ class GenLoaderConfigTests(unittest.TestCase):
         with open(os.path.join(self.folder, "genloader.log")) as f:
             self.assertIn("a startup message", f.read())
 
+    def unusable_folder(self):
+        # a folder that can not be made: its parent is a file
+        with open(os.path.join(self.folder, "a file"), "w"):
+            pass
+        return os.path.join(self.folder, "a file", "nope")
+
     def test_startup_log_console_only(self):
         # a log folder that can not be used: the console, with the reason
-        console = self.startup_log(os.path.join(self.folder, "nope"))
+        console = self.startup_log(self.unusable_folder())
         self.assertIn("Unable to open genloader.log: ", console)
         self.assertIn("a startup message", console)
-        self.assertFalse(os.path.exists(os.path.join(self.folder, "nope")))
+
+    def test_startup_log_makes_the_log_folder(self):
+        # a new install's /var/log/genmon/ does not exist before the first start
+        logs = os.path.join(self.folder, "genmon")
+        console = self.startup_log(logs)
+        self.assertNotIn("Unable to open genloader.log", console)
+        with open(os.path.join(logs, "genloader.log")) as f:
+            self.assertIn("a startup message", f.read())
 
     # ---- StartupLogLocation -----------------------------------------------
     def test_startup_log_location(self):
@@ -912,8 +925,13 @@ class GenLoaderConfigTests(unittest.TestCase):
         # genmon.conf in the config folder is used first
         self.write_conf("genmon.conf", "GenMon", {"loglocation": self.folder})
         self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), self.folder)
-        # a log folder that does not exist: the default
-        self.write_conf("genmon.conf", "GenMon", {"loglocation": os.path.join(self.folder, "nope")})
+        # a log folder that does not exist is made (a new install's /var/log/genmon/)
+        new = os.path.join(self.folder, "genmon") + os.sep
+        self.write_conf("genmon.conf", "GenMon", {"loglocation": new})
+        self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), new)
+        self.assertTrue(os.path.isdir(new))
+        # one that can not be made: the default
+        self.write_conf("genmon.conf", "GenMon", {"loglocation": self.unusable_folder()})
         self.assertEqual(genloader.Loader.StartupLogLocation(self.folder, old), default)
 
     # ---- -d (only install the libraries) ----------------------------------
