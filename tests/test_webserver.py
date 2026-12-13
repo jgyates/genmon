@@ -290,6 +290,26 @@ class GenServWebSettingsTests(unittest.TestCase):
                       + str(self.fixture.instance.HTTPPort) + " (HTTPS)", log)
         self.assertNotIn("Web server: Flask", log)
 
+    def proxy_test_route(self, fixture):
+        def where():
+            return flask.request.host_url + " " + flask.request.remote_addr
+
+        fixture.app.add_url_rule("/proxy_test_where", "proxy_test_where", where)
+        headers = {"X-Forwarded-For": "203.0.113.7", "X-Forwarded-Proto": "https",
+                   "X-Forwarded-Host": "genmon.example.com"}
+        return fixture.client.get("/proxy_test_where", headers=headers).get_data(as_text=True)
+
+    def test_behind_proxy(self):
+        _, log = self.start({"web_behind_proxy": "True"})
+        self.assertIn("web_behind_proxy is set in genmon.conf, using the X-Forwarded headers from the reverse proxy", log)
+        self.assertEqual(self.proxy_test_route(self.fixture), "https://genmon.example.com/ 203.0.113.7")
+
+    def test_not_behind_proxy_by_default(self):
+        _, log = self.start({})
+        self.assertNotIn("web_behind_proxy", log)
+        # the headers are ignored: anyone could send them
+        self.assertEqual(self.proxy_test_route(self.fixture), "http://localhost/ 127.0.0.1")
+
     def test_package_version(self):
         self.assertRegex(mywebserver.PackageVersion("cheroot"), r"^\d+\.")
         self.assertEqual(mywebserver.PackageVersion("no-such-package-genmon"), "unknown version")
@@ -314,6 +334,13 @@ class GenServWebSettingsTests(unittest.TestCase):
         self.assertEqual(len(setting), 1)
         self.assertEqual((setting[0].type, setting[0].default, setting[0].bounds),
                          ("int", 30, "digits range:1:300"))
+
+    def test_behind_proxy_in_advanced_settings(self):
+        from genmonlib import genservsettings
+
+        setting = [s for s in genservsettings.ADVANCED_SETTINGS if s.key == "web_behind_proxy"]
+        self.assertEqual(len(setting), 1)
+        self.assertEqual((setting[0].type, setting[0].default), ("boolean", False))
 
 
 if __name__ == "__main__":

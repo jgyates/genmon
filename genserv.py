@@ -41,6 +41,7 @@ try:
         url_for,
     )
     from werkzeug.exceptions import RequestEntityTooLarge
+    from werkzeug.middleware.proxy_fix import ProxyFix
 except Exception as e1:
     print(
         "\n\nThis program requires the Flask library. Please see the project documentation at https://github.com/jgyates/genmon.\n"
@@ -316,6 +317,9 @@ class GenServ(MySupport):
         self.WebTimeout = mywebserver.SOCKET_TIMEOUT
         # genmon.conf web_use_flask: Flask's own web server instead of cheroot
         self.UseFlaskServer = False
+        # genmon.conf web_behind_proxy: trust the X-Forwarded-* headers from a
+        # reverse proxy in front of the web interface
+        self.BehindProxy = False
         self.favicon = "favicon.ico"
         self.AppPath = ""
 
@@ -496,6 +500,13 @@ class GenServ(MySupport):
         if self.bUseSecureHTTP and self.OldHTTPPort is not None and self.OldHTTPPort != self.HTTPPort:
             t = threading.Thread(target=self.StartHTTPRedirectServer, daemon=True)
             t.start()
+
+        if self.BehindProxy:
+            # The proxy's X-Forwarded-For, -Proto and -Host headers give the
+            # browser's address and the https://name it used, e.g. for the
+            # passkey origin check. Only one proxy is trusted.
+            app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+            self.LogError("web_behind_proxy is set in genmon.conf, using the X-Forwarded headers from the reverse proxy")
 
         if self.SSLContext is not None:
             WebSSLContext = self.LoadSSLContext(self.SSLContext)
@@ -1382,6 +1393,9 @@ class GenServ(MySupport):
                 "web_handshake_timeout", GenServ.TLSHandshakeTimeout, 1, 300)
             self.UseFlaskServer = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
                 "web_use_flask", return_type=bool, default=False
+            )
+            self.BehindProxy = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
+                "web_behind_proxy", return_type=bool, default=False
             )
 
             self.bUseMFA = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
