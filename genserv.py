@@ -10,6 +10,7 @@
 
 from __future__ import print_function
 
+import base64
 import collections
 import errno
 import hashlib
@@ -57,6 +58,26 @@ except Exception as e1:
     )
     print("Error: " + str(e1))
     sys.exit(2)
+
+# pyotp 2.12 refuses MFA secrets shorter than 112 bits. Older versions of genmon
+# made 80 bit (16 character) secrets.
+MFA_MIN_SECRET_BITS = 112
+
+
+def MFASecretBits(secret):
+    """Length of a base32 MFA secret in bits, 0 if it is not valid base32"""
+    try:
+        return len(base64.b32decode(secret + "=" * (-len(secret) % 8), casefold=True)) * 8
+    except Exception:
+        return 0
+
+
+class LegacyTOTP(pyotp.TOTP):
+    """TOTP for a short secret already in an authenticator app, without
+    pyotp's minimum length"""
+
+    def byte_secret(self):
+        return base64.b32decode(self.secret + "=" * (-len(self.secret) % 8), casefold=True)
 
 try:
     from genmonlib.myclient import ClientInterface
@@ -1426,6 +1447,22 @@ class GenServ(MySupport):
                 self.SecretMFAKey = str(pyotp.random_base32())
                 self.ConfigFiles[self.GENMON_CONFIG].WriteValue("secretmfa", str(self.SecretMFAKey))
 
+            SecretBits = MFASecretBits(self.SecretMFAKey)
+            if 0 < SecretBits < MFA_MIN_SECRET_BITS:
+                if self.bMfaEnrolled:
+                    # in an authenticator app: keep it, see MakeTOTP
+                    self.LogError(
+                        "The MFA secret is " + str(SecretBits) + " bits, made by an older version of genmon. "
+                        "It still works; for a stronger one turn MFA off and save, then turn it on, "
+                        "save and scan the new QR code")
+                else:
+                    # MFA is not set up, so no app has it yet
+                    self.SecretMFAKey = str(pyotp.random_base32())
+                    self.ConfigFiles[self.GENMON_CONFIG].WriteValue("secretmfa", str(self.SecretMFAKey))
+                    self.LogError(
+                        "Replaced the " + str(SecretBits) + " bit MFA secret made by an older version of genmon "
+                        "with a " + str(MFASecretBits(self.SecretMFAKey)) + " bit one (MFA is not set up)")
+
             self.SetupMFA()
 
             if self.ConfigFiles[self.GENMON_CONFIG].HasOption("usehttps"):
@@ -1655,7 +1692,7 @@ class GenServ(MySupport):
             self.LogErrorLine("Error setting up mail for 2FA (ConfigFilePath=" + str(self.ConfigFilePath) + "): " + str(e1))
             account = "genmon"
         try:
-            self.MFA_URL = pyotp.totp.TOTP(self.SecretMFAKey).provisioning_uri(
+            self.MFA_URL = self.MakeTOTP().provisioning_uri(
                 name=account, issuer_name="Genmon"
             )
         except Exception as e1:
@@ -1948,7 +1985,7 @@ class GenServ(MySupport):
                 mfa_url_value = self.MFA_URL
                 if not mfa_url_value and self.SecretMFAKey:
                     try:
-                        mfa_url_value = pyotp.totp.TOTP(self.SecretMFAKey).provisioning_uri(
+                        mfa_url_value = self.MakeTOTP().provisioning_uri(
                             "genmon", issuer_name="Genmon"
                         )
                     except Exception:
@@ -3427,12 +3464,20 @@ class GenServ(MySupport):
         session.pop("provisional_login", None)
         session.pop("provisional_write_access", None)
 
+    # ---------------------MakeTOTP--------------------------------------------------
+    # TOTP for the MFA secret. A short secret from an older genmon that is
+    # already in an authenticator app is still accepted (pyotp 2.12 refuses it).
+    def MakeTOTP(self):
+        if 0 < MFASecretBits(self.SecretMFAKey) < MFA_MIN_SECRET_BITS:
+            return LegacyTOTP(self.SecretMFAKey, interval=30)
+        return pyotp.TOTP(self.SecretMFAKey, interval=30)
+
     # ---------------------ValidateOTP-----------------------------------------------
     def ValidateOTP(self, password):
 
         if self.bUseMFA:
             try:
-                TimeOTP = pyotp.TOTP(self.SecretMFAKey, interval=30)
+                TimeOTP = self.MakeTOTP()
                 # valid_window=2 accepts codes from ±2 time steps (covers ~2 min)
                 # so email-delivered codes remain valid while the user reads & types.
                 return TimeOTP.verify(password, valid_window=2)
@@ -3444,7 +3489,7 @@ class GenServ(MySupport):
     def GetOTP(self):
         try:
             if self.bUseMFA:
-                TimeOTP = pyotp.TOTP(self.SecretMFAKey, interval=30)
+                TimeOTP = self.MakeTOTP()
                 OTP = TimeOTP.now()
                 msgbody = "\nThis password will expire in 30 seconds: " + str(OTP)
                 self.mail.sendEmail("Generator Monitor login one time password", msgbody)
@@ -3461,7 +3506,7 @@ class GenServ(MySupport):
             code = (request.json or {}).get("code", "").strip()
             if not code or len(code) != 6 or not code.isdigit():
                 return jsonify(status="error", msg="Enter a 6-digit code"), 400
-            totp = pyotp.TOTP(self.SecretMFAKey, interval=30)
+            totp = self.MakeTOTP()
             if totp.verify(code, valid_window=1):
                 self.bMfaEnrolled = True
                 self.ConfigFiles[self.GENMON_CONFIG].WriteValue("mfa_enrolled", "True")
@@ -3488,7 +3533,7 @@ class GenServ(MySupport):
                 self.LastOTPSendTime = now
             if not self.bUseMFA:
                 return jsonify(status="error", msg="MFA is not enabled"), 400
-            TimeOTP = pyotp.TOTP(self.SecretMFAKey, interval=30)
+            TimeOTP = self.MakeTOTP()
             OTP = TimeOTP.now()
             msgbody = "\nThis password will expire in 30 seconds: " + str(OTP)
             # Send synchronously so SMTP errors are reported to the user

@@ -147,7 +147,7 @@ function checkpythonversion() {
 function checknewpythonversion() {
 
   local minimum
-  minimum=$(minpython "$(git show origin/master:genmonlib/program_defaults.py 2>/dev/null)")
+  minimum=$(minpython "$(genmongit show origin/master:genmonlib/program_defaults.py 2>/dev/null)")
   if ! pythonatleast "$minimum"; then
     echo "ERROR: The new version of genmon requires Python $minimum or later. This system has $("$pythoncommand" -V 2>&1). Genmon was not updated." >&2
     exit 1
@@ -638,9 +638,18 @@ function backupgenmon() {
     echo "Done."
 }
 #-------------------------------------------------------------------------------
+# git in genmon's folder. Run as root (e.g. an update from the web page) in a
+# folder owned by another user, git refuses to work ("dubious ownership")
+# unless the folder is in safe.directory. Given here for this command only, so
+# nothing is written to root's git config, and it works without $HOME (the
+# systemd service does not set it).
+function genmongit() {
+  git -c safe.directory='*' "$@"
+}
+#-------------------------------------------------------------------------------
 function githubhash(){
   cd "$genmondir" || return 1
-  git rev-parse --short HEAD
+  genmongit rev-parse --short HEAD
 }
 #-------------------------------------------------------------------------------
 # update genmon from the github repository
@@ -657,10 +666,9 @@ function updategenmon() {
       sudo touch "$UPDATE_HISTORY"
     fi
 
-    git config --global --add safe.directory '*'
-    git fetch origin
+    genmongit fetch origin
     checknewpythonversion
-    git reset --hard origin/master
+    genmongit reset --hard origin/master
     sudo chmod 775 "$genmondir/startgenmon.sh"
     sudo chmod 775 "$genmondir/genmonmaint.sh"
     sudo chown -R "$(stat -c "%U" "$genmondir")" "$genmondir"

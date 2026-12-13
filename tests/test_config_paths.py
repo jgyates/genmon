@@ -90,8 +90,15 @@ FAKE_COMMANDS = {
     # GENMON_TEST_NEW_DEFAULTS, that file of the version an update would install
     "git": '#!/bin/bash\n'
            'echo "GIT $*"\n'
+           'while [ "$1" = "-c" ]; do shift 2; done\n'
            'if [ "$1" = "show" ] && [ -n "$GENMON_TEST_NEW_DEFAULTS" ]; then cat "$GENMON_TEST_NEW_DEFAULTS"; fi\n',
 }
+
+
+# genmonmaint.sh runs git with safe.directory for that command only: run as
+# root in a folder owned by another user, git refuses to work without it, and
+# the systemd service has no $HOME for a global git config
+GIT = "GIT -c safe.directory=* "
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("tar"), "needs bash and tar")
@@ -227,7 +234,7 @@ class ShellScriptTests(unittest.TestCase):
         config = self.config_folder("etc genmon")
         code, output = self.run_script("genmonmaint.sh", "-u", "-n", "-c", config, returncode=True)
         self.assertNotIn("requires Python", output)
-        self.assertIn("GIT reset --hard origin/master", output)
+        self.assertIn(GIT + "reset --hard origin/master", output)
 
     def test_install_add_on_libraries(self):
         # -d runs genloader.py -d with the config folder
@@ -447,7 +454,7 @@ class ShellScriptTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ERROR: The new version of genmon requires Python 3.12 or later. "
                       "This system has Python 3.11.2. Genmon was not updated.", output)
-        self.assertIn("GIT fetch origin", output)
+        self.assertIn(GIT + "fetch origin", output)
         self.assertNotIn("GIT reset", output)  # nothing changed
 
     def test_update_to_a_version_this_python_supports(self):
@@ -457,14 +464,15 @@ class ShellScriptTests(unittest.TestCase):
                 code, output = self.run_script("genmonmaint.sh", "-u", "-n", "-c", config, returncode=True,
                                                env=self.new_defaults(minimum))
                 self.assertEqual(code, 0, output)
-                self.assertIn("GIT reset --hard origin/master", output)
+                self.assertIn(GIT + "reset --hard origin/master", output)
 
     def test_update_from_github_without_min_python(self):
         # a program_defaults.py without the MIN_PYTHON line: genmon 2.0's 3.9
         config = self.config_folder("etc genmon")
         code, output = self.run_script("genmonmaint.sh", "-u", "-n", "-c", config, returncode=True)
         self.assertEqual(code, 0, output)
-        self.assertIn("GIT reset --hard origin/master", output)
+        self.assertIn(GIT + "reset --hard origin/master", output)
+        self.assertNotIn("config --global", output)  # root's git config is not changed
 
 
 # -------------------------------------------------------------------------------

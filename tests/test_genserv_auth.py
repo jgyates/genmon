@@ -15,11 +15,16 @@
 #
 # -------------------------------------------------------------------------------
 
+import base64
 import glob
+import hashlib
+import hmac
 import json
 import os
 import sys
 import re
+import struct
+import time
 import unittest
 from unittest import mock
 
@@ -445,6 +450,52 @@ class MFATests(unittest.TestCase):
                 del instance.doLdapLogin
             else:
                 instance.doLdapLogin = original
+
+
+# -------------------------------------------------------------------------------
+class ShortMFASecretTests(unittest.TestCase):
+    """An 80 bit MFA secret made by an older genmon (pyotp 2.12 refuses
+    secrets under 112 bits)"""
+
+    SHORT_SECRET = "JBSWY3DPEHPK3PXP"
+
+    @staticmethod
+    def rfc6238_code(secret, when=None):
+        # worked out here, not with pyotp, which refuses the short secret
+        key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+        counter = struct.pack(">Q", int((time.time() if when is None else when) // 30))
+        digest = hmac.new(key, counter, hashlib.sha1).digest()
+        offset = digest[-1] & 0x0F
+        return "%06d" % ((struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1000000)
+
+    def start(self, mode):
+        fixture = GenServFixture(mode, settings={"secretmfa": self.SHORT_SECRET}).start()
+        self.addCleanup(fixture.stop)
+        with open(os.path.join(fixture.log_dir, "genserv.log")) as f:
+            return fixture, f.read()
+
+    def test_replaced_when_mfa_is_not_set_up(self):
+        fixture, log = self.start("auth")
+        secret = fixture.conf_value("genmon.conf", "secretmfa", "GenMon")
+        self.assertNotEqual(secret, self.SHORT_SECRET)
+        self.assertEqual(len(base64.b32decode(secret + "=" * (-len(secret) % 8))) * 8, 160)
+        self.assertIn("Replaced the 80 bit MFA secret made by an older version of genmon with a 160 bit one", log)
+        self.assertNotIn("Error setting up 2FA", log)
+
+    def test_kept_and_accepted_when_mfa_is_in_use(self):
+        fixture, log = self.start("auth_mfa")
+        self.assertEqual(fixture.conf_value("genmon.conf", "secretmfa", "GenMon"), self.SHORT_SECRET)
+        self.assertIn("The MFA secret is 80 bits, made by an older version of genmon. It still works", log)
+        self.assertNotIn("Error setting up 2FA", log)
+        fixture.login(ADMIN_USER, ADMIN_PASS)
+        fixture.post("/mfa", data={"code": self.rfc6238_code(self.SHORT_SECRET)})
+        self.assertTrue(fixture.is_logged_in())
+
+    def test_wrong_code_refused(self):
+        fixture, _ = self.start("auth_mfa")
+        fixture.login(ADMIN_USER, ADMIN_PASS)
+        fixture.post("/mfa", data={"code": self.rfc6238_code(self.SHORT_SECRET, time.time() - 3600)})
+        self.assertFalse(fixture.is_logged_in())
 
 
 # -------------------------------------------------------------------------------
