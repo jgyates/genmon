@@ -399,6 +399,18 @@ class ShellScriptTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(message, output)
 
+    def test_unknown_words_are_rejected(self):
+        # a word is not an option: genmonmaint.sh used to ignore it and do
+        # nothing, so "genmonmaint.sh restart" looked like it worked
+        config = self.config_folder("etc genmon")
+        for args in (["restart"], ["-c", config, "restart"], ["restart", "-c", config]):
+            with self.subTest(args=args):
+                code, output = self.run_script("genmonmaint.sh", *args, returncode=True)
+                self.assertEqual(code, 1)
+                self.assertIn("Unknown argument: restart", output)
+                self.assertIn("use startgenmon.sh", output)
+                self.assertNotIn("The operating system is", output)
+
     def test_no_python_2_option(self):
         code, output = self.run_script("genmonmaint.sh", "-p", "3", returncode=True)
         self.assertEqual(code, 1)

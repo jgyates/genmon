@@ -773,6 +773,14 @@ while getopts ":hfbt:irduvnc:Csl:S:" opt; do
   esac
 done
 shift $((OPTIND -1))
+# every action is an option: a word such as "restart" (startgenmon.sh) would
+# otherwise be ignored and nothing done
+if [ $# -gt 0 ]; then
+  echo ""
+  echo "Unknown argument: $1 (genmonmaint.sh only takes options, use startgenmon.sh to start, stop or restart genmon)" 1>&2
+  printhelp
+  exit 1
+fi
 
 # -c and -l work with or without a trailing slash (the paths below are
 # built as folder + file name)
