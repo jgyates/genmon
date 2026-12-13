@@ -80,6 +80,17 @@ def Available():
 
 
 # -------------------------------------------------------------------------------
+def PackageVersion(name):
+    """Installed version of a Python package, for the log"""
+    try:
+        from importlib import metadata
+
+        return metadata.version(name)
+    except Exception:
+        return "unknown version"
+
+
+# -------------------------------------------------------------------------------
 def AddressInUse(error):
     """True if error (from WebServer.run) says the port is in use. cheroot
     sometimes keeps only the text of the error, not its number."""

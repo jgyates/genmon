@@ -521,6 +521,16 @@ class GenServ(MySupport):
             )
             return self.RunFlaskServer()
 
+        self.LogError(
+            "Web server: cheroot "
+            + mywebserver.PackageVersion("cheroot")
+            + ", "
+            + str(self.WebThreads)
+            + " threads, timeout "
+            + str(self.WebTimeout)
+            + " seconds, "
+            + self.WebServerAddress()
+        )
         for attempt in (1, 2):
             self.WebServer = mywebserver.WebServer(
                 app,
@@ -546,10 +556,16 @@ class GenServ(MySupport):
                 self.LogError("Retrying the web server")
                 time.sleep(2)
 
+    # ------------ GenServ::WebServerAddress--------------------------------------
+    # port and protocol, for the web server log line
+    def WebServerAddress(self):
+        return "port " + str(self.HTTPPort) + (" (HTTPS)" if self.SSLContext is not None else " (HTTP)")
+
     # ------------ GenServ::RunFlaskServer---------------------------------------
     # Flask's own web server, used if cheroot can not be used
     def RunFlaskServer(self):
 
+        self.LogError("Web server: Flask (Werkzeug " + mywebserver.PackageVersion("werkzeug") + "), " + self.WebServerAddress())
         WebSSLContext = self.SSLContext
         WebRequestHandler = None
         if self.SSLContext is not None:

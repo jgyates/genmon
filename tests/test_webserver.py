@@ -277,11 +277,22 @@ class GenServWebSettingsTests(unittest.TestCase):
         self.assertEqual(fixture.flask_run_calls[0]["port"], fixture.instance.HTTPPort)
         self.assertIsInstance(fixture.flask_run_calls[0]["ssl_context"], ssl.SSLContext)
         with open(os.path.join(fixture.log_dir, "genserv.log")) as f:
-            self.assertIn("web_use_flask is set in genmon.conf, using the Flask web server", f.read())
+            log = f.read()
+        self.assertIn("web_use_flask is set in genmon.conf, using the Flask web server", log)
+        self.assertIn("Web server: Flask (Werkzeug " + mywebserver.PackageVersion("werkzeug") + "), port "
+                      + str(fixture.instance.HTTPPort) + " (HTTPS)", log)
+        self.assertNotIn("Web server: cheroot", log)
 
     def test_cheroot_by_default(self):
-        _, _ = self.start({})
+        _, log = self.start({})
         self.assertEqual(self.fixture.flask_run_calls, [])
+        self.assertIn("Web server: cheroot " + mywebserver.PackageVersion("cheroot") + ", 20 threads, timeout 10 seconds, port "
+                      + str(self.fixture.instance.HTTPPort) + " (HTTPS)", log)
+        self.assertNotIn("Web server: Flask", log)
+
+    def test_package_version(self):
+        self.assertRegex(mywebserver.PackageVersion("cheroot"), r"^\d+\.")
+        self.assertEqual(mywebserver.PackageVersion("no-such-package-genmon"), "unknown version")
 
     def test_not_in_the_web_interface(self):
         from genmonlib import genservsettings
