@@ -1,0 +1,37 @@
+# -------------------------------------------------------------------------------
+#    FILE: genmon@.service
+# PURPOSE: systemd service to start genmon at boot, in place of the crontab
+#          entry. Optional: installed and removed with
+#              genmonmaint.sh -S on -c <config folder>
+#              genmonmaint.sh -S off -c <config folder>
+#          One service for each copy of genmon, named after its config folder:
+#          /etc/genmon is genmon@etc-genmon.service (systemd-escape --path).
+#          The genmon folder and Python of each copy are set in the file
+#          genmonmaint.sh writes for it:
+#          /etc/systemd/system/genmon@<name>.service.d/genmon.conf
+#
+#          genloader starts the genmon programs and exits; they stay in this
+#          service, so stopping it stops all of them.
+#
+#   USAGE: systemctl status genmon@etc-genmon
+#          journalctl -u genmon@etc-genmon -b
+# -------------------------------------------------------------------------------
+
+[Unit]
+Description=genmon generator monitor (%f)
+Documentation=https://github.com/jgyates/genmon/wiki
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/env "${GENMON_PYTHON}" "${GENMON_DIR}/genloader.py" -s -c %f/
+ExecStop=/usr/bin/env "${GENMON_PYTHON}" "${GENMON_DIR}/genloader.py" -x -c %f/
+# installing libraries for a newly enabled add on can take a while
+TimeoutStartSec=15min
+TimeoutStopSec=90
+SyslogIdentifier=genmon
+
+[Install]
+WantedBy=multi-user.target

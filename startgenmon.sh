@@ -8,6 +8,9 @@ pythoncommand="python3"
 config_args=()
 found_action=false
 managedpackages=false
+service=""
+# where genmonmaint.sh -S installs the systemd service (changed by the tests)
+systemd_dir="${GENMON_SYSTEMD_DIR:-/etc/systemd/system}"
 
 
 #-------------------------------------------------------------------------------
@@ -35,6 +38,26 @@ function checkmanagedpackages() {
       pythoncommand="$genmondir/genenv/bin/python"
       managedpackages=true
       echo "using binary: $pythoncommand"
+  fi
+}
+#-------------------------------------------------------------------------------
+# The systemd service of the copy of genmon with config folder $1, i.e.
+# genmon@etc-genmon.service for /etc/genmon (see systemd/genmon@.service).
+# Nothing if the system has no systemd.
+function servicename() {
+  local folder
+  command -v systemd-escape >/dev/null 2>&1 || return 0
+  folder=$(realpath -m "$1" 2>/dev/null) || return 0
+  echo "genmon@$(systemd-escape --path "$folder").service"
+}
+#-------------------------------------------------------------------------------
+# The service for config folder $1, if genmonmaint.sh -S on installed it
+function installedservice() {
+  local name
+  command -v systemctl >/dev/null 2>&1 || return 0
+  name=$(servicename "$1")
+  if [ -n "$name" ] && [ -f "$systemd_dir/$name.d/genmon.conf" ]; then
+    echo "$name"
   fi
 }
 #-------------------------------------------------------------------------------
@@ -85,35 +108,59 @@ while (( "$#" )); do
   esac
 done
 checkmanagedpackages
+# a copy of genmon started by its systemd service is started and stopped by
+# systemd (genmonmaint.sh -S), so systemd knows if it is running
+service=$(installedservice "${config_args[1]:-/etc/genmon/}")
+if [ -n "$service" ]; then
+  echo "using the systemd service $service"
+fi
 for val in $PARAMS; do
   case "$val" in
     start)
       echo "Starting genmon python scripts"
-      env_activate
       found_action=true
-      sudo $pythoncommand "$genmondir/genloader.py" -s "${config_args[@]}"
-      env_deactivate
+      if [ -n "$service" ]; then
+        sudo systemctl start "$service"
+      else
+        env_activate
+        sudo $pythoncommand "$genmondir/genloader.py" -s "${config_args[@]}"
+        env_deactivate
+      fi
       ;;
     stop)
       found_action=true
-      env_activate
       echo "Stopping genmon python scripts"
-      sudo $pythoncommand "$genmondir/genloader.py" -x "${config_args[@]}"
-      env_deactivate
+      if [ -n "$service" ]; then
+        sudo systemctl stop "$service"
+      else
+        env_activate
+        sudo $pythoncommand "$genmondir/genloader.py" -x "${config_args[@]}"
+        env_deactivate
+      fi
       ;;
     hardstop)
       found_action=true
-      env_activate
       echo "Hard Stopping genmon python scripts"
-      sudo $pythoncommand "$genmondir/genloader.py" -z "${config_args[@]}"
-      env_deactivate
+      if [ -n "$service" ]; then
+        # only the programs of this service, not other copies of genmon
+        sudo systemctl kill --signal=SIGKILL "$service"
+        sudo systemctl stop "$service"
+      else
+        env_activate
+        sudo $pythoncommand "$genmondir/genloader.py" -z "${config_args[@]}"
+        env_deactivate
+      fi
       ;;
     restart)
       found_action=true
-      env_activate
       echo "Restarting genmon python scripts"
-      sudo $pythoncommand "$genmondir/genloader.py" -r "${config_args[@]}"
-      env_deactivate
+      if [ -n "$service" ]; then
+        sudo systemctl restart "$service"
+      else
+        env_activate
+        sudo $pythoncommand "$genmondir/genloader.py" -r "${config_args[@]}"
+        env_deactivate
+      fi
       ;;
     *)
       #

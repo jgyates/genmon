@@ -5,6 +5,8 @@
 #          trailing slash, and with spaces in the folder names:
 #            - genmonmaint.sh backup, restore and log archive
 #            - startgenmon.sh passing -c to genloader.py
+#          the optional systemd service (genmonmaint.sh -S on|off, and
+#          startgenmon.sh using it when installed for that config folder),
 #          and genmonmaint.sh stops an install or update on Python older
 #          than MIN_PYTHON in genmonlib/program_defaults.py, or an update to a version that
 #          needs a newer Python (startgenmon.sh still accepts the old -p
@@ -15,8 +17,9 @@
 #              page)
 #
 #          The shell scripts run in a temporary copy of the genmon folder, with
-#          fake sudo, python3, apt-get and git first on the PATH: nothing is
-#          installed and nothing runs as root.
+#          fake sudo, python3, apt-get, git, systemctl, systemd-escape,
+#          realpath and crontab first on the PATH: nothing is installed and
+#          nothing runs as root.
 #
 #   USAGE: from the root of the repository:
 #              python3 -m unittest discover -s tests
@@ -62,6 +65,27 @@ FAKE_COMMANDS = {
                'fi\n'
                'printf "%s\\n" "$@" > "$GENMON_TEST_RECORD"\n',
     "apt-get": '#!/bin/bash\necho "APT-GET $*"\n',
+    # systemd: systemctl is recorded (and fails for a command containing
+    # GENMON_TEST_SYSTEMCTL_FAIL); systemd-escape --path as systemd does it
+    "systemctl": '#!/bin/bash\n'
+                 'echo "SYSTEMCTL $*"\n'
+                 'echo "$*" >> "$GENMON_TEST_SYSTEMCTL_LOG"\n'
+                 'if [ -n "$GENMON_TEST_SYSTEMCTL_FAIL" ] && [[ "$*" == *"$GENMON_TEST_SYSTEMCTL_FAIL"* ]]; then exit 1; fi\n',
+    "systemd-escape": '#!/bin/bash\n'
+                      'exec "$GENMON_TEST_REAL_PYTHON" -c \'import sys; '
+                      'p = sys.argv[-1].strip("/"); '
+                      'print(p.replace("-", "\\\\x2d").replace(" ", "\\\\x20").replace("/", "-"))\' "$@"\n',
+    # realpath -m (macOS realpath has no -m)
+    "realpath": '#!/bin/bash\n'
+                'exec "$GENMON_TEST_REAL_PYTHON" -c \'import os, sys; print(os.path.realpath(sys.argv[-1]))\' "$@"\n',
+    # root's crontab, in the file GENMON_TEST_CRONTAB
+    "crontab": '#!/bin/bash\n'
+               'if [ "$1" = "-l" ]; then\n'
+               '  [ -f "$GENMON_TEST_CRONTAB" ] || { echo "no crontab for root" >&2; exit 1; }\n'
+               '  cat "$GENMON_TEST_CRONTAB"\n'
+               'else\n'
+               '  cp "$1" "$GENMON_TEST_CRONTAB"\n'
+               'fi\n',
     # "git show origin/master:genmonlib/program_defaults.py" prints
     # GENMON_TEST_NEW_DEFAULTS, that file of the version an update would install
     "git": '#!/bin/bash\n'
@@ -81,6 +105,7 @@ class ShellScriptTests(unittest.TestCase):
         os.mkdir(self.genmon)
         for script in ["genmonmaint.sh", "startgenmon.sh"]:
             shutil.copy(os.path.join(REPO_DIR, script), self.genmon)
+        shutil.copytree(os.path.join(REPO_DIR, "systemd"), os.path.join(self.genmon, "systemd"))
         # genmonmaint.sh reads MIN_PYTHON in genmonlib/program_defaults.py
         os.mkdir(os.path.join(self.genmon, "genmonlib"))
         shutil.copy(os.path.join(REPO_DIR, "genmonlib", "program_defaults.py"),
@@ -92,8 +117,14 @@ class ShellScriptTests(unittest.TestCase):
                 f.write(text)
             os.chmod(os.path.join(bin_dir, name), 0o755)
         self.record = self.path("record.txt")
+        self.systemd_dir = self.path("systemd system")
+        os.mkdir(self.systemd_dir)
+        self.systemctl_log = self.path("systemctl.txt")
+        self.crontab = self.path("crontab.txt")
         self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
-                        GENMON_TEST_RECORD=self.record, GENMON_TEST_REAL_PYTHON=sys.executable)
+                        GENMON_TEST_RECORD=self.record, GENMON_TEST_REAL_PYTHON=sys.executable,
+                        GENMON_SYSTEMD_DIR=self.systemd_dir, GENMON_TEST_SYSTEMCTL_LOG=self.systemctl_log,
+                        GENMON_TEST_CRONTAB=self.crontab)
 
     def path(self, *names):
         return os.path.join(self.root, *names)
@@ -208,6 +239,165 @@ class ShellScriptTests(unittest.TestCase):
             self.assertEqual(f.read().splitlines(),
                              [os.path.join(self.genmon, "genloader.py"), "-d", "-c",
                               config.rstrip("/") + "/"])
+
+    # ---- the systemd service (genmonmaint.sh -S, startgenmon.sh) -------------
+    def service_config(self):
+        # a config folder without spaces: crontab lines can not have them
+        folder = os.path.realpath(tempfile.mkdtemp(prefix="genmon_service_"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        with open(os.path.join(folder, "genmon.conf"), "w") as f:
+            f.write("[GenMon]\nsitename = Test\n")
+        name = folder.strip("/").replace("-", "\\x2d").replace("/", "-")
+        return folder, "genmon@" + name + ".service"
+
+    def crontab_line(self, config):
+        line = "@reboot sleep 30 && /bin/bash " + os.path.join(self.genmon, "startgenmon.sh") + " start"
+        return line + (" -c " + config if config else "")
+
+    def write_crontab(self, lines):
+        with open(self.crontab, "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def read_lines(self, path):
+        if not os.path.isfile(path):
+            return []
+        with open(path) as f:
+            return f.read().splitlines()
+
+    def service_on(self):
+        # -S on for a copy started from crontab, checked
+        config, service = self.service_config()
+        other = [self.crontab_line("/other/genmon"),           # another copy of genmon
+                 "# " + self.crontab_line(config),             # a comment
+                 "0 3 * * * /usr/local/bin/backup.sh"]
+        self.write_crontab([self.crontab_line(config)] + other)
+        code, output = self.run_script("genmonmaint.sh", "-S", "on", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        # stopped first (it was started from crontab), then the service
+        with open(self.record) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [os.path.join(self.genmon, "genloader.py"), "-x", "-c", config + "/"])
+        self.assertEqual(self.read_lines(self.systemctl_log), ["daemon-reload", "enable --now " + service])
+        with open(os.path.join(self.systemd_dir, "genmon@.service")) as f, \
+                open(os.path.join(REPO_DIR, "systemd", "genmon@.service")) as template:
+            self.assertEqual(f.read(), template.read())
+        with open(os.path.join(self.systemd_dir, service + ".d", "genmon.conf")) as f:
+            settings = f.read()
+        self.assertIn('Environment="GENMON_DIR=' + self.genmon + '" "GENMON_PYTHON='
+                      + self.path("bin", "python3") + '"', settings)
+        self.assertIn("WorkingDirectory=" + self.genmon + "\n", settings)
+        # only this copy's crontab line is removed
+        self.assertEqual(self.read_lines(self.crontab), other)
+        self.assertIn("systemctl status " + service, output)
+        return config, service
+
+    def test_service_on(self):
+        self.service_on()
+
+    def test_startgenmon_uses_the_service(self):
+        config, service = self.service_on()
+        os.remove(self.systemctl_log)
+        os.remove(self.record)
+        for action in ["start", "stop", "restart"]:
+            self.run_script("startgenmon.sh", action, "-c", config + "/")   # trailing slash, same service
+        self.run_script("startgenmon.sh", "hardstop", "-c", config)
+        self.assertEqual(self.read_lines(self.systemctl_log),
+                         ["start " + service, "stop " + service, "restart " + service,
+                          "kill --signal=SIGKILL " + service, "stop " + service])
+        self.assertFalse(os.path.exists(self.record))     # genloader not run
+        # another copy of genmon, without a service, is not affected
+        other = self.config_folder("other copy")
+        self.run_script("startgenmon.sh", "restart", "-c", other)
+        with open(self.record) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [os.path.join(self.genmon, "genloader.py"), "-r", "-c", other])
+
+    def test_service_off(self):
+        config, service = self.service_on()
+        os.remove(self.systemctl_log)
+        code, output = self.run_script("genmonmaint.sh", "-S", "off", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.read_lines(self.systemctl_log), ["disable --now " + service, "daemon-reload"])
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, service + ".d")))
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, "genmon@.service")))
+        # the crontab line is back, and genmon started the old way
+        self.assertEqual(self.read_lines(self.crontab)[-1], self.crontab_line(config))
+        with open(self.record) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [os.path.join(self.genmon, "genloader.py"), "-s", "-c", config + "/"])
+        # once is enough
+        code, output = self.run_script("genmonmaint.sh", "-S", "off", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertIn("No genmon systemd service is installed", output)
+
+    def test_service_off_keeps_the_template_for_other_copies(self):
+        config, service = self.service_on()
+        other_dropin = os.path.join(self.systemd_dir, "genmon@other.service.d")
+        os.mkdir(other_dropin)
+        open(os.path.join(other_dropin, "genmon.conf"), "w").close()
+        self.run_script("genmonmaint.sh", "-S", "off", "-c", config)
+        self.assertTrue(os.path.isfile(os.path.join(self.systemd_dir, "genmon@.service")))
+
+    def test_service_that_does_not_start(self):
+        # nothing changes: no service files, the crontab line kept, genmon
+        # started again the old way
+        config, service = self.service_config()
+        self.write_crontab([self.crontab_line(config)])
+        env = dict(self.env, GENMON_TEST_SYSTEMCTL_FAIL="enable")
+        code, output = self.run_script("genmonmaint.sh", "-S", "on", "-c", config, env=env, returncode=True)
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR: the systemd service could not be started", output)
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, service + ".d")))
+        self.assertEqual(self.read_lines(self.crontab), [self.crontab_line(config)])
+        with open(self.record) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [os.path.join(self.genmon, "genloader.py"), "-s", "-c", config + "/"])
+
+    def crontab_after_service_off(self, config, service, lines):
+        # -S off adds this copy's crontab line with updatecrontab, the same as
+        # an install (-i), which is too slow to run here
+        dropin = os.path.join(self.systemd_dir, service + ".d")
+        os.makedirs(dropin)
+        open(os.path.join(dropin, "genmon.conf"), "w").close()
+        self.write_crontab(lines)
+        code, output = self.run_script("genmonmaint.sh", "-S", "off", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        return self.read_lines(self.crontab), output
+
+    def test_crontab_keeps_other_copies(self):
+        # the lines of other copies of genmon are kept (an install replaced
+        # the first startgenmon.sh line it found, even another copy's)
+        config, service = self.service_config()
+        other = [self.crontab_line("/other/genmon"),
+                 self.crontab_line(None),                  # no -c: /etc/genmon
+                 "0 3 * * * /usr/local/bin/backup.sh"]
+        lines, output = self.crontab_after_service_off(config, service, other)
+        self.assertEqual(lines, other + [self.crontab_line(config)])
+        self.assertIn("adding < " + self.crontab_line(config) + " > to crontab", output)
+
+    def test_crontab_corrects_this_copy(self):
+        # this copy's line is corrected in place (an old "-p 3" here), and a
+        # second line for it removed (it would start genmon twice)
+        config, service = self.service_config()
+        old = self.crontab_line(None).replace(" start", " start -p 3") + " -c " + config + "/"
+        other = self.crontab_line("/other/genmon")
+        lines, output = self.crontab_after_service_off(
+            config, service, [old, other, self.crontab_line(config)])
+        self.assertEqual(lines, [self.crontab_line(config), other])
+        self.assertIn("Crontab has an incorrect configuration, updating:", output)
+        self.assertIn("Removing a second crontab entry for this copy of genmon", output)
+        # nothing to change the next time
+        lines, output = self.crontab_after_service_off(config, service, lines)
+        self.assertEqual(lines, [self.crontab_line(config), other])
+        self.assertIn("Crontab already contains genmon start script:", output)
+
+    def test_service_option_values(self):
+        for args, message in [(["-S", "maybe"], "Invalid value for -S: maybe"),
+                              (["-S"], "Option -S needs a value")]:
+            with self.subTest(args=args):
+                code, output = self.run_script("genmonmaint.sh", *args, returncode=True)
+                self.assertEqual(code, 1)
+                self.assertIn(message, output)
 
     def test_no_python_2_option(self):
         code, output = self.run_script("genmonmaint.sh", "-p", "3", returncode=True)
