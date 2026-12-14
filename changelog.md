@@ -1,7 +1,7 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
-## 2.0.6 - unreleased
+## 2.0.6 -2026-12-13
 - Fixed the power log totals (estimated fuel in the tank, monthly kW hours, fuel and run hours, outage fuel) counting only the newest 8000 entries (about 22 hours of running), so the estimated fuel in the tank stopped going down after that. Totals now use the whole log. "Maximum Entries in Power Log" (max_powerlog_entries) is now "Maximum Power Log Entries Shown": it only limits the entries shown in the power graph or returned by power_log_json, which are now spread over the time period instead of being the newest only
 - Fixed the power log housekeeping reducing the log to its newest 8000 entries instead of removing entries older than three years. Once the log is 85% of its maximum size, entries older than three years are removed; if it is still 85% or more, the oldest entries are removed down to 70% of the maximum and a notice is sent. The log is no longer deleted when it reaches the maximum size, and housekeeping also runs while the generator is running
 - The default maximum power log size (kwlogmax) is now 5 MB (about 640 hours of running) instead of 15 MB. Existing installs keep their setting
