@@ -904,9 +904,8 @@ var Poll = {
     if (page === 'registers') {
       this._rt = setInterval(function(){ Poll.fetchRegs(); }, CFG.regPollMs);
       Poll.fetchRegs();
-    } else {
-      this._pt = setInterval(function(){ Poll.fetchPage(); }, CFG.pagePollMs);
-      Poll.fetchPage();
+    } else if (Pages[page] && Pages[page].cmd) {
+      this._pt = setInterval(function(){ Poll.fetchPage(page); }, CFG.pagePollMs);
     }
   },
   fetchStatus: function() {
@@ -980,11 +979,18 @@ var Poll = {
       }
     });
   },
-  fetchPage: function() {
-    var p = S.currentPage;
-    if (!p || !Pages[p] || !Pages[p].cmd) return;
-    API.get(Pages[p].cmd).done(function(d) {
-      if (d && S.currentPage === p && Pages[p].update) Pages[p].update(d);
+  fetchPage: function(page, initial) {
+    var definition = Pages[page];
+    if (!definition || !definition.cmd) return;
+    var content = document.getElementById('content');
+    var heading = content.firstElementChild;
+    function isCurrent() {
+      return S.currentPage === page && content.firstElementChild === heading;
+    }
+    API.get(definition.cmd).done(function(d) {
+      if (d && isCurrent() && definition.update) definition.update(d);
+    }).fail(function() {
+      if (initial && isCurrent() && definition.loadError) definition.loadError();
     });
   },
   fetchRegs: function() {
@@ -1570,6 +1576,7 @@ var Pages = {
     if (Pages[page] && Pages[page].render) {
       Pages[page].render($c);
       $c.scrollTop(0);
+      Poll.fetchPage(page, true);
     } else {
       $c.html('<div class="text-muted text-center mt-2">Page not found.</div>');
     }
@@ -2276,8 +2283,7 @@ var Pages = {
         }
       });
 
-      /* Initial data fetch */
-      API.get('status_json').done(function(d){ Pages.status.update(d); });
+      /* Load live tile values immediately when opening the dashboard. */
       API.get('gui_status_json').done(function(d){
         if (d && d.tiles) Pages._updateGauges(d.tiles);
         if (d) self._updateInfoTiles(d);
@@ -3748,9 +3754,6 @@ var Pages = {
           });
         }
       });
-
-      /* ── Initial fetch ── */
-      API.get('maint_json').done(function(d){ Pages.maintenance.update(d); });
     },
     _populateExercise: function() {
       /* Try to get current exercise schedule from last polled gui_status into form */
@@ -3854,7 +3857,6 @@ var Pages = {
     render: function($c) {
       $c.html('<div class="page-title">'+icon('outage')+' Outage Log</div>' +
         '<div id="outage-data"><div class="text-muted text-center">Loading…</div></div>');
-      API.get('outage_json').done(function(d){ Pages.outage.update(d); });
     },
     update: function(d) {
       if (!d) return;
@@ -3936,7 +3938,6 @@ var Pages = {
         '<div id="cal-heatmap" class="cal-heatmap-wrap" aria-hidden="true"></div>' +
         '<div id="logs-data"><div class="text-muted text-center">Loading…</div></div>'
       );
-      API.get('logs_json').done(function(d){ Pages.logs.update(d); });
     },
     update: function(d) {
       Pages.logs._renderLogCards(d);
@@ -4220,7 +4221,6 @@ var Pages = {
     render: function($c) {
       $c.html('<div class="page-title">'+icon('monitor')+' Monitor</div>' +
         '<div id="mon-data"><div class="text-muted text-center">Loading…</div></div>');
-      API.get('monitor_json').done(function(d){ Pages.monitor.update(d); });
     },
     update: function(d) {
       if (!d) return;
@@ -4534,10 +4534,8 @@ var Pages = {
         if ($(this).val().trim()) S.dirty['journal'] = true;
         else delete S.dirty['journal'];
       });
-
-      API.get('get_maint_log_json').done(function(d){ Pages.journal._list(d); })
-        .fail(function(){ Pages.journal._list([]); });
     },
+    loadError: function() { Pages.journal._list([]); },
     _list: function(data) {
       /* Handle string, object wrapper, or direct array */
       if (typeof data === 'string') { try { data = JSON.parse(data); } catch(e) { data = []; } }
