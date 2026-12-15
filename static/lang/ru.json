@@ -1,8 +1,4 @@
 {
-  "meta": {
-    "name": "Русский",
-    "code": "ru"
-  },
   "strings": {
     "Status": "Статус",
     "Engine": "Двигатель",

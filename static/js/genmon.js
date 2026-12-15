@@ -77,10 +77,15 @@ function safeHtml(s) {
    Translate on output only: put T() around a string where it is written into
    HTML, never around the data. The keys and values genmon sends (status
    values, tile titles, log names) are also identifiers, in this file, in MQTT
-   and in Home Assistant, so the data stays in English. */
+   and in Home Assistant, so the data stays in English.
+   Context: the same English word may need another translation in another
+   place (as a label or as a value: gender, case). T(s, ctx) first looks up
+   the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet. */
 var I18N = {};
-function T(s) {
-  return (typeof s === 'string' && Object.prototype.hasOwnProperty.call(I18N, s)) ? I18N[s] : s;
+function T(s, ctx) {
+  if (typeof s !== 'string') return s;
+  if (ctx && Object.prototype.hasOwnProperty.call(I18N, ctx + '|' + s)) return I18N[ctx + '|' + s];
+  return Object.prototype.hasOwnProperty.call(I18N, s) ? I18N[s] : s;
 }
 /** Get the translations for the page language (<html lang>, set by genserv).
     English needs none; a missing or damaged file leaves the page in English. */
