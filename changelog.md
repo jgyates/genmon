@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 - Home Assistant: fixed Install on the genmon update entity running the update twice. The command reached the add on once for each of two overlapping MQTT subscriptions, and the two restarts stopped each other, so the new version was installed but genmon did not restart and the update stayed in progress. A second Install while an update is running is now ignored (#1615, thanks @rtvanhook)
 - Fixed updating genmon from Home Assistant, or from the web page, for a copy of genmon whose config folder is not /etc/genmon: the update and the restart now use that copy's config folder. Home Assistant restarted the copy using /etc/genmon instead, and both wrote the update history (update.txt) to /etc/genmon
 - Web interface: opening a page from the sidebar no longer loads its data twice and redraws it a second time a moment later (#1616, thanks @klinquist)
+- Windows: the install list (OtherApps/win/requirements_win.txt) now matches the Linux one: pyasn1 0.6.5 (security fixes), cheroot and flask-compress added, paho-mqtt 1.6.1 and webauthn 2.7.0 pinned
 
 ## 2.0.5 -2026-12-01
 - Evolution: Load Imbalance is now part of the standard status data (Status > Engine), so MQTT and Home Assistant get it again after it was removed from Experimental Sensors in 2.0.3 (#1600, thanks @inventor7777)

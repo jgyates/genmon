@@ -1,4 +1,6 @@
 Flask
+cheroot
+flask-compress
 configparser
 pyserial
 crcmod
@@ -6,14 +8,15 @@ pyowm
 pyopenssl
 twilio
 chump
-paho-mqtt
+paho-mqtt==1.6.1
 # pysnmp is fixed at this version to support python 3.9. pysnmp 7.1.22 is the last version to support  python 3.9 
 pysnmp==7.1.21
 ldap3
-# pysan1 is fixed at 0.6.1 due to pysnmp 7.1.21 requiring pyasn1 < 0.6.1
-pyasn1==0.6.1
+# pyasn1 is fixed at 0.6.5 (security fixes in 0.6.4 and 0.6.5; gensnmp decodes SNMP
+# requests from the network with it). pysnmp 7.1.21 works with this version.
+pyasn1==0.6.5
 pyotp
-webauthn>=2.0
+webauthn==2.7.0
 psutil
 # This breaks on 32 bit trixie and takes a long time on slower systems like the pi3 and pi zero 
 # so I am removing it from the base install
