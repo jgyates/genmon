@@ -2741,6 +2741,17 @@
     "GenMon",
     "keyfile"
    ],
+   "language": [
+    "list",
+    "Language",
+    75,
+    "en",
+    "Language of the web interface. en is English; each other choice is a translation file in the static/lang folder. Text that has no translation yet is shown in English. The page reloads after this setting is saved.",
+    "en,fr,ru",
+    "<CONF>/genmon.conf",
+    "GenMon",
+    "language"
+   ],
    "max_sensorlog_entries": [
     "int",
     "Maximum Entries in Sensor Log",

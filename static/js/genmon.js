@@ -70,6 +70,28 @@ function safeHtml(s) {
   h = h.replace(/&lt;\/font&gt;/gi, '</span>');
   return h;
 }
+/* ---- Translation ----
+   static/lang/<language>.json holds {"strings": {"English text": "translation"}}.
+   The key is the English text, so text without a translation is shown as it
+   is, and with the language "en" (the default) T() returns what it is given.
+   Translate on output only: put T() around a string where it is written into
+   HTML, never around the data. The keys and values genmon sends (status
+   values, tile titles, log names) are also identifiers, in this file, in MQTT
+   and in Home Assistant, so the data stays in English. */
+var I18N = {};
+function T(s) {
+  return (typeof s === 'string' && Object.prototype.hasOwnProperty.call(I18N, s)) ? I18N[s] : s;
+}
+/** Get the translations for the page language (<html lang>, set by genserv).
+    English needs none; a missing or damaged file leaves the page in English. */
+function loadLang() {
+  var el = document.documentElement;
+  var lang = el.getAttribute('lang') || 'en';
+  if (lang === 'en' || !/^[A-Za-z0-9_-]+$/.test(lang)) return $.Deferred().resolve().promise();
+  return $.ajax({ url: 'lang/' + lang + '.json', data: { v: el.getAttribute('data-lang-ver') || '1' },
+                  dataType: 'json', timeout: 10000 })
+    .done(function(d) { if (d && d.strings && typeof d.strings === 'object') I18N = d.strings; });
+}
 function roundNum(v) {
   var n = parseFloat(v);
   if (isNaN(n)) return v;
@@ -1057,9 +1079,9 @@ var UI = {
   /** One accessible key/value row (definition term + description). */
   kvRow: function(key, val, valCls) {
     return '<div class="kv-row">' +
-      '<dt class="kv-key">' + esc(key) + '</dt>' +
+      '<dt class="kv-key">' + esc(T(key)) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? val : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? T(val) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1084,7 +1106,7 @@ var UI = {
         h += '<ul class="status-list" role="list">';
         for (var i = 0; i < data.length; i++) {
           h += '<li class="kv-row" role="listitem"><span class="kv-val">' +
-            esc(data[i] != null ? data[i] : '') + '</span></li>';
+            esc(data[i] != null ? T(data[i]) : '') + '</span></li>';
         }
         return h + '</ul>';
       }
@@ -1093,7 +1115,7 @@ var UI = {
         if (item && typeof item === 'object') {
           h += UI.renderJson(item, depth);
         } else {
-          h += '<div class="kv-row"><span class="kv-val">' + esc(item != null ? item : '') + '</span></div>';
+          h += '<div class="kv-row"><span class="kv-val">' + esc(item != null ? T(item) : '') + '</span></div>';
         }
       }
       return h;
@@ -1112,13 +1134,13 @@ var UI = {
         h += '<div class="status-section">' +
           '<h' + hl + ' class="status-section-hdr">' +
           '<button type="button" class="status-section-title open" aria-expanded="true">' +
-          esc(key) + '</button></h' + hl + '>' +
+          esc(T(key)) + '</button></h' + hl + '>' +
           '<div class="status-kv">' +
           UI.renderJson(v, depth + 1) + '</div></div>';
       } else {
         pending += '<div class="kv-row">' +
-          '<dt class="kv-key">' + esc(key) + '</dt>' +
-          '<dd class="kv-val">' + esc(v != null ? v : '') + '</dd></div>';
+          '<dt class="kv-key">' + esc(T(key)) + '</dt>' +
+          '<dd class="kv-val">' + esc(v != null ? T(v) : '') + '</dd></div>';
       }
     }
     flushScalars();
@@ -3822,7 +3844,7 @@ var Pages = {
           _collectExKv(s.items);
           return;
         }
-        h += '<div class="card mb-2"><div class="card-header">' + icon('maintenance') + ' '+esc(s.name)+'</div><div class="card-body">';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('maintenance') + ' '+esc(T(s.name))+'</div><div class="card-body">';
         var subRows = '';
         if (Array.isArray(s.items)) {
           s.items.forEach(function(item) {
@@ -3896,7 +3918,7 @@ var Pages = {
       subs.forEach(function(s) {
         var ic = secIcons[s.name] || '';
         var secId = 'outage-h-' + String(s.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        h += '<div class="card mb-2"><h2 class="card-header" id="' + secId + '">' + ic + ' ' + esc(s.name) + '</h2><div class="card-body">';
+        h += '<div class="card mb-2"><h2 class="card-header" id="' + secId + '">' + ic + ' ' + esc(T(s.name)) + '</h2><div class="card-body">';
         var items = Array.isArray(s.items) ? s.items : [s.items];
         var strItems = [], kvRows = '';
         items.forEach(function(item) {
@@ -3979,7 +4001,7 @@ var Pages = {
            region enter/exit between every entry — same pattern as dashboard tiles. */
         h += '<div class="card mb-2">' +
           '<h2 class="card-header" id="' + secId + '">' +
-          ic + ' ' + esc(logName);
+          ic + ' ' + esc(T(logName));
         if (count) {
           h += ' <span class="badge logs-count-badge" aria-hidden="true">' + count + '</span>' +
             '<span class="sr-only">, ' + count + ' ' + (count === 1 ? 'entry' : 'entries') + '</span>';
@@ -4257,7 +4279,7 @@ var Pages = {
           if (!secObj.hasOwnProperty(secName)) continue;
           var items = secObj[secName];
           var ic = secIcons[secName] || '';
-          h += '<div class="card mb-2"><div class="card-header">' + ic + ' ' + esc(secName) + '</div><div class="card-body">';
+          h += '<div class="card mb-2"><div class="card-header">' + ic + ' ' + esc(T(secName)) + '</div><div class="card-body">';
 
           if (Array.isArray(items)) {
             var rows = '', body = '';
@@ -4690,7 +4712,7 @@ var Pages = {
       weatherkey:'weather', weatherlocation:'weather',
       incoming_mail_folder:'email', processed_mail_folder:'email',
       readonlyemailcommands:'email',
-      favicon:'system', system_theme: 'system',
+      favicon:'system', system_theme: 'system', language:'system',
       autofeedback:'system', update_check:'system', synctime:'system',
       syncdst:'system', disableoutagecheck:'system', optimizeforslowercpu:'system', 
       disablepowerlog:'system', displayunknown:'system'
@@ -5947,7 +5969,11 @@ var Pages = {
           var portSuffix = (httpsOn || newPort === '80') ? '' : ':' + newPort;
           newUrl = proto + '://' + host + portSuffix + '/';
         }
-        Modal.restart('Settings saved. Service is restarting\u2026', newUrl);
+        /* a new language needs a full page load: genserv puts it in the page */
+        var $lang = $('#f_language');
+        var langChanged = $lang.length > 0 &&
+          $lang.val() !== (document.documentElement.getAttribute('lang') || 'en');
+        Modal.restart('Settings saved. Service is restarting\u2026', newUrl, langChanged);
         $.ajax({ url: CFG.baseUrl + 'setsettings', method: 'POST',
           data: { setsettings: val },
           dataType:'text', timeout:12000, cache:false
@@ -6981,6 +7007,12 @@ var Pages = {
    INIT
    ============================================================ */
 function init() {
+  /* the translations first, once: the pages are drawn with them */
+  if (!S.langLoaded) {
+    S.langLoaded = true;
+    loadLang().always(function() { init(); });
+    return;
+  }
   Modal.init();
   Store._pull();
   Theme.init();

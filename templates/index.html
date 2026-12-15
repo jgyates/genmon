@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ theme|default('dark') }}">
+<html lang="{{ lang|default('en') }}" data-lang-ver="{{ asset_ver('lang/' ~ lang|default('en') ~ '.json') }}" data-theme="{{ theme|default('dark') }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">

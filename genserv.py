@@ -97,6 +97,7 @@ try:
         EMAIL_CONFIGURED,
         GENMON_DIR,
         IMPORT_CONFIG_FILES,
+        LANGUAGES,
         MAIN_SETTINGS,
         MFA_ENROLLED,
         MFA_URL,
@@ -258,6 +259,7 @@ class GenServ(MySupport):
     STATIC_ASSET_EXTENSIONS = (
         "css", "js", "png", "jpg", "jpeg", "gif", "svg", "ico",
         "woff", "woff2", "ttf", "webmanifest",
+        "json",  # static/lang/<language>.json (the /cmd/ answers have no extension)
     )
 
     # Largest unpacked size of a backup restored from the web UI (the upload is
@@ -1903,6 +1905,24 @@ class GenServ(MySupport):
             return ""
 
     # -------------------------------------------------------------------------------
+    def GetLanguageNames(self):
+        # The languages of the web interface: "en" (the text in the code) and
+        # one for each static/lang/<language>.json file.
+        names = ["en"]
+        try:
+            for name in sorted(os.listdir(os.path.join(app.static_folder, "lang"))):
+                language, extension = os.path.splitext(name)
+                if (
+                    extension == ".json"
+                    and language not in names
+                    and language.replace("-", "").replace("_", "").isalnum()
+                ):
+                    names.append(language)
+        except Exception:
+            pass  # no static/lang folder: English only
+        return ",".join(names)
+
+    # -------------------------------------------------------------------------------
     def GetControllerInfo(self, request=None):
 
         ReturnValue = "Evolution, Air Cooled"
@@ -1975,6 +1995,8 @@ class GenServ(MySupport):
             return os.path.dirname(os.path.realpath(__file__))
         if value is IMPORT_CONFIG_FILES:
             return self.GetImportConfigFileNames()
+        if value is LANGUAGES:
+            return self.GetLanguageNames()
         if value is MFA_URL:
             # Only expose the provisioning URL when running over HTTPS so the
             # base32 secret is never transmitted in cleartext.
@@ -2753,7 +2775,9 @@ class GenServ(MySupport):
                 session["logged_in"] = False
                 session["write_access"] = False
                 session["mfa_ok"] = False
-        return self.RenderPage("index.html", theme=self.get_theme_pref())
+        return self.RenderPage(
+            "index.html", theme=self.get_theme_pref(), lang=self.get_language_pref()
+        )
 
     # -------------------------------------------------------------------------------
     def locked(self):
@@ -2786,6 +2810,20 @@ class GenServ(MySupport):
             return json.loads(raw).get("theme", "dark")
         except Exception:
             return "dark"
+
+    # -------------------------------------------------------------------------------
+    def get_language_pref(self):
+        # The language of the web interface. The page (genmon.js) gets the
+        # translations from static/lang/<language>.json; "en" needs no file.
+        try:
+            language = self.ConfigFiles[self.GENMON_CONFIG].ReadValue(
+                "language", return_type=str, section="GenMon", default="en"
+            )
+            if language in self.GetLanguageNames().split(","):
+                return language
+        except Exception:
+            pass
+        return "en"
 
     # -------------------------------------------------------------------------------
     def upload(self):

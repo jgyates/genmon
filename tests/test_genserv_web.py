@@ -66,6 +66,35 @@ class GenServOpenTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("<title>Genmon</title>", r.get_data(as_text=True))
 
+    def test_main_page_language(self):
+        # English unless the language setting names a file in static/lang
+        self.assertIn('<html lang="en"', self.fixture.get("/").get_data(as_text=True))
+        self.assertIn("language", self.fixture.get_json("/cmd/settings"))
+        for language, expected in [("ru", "ru"), ("no_such_language", "en"), ("../conf", "en")]:
+            with self.subTest(language=language):
+                fixture = GenServFixture("open", settings={"language": language}).start()
+                try:
+                    self.assertIn('<html lang="%s"' % expected, fixture.get("/").get_data(as_text=True))
+                finally:
+                    fixture.stop()
+
+    def test_language_files(self):
+        # static/lang/<language>.json: {"strings": {"English text": "translation"}}
+        lang_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "static", "lang")
+        names = sorted(n for n in os.listdir(lang_dir) if n.endswith(".json"))
+        self.assertIn("ru.json", names)
+        for name in names:
+            with self.subTest(file=name):
+                with open(os.path.join(lang_dir, name), encoding="utf-8") as f:
+                    strings = json.load(f)["strings"]
+                self.assertTrue(strings)
+                for text, translation in strings.items():
+                    self.assertTrue(text and isinstance(translation, str) and translation, text)
+                r = self.fixture.get("/lang/" + name + "?v=1")
+                self.assertEqual(r.status_code, 200)
+                self.assertIn("max-age=31536000", r.headers["Cache-Control"])
+
     def test_static_files(self):
         for path in ["/favicon.ico", "/sw.js", "/manifest.webmanifest"]:
             with self.subTest(path=path):
