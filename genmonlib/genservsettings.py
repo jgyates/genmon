@@ -91,6 +91,7 @@ class Dynamic(object):
 
 GENMON_DIR = Dynamic("genmon_dir")  # the folder genserv.py is in
 IMPORT_CONFIG_FILES = Dynamic("import_config_files")  # the files in data/controller
+LANGUAGES = Dynamic("languages")  # "en" and the files in static/lang
 MFA_URL = Dynamic("mfa_url")  # MFA provisioning URL, only before MFA is enrolled
 MFA_ENROLLED = Dynamic("mfa_enrolled")
 EMAIL_CONFIGURED = Dynamic("email_configured")  # email can be sent
@@ -194,6 +195,7 @@ MAIN_SETTINGS = (
     Setting("weatherkey", "string", "Openweathermap.org API key", "", "required minmax:4:50"),
     Setting("weatherlocation", "string", "Location to report weather", "", "required minmax:4:50"),
     Setting("minimumweatherinfo", "boolean", "Display Minimum Weather Info", True, ""),
+    Setting("language", "list", "Language", "en", LANGUAGES),
 )
 
 # ------------ Advanced settings page (get_advanced_settings) -------------------
