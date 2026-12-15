@@ -1,0 +1,73 @@
+/* Checks T() and the Genmon.i18n console helpers of static/js/genmon.js
+   without a browser: runs the "Translation" block of genmon.js in Node.
+   Run by tests/test_lang_files.py; on its own:
+       node tests/test_translate.js static/js/genmon.js */
+'use strict';
+const fs = require('fs');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const a = src.indexOf('var I18N = {};');
+const b = src.indexOf('/** Get the translations for the page language');
+if (a < 0 || b < a) { console.log('translation block not found'); process.exit(2); }
+const store = {};
+const window = { sessionStorage: {
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => { store[k] = String(v); },
+  removeItem: k => { delete store[k]; }
+} };
+// eslint-disable-next-line no-new-func
+const m = new Function('window', src.slice(a, b) +
+  '\nreturn { T: T, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window);
+
+let fail = 0;
+function eq(got, want, what) {
+  if (got !== want) { fail++; console.log('FAIL ' + what + ': ' + JSON.stringify(got) + ' != ' + JSON.stringify(want)); }
+}
+const F = { one: '{n} entry', other: '{n} entries' };
+
+// English: the forms in the code
+m.set('en', {});
+eq(m.T(F, { n: 1 }), '1 entry', 'en 1');
+eq(m.T(F, { n: 0 }), '0 entries', 'en 0');
+eq(m.T(F, { n: 5 }), '5 entries', 'en 5');
+eq(m.T('Off'), 'Off', 'en text');
+eq(m.T('In {d} days', { d: 3 }), 'In 3 days', 'en values');
+eq(m.T('{x} stays', {}), '{x} stays', 'unknown placeholder');
+eq(m.T(5), 5, 'not a string');
+eq(m.T(null), null, 'null');
+
+// Russian: the forms in the language file
+m.set('ru', {
+  'Off': 'Выкл', 'value|Off': 'Выключен',
+  '{n} entries': { one: '{n} запись', few: '{n} записи', many: '{n} записей' },
+  'In {d} days': 'Через {d} дн.'
+});
+const ru = { 0: '0 записей', 1: '1 запись', 2: '2 записи', 4: '4 записи', 5: '5 записей', 11: '11 записей',
+             21: '21 запись', 22: '22 записи', 25: '25 записей', 111: '111 записей' };
+Object.keys(ru).forEach(n => eq(m.T(F, { n: +n }), ru[n], 'ru ' + n));
+eq(m.T(F, { n: 1.5 }), '1.5 записей', 'ru 1.5: no "other" form, "many" is used');
+eq(m.T('Off'), 'Выкл', 'ru text');
+eq(m.T('Off', 'value'), 'Выключен', 'ru context');
+eq(m.T('Off', 'label'), 'Выкл', 'ru context without its own key');
+eq(m.T('In {d} days', { d: 3 }), 'Через 3 дн.', 'ru values');
+eq(m.T('{n} entries'), '{n} entries', 'plural key without n');
+
+// Missing strings
+eq(m.I18nDebug.missing().length, 0, 'debug off');
+m.T('Not here');
+eq(m.I18nDebug.missing().length, 0, 'debug off records nothing');
+m.I18nDebug.debug(true);
+['Not here', 'Off', '230 V', '12/15/2026', 'V', 'Other text', 'Not here'].forEach(s => m.T(s));
+eq(JSON.stringify(m.I18nDebug.missing()), '["Not here","Other text"]', 'missing');
+eq(store.genmon_i18n_debug, '1', 'debug kept for the tab');
+eq(JSON.parse(m.I18nDebug.dump()).strings['Other text'], '', 'dump');
+m.I18nDebug.debug(false);
+eq(m.I18nDebug.missing().length, 0, 'debug(false) clears');
+eq(store.genmon_i18n_debug, undefined, 'debug(false) forgets');
+m.set('en', {});
+m.I18nDebug.debug(true);
+m.T('English page');
+eq(m.I18nDebug.missing().length, 0, 'nothing is missing in English');
+m.I18nDebug.debug(false);
+
+console.log(fail ? fail + ' failed' : 'OK');
+process.exit(fail ? 1 : 0);

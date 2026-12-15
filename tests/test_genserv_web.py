@@ -90,7 +90,8 @@ class GenServOpenTests(unittest.TestCase):
                     strings = json.load(f)["strings"]
                 self.assertTrue(strings)
                 for text, translation in strings.items():
-                    self.assertTrue(text and isinstance(translation, str) and translation, text)
+                    # a text, or plural forms {"one": ..., "few": ..., "many": ...}
+                    self.assertTrue(text and isinstance(translation, (str, dict)) and translation, text)
                 r = self.fixture.get("/lang/" + name + "?v=1")
                 self.assertEqual(r.status_code, 200)
                 self.assertIn("max-age=31536000", r.headers["Cache-Control"])

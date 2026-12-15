@@ -80,18 +80,86 @@ function safeHtml(s) {
    and in Home Assistant, so the data stays in English.
    Context: the same English word may need another translation in another
    place (as a label or as a value: gender, case). T(s, ctx) first looks up
-   the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet. */
+   the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet.
+   Values: T('Next service in {days} days', {days: 12}) puts the values into
+   {name} after translating, so the language file keeps the placeholders and
+   may move them: "Обслуживание через {days} дн.".
+   Numbers: a text that depends on a count gives its English forms and n:
+     T({one: '{n} entry', other: '{n} entries'}, {n: count})
+   The key is the "other" form. The language file gives the forms of its own
+   language, named as the browser's Intl.PluralRules names them (one, two,
+   few, many, other; which ones a language has depends on the language):
+     "{n} entries": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей"}
+   A form the file leaves out falls back to "many", then "other".
+   Missing strings: Genmon.i18n.debug(true) in the browser console records
+   every string T() could not translate (in this tab, until debug(false));
+   Genmon.i18n.missing() lists them and Genmon.i18n.dump() gives them as a
+   language file skeleton. Strings that start with a digit (readings, dates)
+   are not recorded. */
 var I18N = {};
-function T(s, ctx) {
-  if (typeof s !== 'string') return s;
-  if (ctx && Object.prototype.hasOwnProperty.call(I18N, ctx + '|' + s)) return I18N[ctx + '|' + s];
-  return Object.prototype.hasOwnProperty.call(I18N, s) ? I18N[s] : s;
+var I18N_LANG = 'en';
+var I18N_MISSING = null;   /* {text: true} while the debug option is on */
+var _pluralRules = {};
+try { if (window.sessionStorage.getItem('genmon_i18n_debug') === '1') I18N_MISSING = {}; } catch (e) { /* no storage */ }
+function _i18nHas(k) { return Object.prototype.hasOwnProperty.call(I18N, k); }
+/** The plural form of n in a language: "one", "few", "many"… */
+function pluralForm(lang, n) {
+  try {
+    if (!_pluralRules[lang]) _pluralRules[lang] = new Intl.PluralRules(lang);
+    return _pluralRules[lang].select(n);
+  } catch (e) { return n === 1 ? 'one' : 'other'; }   /* no Intl.PluralRules */
 }
+function _i18nFill(s, values) {
+  if (!values) return s;
+  return s.replace(/\{(\w+)\}/g, function(m, name) {
+    return (Object.prototype.hasOwnProperty.call(values, name) && values[name] != null) ? String(values[name]) : m;
+  });
+}
+function T(s, ctx, values) {
+  if (ctx && typeof ctx === 'object') { values = ctx; ctx = null; }
+  var forms = null;
+  if (s && typeof s === 'object' && typeof s.other === 'string') { forms = s; s = s.other; }
+  if (typeof s !== 'string') return s;
+  var key = (ctx && _i18nHas(ctx + '|' + s)) ? ctx + '|' + s : (_i18nHas(s) ? s : null);
+  var tr = key !== null ? I18N[key] : null;
+  var n = (values && typeof values.n === 'number') ? values.n : null;
+  var out = null;
+  if (typeof tr === 'string') {
+    out = tr;
+  } else if (tr && typeof tr === 'object' && n !== null) {
+    var f = pluralForm(I18N_LANG, n);
+    out = typeof tr[f] === 'string' ? tr[f] : (typeof tr.many === 'string' ? tr.many : tr.other);
+  }
+  if (typeof out !== 'string') {
+    if (I18N_MISSING && key === null && I18N_LANG !== 'en' && /[A-Za-z]{2}/.test(s) && !/^\s*\d/.test(s)) I18N_MISSING[s] = true;
+    out = forms && n !== null && typeof forms[pluralForm('en', n)] === 'string' ? forms[pluralForm('en', n)] : s;
+  }
+  return _i18nFill(out, values);
+}
+/** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
+var I18nDebug = {
+  debug: function(on) {
+    on = on !== false;
+    try {
+      if (on) window.sessionStorage.setItem('genmon_i18n_debug', '1');
+      else window.sessionStorage.removeItem('genmon_i18n_debug');
+    } catch (e) { /* no storage: on for this page only */ }
+    I18N_MISSING = on ? (I18N_MISSING || {}) : null;
+    return on;
+  },
+  missing: function() { return I18N_MISSING ? Object.keys(I18N_MISSING).sort() : []; },
+  dump: function() {
+    var o = {};
+    this.missing().forEach(function(k) { o[k] = ''; });
+    return JSON.stringify({ strings: o }, null, 2);
+  }
+};
 /** Get the translations for the page language (<html lang>, set by genserv).
     English needs none; a missing or damaged file leaves the page in English. */
 function loadLang() {
   var el = document.documentElement;
   var lang = el.getAttribute('lang') || 'en';
+  I18N_LANG = lang;
   if (lang === 'en' || !/^[A-Za-z0-9_-]+$/.test(lang)) return $.Deferred().resolve().promise();
   return $.ajax({ url: 'lang/' + lang + '.json', data: { v: el.getAttribute('data-lang-ver') || '1' },
                   dataType: 'json', timeout: 10000 })
@@ -4022,7 +4090,7 @@ var Pages = {
           ic + ' ' + esc(T(logName));
         if (count) {
           h += ' <span class="badge logs-count-badge" aria-hidden="true">' + count + '</span>' +
-            '<span class="sr-only">, ' + count + ' ' + (count === 1 ? 'entry' : 'entries') + '</span>';
+            '<span class="sr-only">, ' + esc(T({ one: '{n} entry', other: '{n} entries' }, { n: count })) + '</span>';
         }
         h += '</h2><div class="card-body">';
         if (Array.isArray(entries) && entries.length) {
@@ -7099,7 +7167,8 @@ window.Genmon = {
   store: Store,
   theme: Theme,
   state: S,
-  pages: Pages
+  pages: Pages,
+  i18n:  I18nDebug
 };
 
 })(jQuery, window);
