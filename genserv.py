@@ -2523,7 +2523,7 @@ class GenServ(MySupport):
     # version needs a newer Python), so genmon keeps running.
     def Update(self):
         try:
-            output, success = self.RunBashScript("genmonmaint.sh -u -n", log = True, return_output = True)
+            output, success = self.RunBashScript("genmonmaint.sh -u -n -c " + shlex.quote(self.ConfigFilePath), log = True, return_output = True)
             if not success:
                 self.LogError("Error in Update")
                 # the lines meant for the user start with "ERROR: "

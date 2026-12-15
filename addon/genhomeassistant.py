@@ -798,6 +798,9 @@ class MyHomeAssistant(MySupport):
 
         # Update entity state
         self.UpdateInProgress = False
+        # the config folder this copy of genmon runs with, for the update and
+        # restart scripts (without it they use /etc/genmon)
+        self.ConfigFilePath = configfilepath
 
         # Entity definitions - will be loaded from JSON or fall back to hardcoded
         self.SensorDefinitions = {}
@@ -1719,7 +1722,7 @@ class MyHomeAssistant(MySupport):
 
             self.LogInfo(f"Running update script: {update_script}")
             result = subprocess.run(
-                ["/bin/bash", update_script, "-u", "-n"],
+                ["/bin/bash", update_script, "-u", "-n", "-c", self.ConfigFilePath],
                 capture_output=True, text=True, timeout=300
             )
             if result.returncode != 0:
@@ -1731,7 +1734,7 @@ class MyHomeAssistant(MySupport):
             self.LogInfo("Update complete, restarting genmon")
             # Restart genmon (this will also restart this addon via genloader)
             subprocess.Popen(
-                ["/bin/bash", restart_script, "restart"],
+                ["/bin/bash", restart_script, "restart", "-c", self.ConfigFilePath],
                 start_new_session=True
             )
 

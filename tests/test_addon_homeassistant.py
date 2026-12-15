@@ -452,13 +452,25 @@ class CommandTests(HomeAssistantTestCase):
             self.message(fixture, "genmon/update/genmon_software/command", "INSTALL")
         thread.return_value.start.assert_called_once_with()
         self.assertTrue(json.loads(self.published()["genmon/update/genmon_software/state"])["in_progress"])
+        # a second install while one runs (i.e. the broker delivering it once
+        # for each matching subscription) is ignored
+        with mock.patch.object(fixture.module.threading, "Thread") as thread:
+            self.message(fixture, "genmon/update/genmon_software/command", "INSTALL")
+        thread.assert_not_called()
+        # the update and restart use this copy's config folder, not /etc/genmon
+        conf = fixture.addon.ConfigFilePath
         result = types.SimpleNamespace(returncode=1, stderr="no network")
         with mock.patch.object(fixture.module.subprocess, "run", return_value=result) as run, \
                 mock.patch.object(fixture.module.subprocess, "Popen") as restart:
             fixture.addon._run_update()
-        self.assertEqual(run.call_args[0][0][2:], ["-u", "-n"])
+        self.assertEqual(run.call_args[0][0][2:], ["-u", "-n", "-c", conf])
         restart.assert_not_called()
         self.assertFalse(fixture.addon.UpdateInProgress)
+        result = types.SimpleNamespace(returncode=0, stderr="")
+        with mock.patch.object(fixture.module.subprocess, "run", return_value=result), \
+                mock.patch.object(fixture.module.subprocess, "Popen") as restart:
+            fixture.addon._run_update()
+        self.assertEqual(restart.call_args[0][0][2:], ["restart", "-c", conf])
 
     def test_retained_commands(self):
         # the broker replays a retained command on every reconnect: ignore it
