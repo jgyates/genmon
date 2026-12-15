@@ -92,6 +92,17 @@ function loadLang() {
                   dataType: 'json', timeout: 10000 })
     .done(function(d) { if (d && d.strings && typeof d.strings === 'object') I18N = d.strings; });
 }
+/** The name of a language in the page language ("fr": "French", or
+    "Французский" on a Russian page), from the browser. The code itself
+    where the browser can not name it (an old browser, an unknown code). */
+function languageName(code) {
+  try {
+    var lang = document.documentElement.getAttribute('lang') || 'en';
+    var name = new Intl.DisplayNames([lang], { type: 'language' }).of(code);
+    if (name && name !== code) return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+  } catch (e) { /* no Intl.DisplayNames */ }
+  return code;
+}
 function roundNum(v) {
   var n = parseFloat(v);
   if (isNaN(n)) return v;
@@ -1177,7 +1188,8 @@ var UI = {
       var opts = String(def[5]).split(',');
       h += '<select class="form-select" id="f_'+esc(name)+'" name="'+esc(name)+'">';
       opts.forEach(function(o){ o=o.trim();
-        h += '<option value="'+esc(o)+'"'+(String(value)===o?' selected':'')+'>'+esc(o)+'</option>';
+        h += '<option value="'+esc(o)+'"'+(String(value)===o?' selected':'')+'>'+
+          esc(name === 'language' ? languageName(o) : o)+'</option>';
       });
       h += '</select>';
     } else if (type === 'password') {
