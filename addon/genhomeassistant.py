@@ -1375,12 +1375,12 @@ class MyHomeAssistant(MySupport):
         # Subscribe to command topics
         command_topic = f"{self.BaseTopic}/+/+/set"
         self.MQTTclient.subscribe(command_topic)
+        # Covers buttons and the update entity ({base}/update/{id}/command).
+        # A second, narrower subscription for the update entity would overlap
+        # this one, and a broker may deliver one copy of a message for each
+        # matching subscription.
         button_topic = f"{self.BaseTopic}/+/+/command"
         self.MQTTclient.subscribe(button_topic)
-
-        # Subscribe to update entity command topic
-        update_command_topic = f"{self.BaseTopic}/update/+/command"
-        self.MQTTclient.subscribe(update_command_topic)
 
         # Publish availability online
         availability_topic = f"{self.BaseTopic}/status"
@@ -1684,6 +1684,13 @@ class MyHomeAssistant(MySupport):
         try:
             if entity_id != "genmon_software":
                 self.LogError(f"Unknown update entity: {entity_id}")
+                return
+
+            # One update at a time. A second install command while one is
+            # running would start a second restart, and two copies of
+            # genloader each exit on finding the other, so nothing restarts.
+            if self.UpdateInProgress:
+                self.LogInfo("Software update already in progress, ignoring install command")
                 return
 
             self.LogInfo("Software update triggered from Home Assistant")
