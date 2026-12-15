@@ -7,12 +7,15 @@
 #          Errors (exit code 1):
 #          - the file is not JSON, or not {"strings": {...}};
 #          - a translation is not a string or a set of plural forms
-#            ({"one": ..., "few": ..., "many": ...}, form names as the browser's
-#            Intl.PluralRules gives them);
+#            ({"one": ..., "few": ..., "many": ..., "other": ...}, form names
+#            as the browser's Intl.PluralRules gives them), or the plural
+#            forms have no "other" (a form left out falls back to it);
 #          - a translation uses a {placeholder} that its English key does not
 #            have (it would be shown as typed).
 #
-#          Stale keys (reported; an error with --strict):
+#          Stale keys (reported only, so that rewording a label or a tooltip
+#          in English never fails the tests; an error with --strict, for
+#          running by hand):
 #          - a key that is found nowhere in the genmon sources: genmon.js and
 #            the other scripts, the templates, the data files (controller
 #            JSON, tooltips, alarm lists) and the Python code that sends text
@@ -144,6 +147,8 @@ def check_file(path, sources):
             texts = list(value.values())
             if "n" not in allowed:
                 errors.append("%r: plural forms, but the key has no {n}" % key)
+            if "other" not in value:
+                errors.append("%r: plural forms without \"other\" (the form a missing one falls back to)" % key)
         else:
             errors.append("%r: must be a string or plural forms %s" % (key, sorted(PLURAL_FORMS)))
             continue

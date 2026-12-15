@@ -38,13 +38,17 @@ eq(m.T(null), null, 'null');
 // Russian: the forms in the language file
 m.set('ru', {
   'Off': 'Выкл', 'value|Off': 'Выключен',
-  '{n} entries': { one: '{n} запись', few: '{n} записи', many: '{n} записей' },
+  '{n} entries': { one: '{n} запись', few: '{n} записи', many: '{n} записей', other: '{n} записи' },
+  '{n} hours': { one: '{n} час', other: '{n} часа' },
+  '{n} items': { one: '{n} штука' },
   'In {d} days': 'Через {d} дн.'
 });
 const ru = { 0: '0 записей', 1: '1 запись', 2: '2 записи', 4: '4 записи', 5: '5 записей', 11: '11 записей',
              21: '21 запись', 22: '22 записи', 25: '25 записей', 111: '111 записей' };
 Object.keys(ru).forEach(n => eq(m.T(F, { n: +n }), ru[n], 'ru ' + n));
-eq(m.T(F, { n: 1.5 }), '1.5 записей', 'ru 1.5: no "other" form, "many" is used');
+eq(m.T(F, { n: 1.5 }), '1.5 записи', 'ru 1.5: "other"');
+eq(m.T({ one: '{n} hour', other: '{n} hours' }, { n: 5 }), '5 часа', 'missing "many" falls back to "other"');
+eq(m.T({ one: '{n} item', other: '{n} items' }, { n: 5 }), '5 items', 'no "other" in the file: English');
 eq(m.T('Off'), 'Выкл', 'ru text');
 eq(m.T('Off', 'value'), 'Выключен', 'ru context');
 eq(m.T('Off', 'label'), 'Выкл', 'ru context without its own key');

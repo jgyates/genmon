@@ -4,8 +4,11 @@
 # PURPOSE: Checks of the web interface translation:
 #
 #          - every static/lang/<code>.json passes tests/check_lang.py: valid
-#            format, plural forms and placeholders, and no stale keys (a key
-#            whose English text is found nowhere in the genmon sources);
+#            format, plural forms and placeholders. Stale keys (a key whose
+#            English text is found nowhere in the genmon sources) are printed,
+#            not failed: rewording a label or a tooltip in English must not
+#            fail the tests; translators clear them when they next update the
+#            file (python3 tests/check_lang.py <code> --strict);
 #          - the --used mode of check_lang.py finds the literals given to T()
 #            in genmon.js;
 #          - T() and the Genmon.i18n helpers behave as documented in genmon.js
@@ -42,7 +45,9 @@ class LangFileTests(unittest.TestCase):
                 errors, stale, count = check_lang.check_file(os.path.join(check_lang.LANG_DIR, name), self.sources)
                 self.assertGreater(count, 0)
                 self.assertEqual(errors, [])
-                self.assertEqual(stale, [], "keys whose English text is no longer in the sources")
+                if stale:
+                    print("\n%s: %d stale keys (English text no longer in the sources; "
+                          "see tests/check_lang.py): %s" % (name, len(stale), ", ".join(map(repr, stale))))
 
     def _check(self, data):
         with tempfile.TemporaryDirectory() as d:
@@ -58,7 +63,8 @@ class LangFileTests(unittest.TestCase):
             "extra block": {"strings": {}, "meta": {}},
             "number": {"strings": {"Off": 1}},
             "unknown form": {"strings": {"{n} entries": {"one": "{n}", "several": "{n}"}}},
-            "forms without {n}": {"strings": {"Off": {"one": "a", "many": "b"}}},
+            "forms without {n}": {"strings": {"Off": {"one": "a", "other": "b"}}},
+            "forms without other": {"strings": {"{n} entries": {"one": "{n} запись", "many": "{n} записей"}}},
             "new placeholder": {"strings": {"Off": "{x} выкл"}},
         }
         for what, data in cases.items():
@@ -70,13 +76,30 @@ class LangFileTests(unittest.TestCase):
         errors, stale, count = self._check({"strings": {
             "Off": "Выкл",
             "value|Off": "Выключен",
-            "{n} entries": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей"},
+            "{n} entries": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей", "other": "{n} записи"},
         }})
         self.assertEqual((errors, stale, count), ([], [], 3))
 
     def test_stale_key(self):
-        _errors, stale, _count = self._check({"strings": {"No such text in genmon 7c1f": "x"}})
-        self.assertEqual(stale, ["No such text in genmon 7c1f"])
+        errors, stale, _count = self._check({"strings": {"No such text in genmon 7c1f": "x"}})
+        self.assertEqual((errors, stale), ([], ["No such text in genmon 7c1f"]))
+        # reported, an error only with --strict
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "xx.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"strings": {"No such text in genmon 7c1f": "x"}}, f)
+            old = check_lang.LANG_DIR
+            check_lang.LANG_DIR = d
+            try:
+                with open(os.devnull, "w") as null:
+                    stdout, sys.stdout = sys.stdout, null
+                    try:
+                        plain, strict = check_lang.main(["xx"]), check_lang.main(["xx", "--strict"])
+                    finally:
+                        sys.stdout = stdout
+            finally:
+                check_lang.LANG_DIR = old
+        self.assertEqual((plain, strict), (0, 1))
 
     def test_used_mode(self):
         used = check_lang.read_used_sources()

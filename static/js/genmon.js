@@ -89,8 +89,12 @@ function safeHtml(s) {
    The key is the "other" form. The language file gives the forms of its own
    language, named as the browser's Intl.PluralRules names them (one, two,
    few, many, other; which ones a language has depends on the language):
-     "{n} entries": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей"}
-   A form the file leaves out falls back to "many", then "other".
+     "{n} entries": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей", "other": "{n} записи"}
+   Always give "other": a form the file leaves out falls back to "other". In
+   Russian, Ukrainian, Belarusian and Polish "other" is the form for fractions
+   ("1,5 записи"), so the fallback is right there. In Czech, Slovak and
+   Lithuanian fractions are "many", in Romanian and Slovenian "few": there
+   "other" is the wrong form for 1.5, and the file must give that form.
    Missing strings: Genmon.i18n.debug(true) in the browser console records
    every string T() could not translate (in this tab, until debug(false));
    Genmon.i18n.missing() lists them and Genmon.i18n.dump() gives them as a
@@ -128,7 +132,7 @@ function T(s, ctx, values) {
     out = tr;
   } else if (tr && typeof tr === 'object' && n !== null) {
     var f = pluralForm(I18N_LANG, n);
-    out = typeof tr[f] === 'string' ? tr[f] : (typeof tr.many === 'string' ? tr.many : tr.other);
+    out = typeof tr[f] === 'string' ? tr[f] : tr.other;
   }
   if (typeof out !== 'string') {
     if (I18N_MISSING && key === null && I18N_LANG !== 'en' && /[A-Za-z]{2}/.test(s) && !/^\s*\d/.test(s)) I18N_MISSING[s] = true;
