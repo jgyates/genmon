@@ -1254,19 +1254,26 @@ var UI = {
    *  def = [type, label, sort, currentValue, tooltip, options/regex] */
   /* "disable" keys that should display as positive "Enable" toggles.
      Checked = feature enabled; the saved config value is inverted. */
-  _INVERT_KEYS: {
-    disableweather: 'Enable Weather',
-    disablesmtp: 'Enable Outbound Email (SMTP)',
-    disableimap: 'Enable Inbound Email Commands (IMAP)'
+  _invertLabel: function(name) {
+    /* a function, so that T() runs once the language is loaded */
+    return {
+      disableweather: T('Enable Weather'),
+      disablesmtp: T('Enable Outbound Email (SMTP)'),
+      disableimap: T('Enable Inbound Email Commands (IMAP)')
+    }[name];
   },
 
+  /* Labels and tooltips come from genservsettings.py and data/tooltips.txt and
+     are shown translated. The search box matches the translated label and the
+     English one. */
   formField: function(name, def, value) {
-    var type = def[0], label = def[1], tip = def[4]||'';
-    var invert = UI._INVERT_KEYS[name];
+    var type = def[0], label = T(def[1]), tip = T(def[4]||'');
+    var search = (label + (label !== def[1] ? ' ' + def[1] : '')).toLowerCase();
+    var invert = UI._invertLabel(name);
     if (type === 'boolean') {
       var checked = (value===true||value==='true'||value===1);
-      if (invert) { checked = !checked; label = invert; }
-      return '<div class="form-group setting-field" data-label="'+esc(label).toLowerCase()+'">' +
+      if (invert) { checked = !checked; label = invert; search = label.toLowerCase(); }
+      return '<div class="form-group setting-field" data-label="'+esc(search)+'">' +
         '<div class="setting-toggle-row">' +
         '<label class="toggle"><input type="checkbox" id="f_'+esc(name)+'" name="'+esc(name)+'"' +
         (invert ? ' data-invert="1"' : '') +
@@ -1274,7 +1281,7 @@ var UI = {
         '<label class="setting-toggle-label" for="f_'+esc(name)+'">' + esc(label) + '</label></div>' +
         (tip ? '<div class="form-hint">' + esc(tip) + '</div>' : '') + '</div>';
     }
-    var h = '<div class="form-group setting-field" data-label="'+esc(label).toLowerCase()+'">' +
+    var h = '<div class="form-group setting-field" data-label="'+esc(search)+'">' +
       '<label class="form-label" for="f_'+esc(name)+'">' + esc(label) + '</label>';
     if (type === 'list' && def[5]) {
       var opts = String(def[5]).split(',');
@@ -5331,12 +5338,13 @@ var Pages = {
         }
         /* Inject Modbus page toggle into Monitor panel */
         if (c.id === 'system') {
-          h += '<div class="form-group setting-field" data-label="show modbus page">' +
+          var modbusLabel = T('Show Modbus Page');
+          h += '<div class="form-group setting-field" data-label="' + esc((modbusLabel + ' show modbus page').toLowerCase()) + '">' +
             '<div class="setting-toggle-row">' +
             '<label class="toggle"><input type="checkbox" id="set-modbus-toggle"' +
             (showModbus ? ' checked' : '') + '><span class="toggle-slider"></span></label>' +
-            '<label class="setting-toggle-label" for="set-modbus-toggle">Show Modbus Page</label></div>' +
-            '<div class="form-hint">Show the Modbus registers page in the navigation menu</div></div>';
+            '<label class="setting-toggle-label" for="set-modbus-toggle">' + esc(modbusLabel) + '</label></div>' +
+            '<div class="form-hint">' + esc(T('Show the Modbus registers page in the navigation menu')) + '</div></div>';
         }
         /* Save bar at bottom of each category panel */
         h += '<div class="set-save-bar"><button class="btn btn-success set-save-cat">'+btnIcon('save')+' Save Settings</button></div>';
