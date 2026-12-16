@@ -5215,7 +5215,7 @@ var Pages = {
                     '<div><strong>' + esc(T('Email One-Time Code')) + '</strong>' +
                     '<span class="mfa-method-note">' +
                     esc(emailOk ? T('Available \u2014 send a code to your email at login')
-                                : T('Not configured \u2014 set up email in the Communication tab to enable')) +
+                                : T('Not configured \u2014 set up email in the Email tab to enable')) +
                     '</span></div></div>';
 
                   if (isSecure) {
@@ -5245,7 +5245,7 @@ var Pages = {
                     '<span class="mfa-method-icon">\u2022</span>' +
                     '<div><strong>' + esc(T('Email One-Time Code')) + '</strong><span class="mfa-method-note">' +
                     esc(emailOk ? T('Optional \u2014 email is configured, you can use it as a fallback at login')
-                                : T('Unavailable \u2014 configure email in the Communication tab first')) +
+                                : T('Unavailable \u2014 configure email in the Email tab first')) +
                     '</span></div></div>' +
                     '<div class="mfa-method ' + (isSecure ? 'mfa-method-opt' : 'mfa-method-off') + '">' +
                     '<span class="mfa-method-icon">\u2022</span>' +
