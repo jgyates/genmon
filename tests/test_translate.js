@@ -15,8 +15,10 @@ const window = { sessionStorage: {
   removeItem: k => { delete store[k]; }
 } };
 // eslint-disable-next-line no-new-func
-const m = new Function('window', src.slice(a, b) +
-  '\nreturn { T: T, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window);
+// esc() as in the page (it uses the DOM there)
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const m = new Function('window', 'esc', src.slice(a, b) +
+  '\nreturn { T: T, TH: TH, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -75,6 +77,11 @@ m.I18nDebug.debug(true);
 m.T('English page');
 eq(m.I18nDebug.missing().length, 0, 'nothing is missing in English');
 m.I18nDebug.debug(false);
+
+// TH(): the translation is escaped, the {name} values are HTML
+m.set('ru', { 'Click {button} <now>': 'Нажмите {button} <сейчас>' });
+eq(m.TH('Click {button} <now>', { button: '<b>OK</b>' }), 'Нажмите <b>OK</b> &lt;сейчас&gt;', 'TH ru');
+eq(m.TH('Other {x}', { x: '<i>y</i>' }), 'Other <i>y</i>', 'TH fallback');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
