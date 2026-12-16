@@ -34,7 +34,7 @@ class MyConfig(MyCommon):
         self.InitComplete = False
         try:
             self.config = ConfigParser(interpolation=None)
-            self.config.read(self.FileName)
+            self.config.read(self.FileName, encoding="utf-8")
 
             if self.Section == None:
                 SectionList = self.GetSections()
@@ -139,14 +139,14 @@ class MyConfig(MyCommon):
             return False
         try:
             with self.CriticalLock, FileLock(self.FileName):
-                with open(self.FileName, "r") as ConfigFile:
+                with open(self.FileName, "r", encoding="utf-8") as ConfigFile:
                     FileString = ConfigFile.read()
                 if len(FileString) and not FileString.endswith("\n"):
                     FileString += "\n"
                 FileString += "[" + SectionName + "]\n"
-                AtomicWrite(self.FileName, FileString)
+                AtomicWrite(self.FileName, FileString.encode("utf-8"))
                 # update the read data that is cached
-                self.config.read(self.FileName)
+                self.config.read(self.FileName, encoding="utf-8")
             return True
         except Exception as e1:
             self.LogErrorLine("Error in WriteSection: " + str(e1))
@@ -183,7 +183,7 @@ class MyConfig(MyCommon):
         try:
             with self.CriticalLock, FileLock(self.FileName):
                 Found = False
-                with open(self.FileName, "r") as ConfigFile:
+                with open(self.FileName, "r", encoding="utf-8") as ConfigFile:
                     FileString = ConfigFile.read()
 
                 # build the new file in memory, then replace the old one in a
@@ -245,9 +245,9 @@ class MyConfig(MyCommon):
                 # it will be added to the end of the file
                 if not Found and not remove:
                     Output.append(Entry + " = " + Value + "\n")
-                AtomicWrite(self.FileName, "".join(Output))
+                AtomicWrite(self.FileName, "".join(Output).encode("utf-8"))
                 # update the read data that is cached
-                self.config.read(self.FileName)
+                self.config.read(self.FileName, encoding="utf-8")
             return True
 
         except Exception as e1:
