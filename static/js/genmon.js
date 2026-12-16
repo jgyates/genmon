@@ -81,6 +81,8 @@ function safeHtml(s) {
    Context: the same English word may need another translation in another
    place (as a label or as a value: gender, case). T(s, ctx) first looks up
    the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet.
+   Spaces around the text are not part of the key: a value a controller pads
+   ("Stopped             ") is translated as "Stopped".
    Values: T('Next service in {days} days', {days: 12}) puts the values into
    {name} after translating, so the language file keeps the placeholders and
    may move them: "Обслуживание через {days} дн.".
@@ -106,6 +108,10 @@ var I18N_MISSING = null;   /* {text: true} while the debug option is on */
 var _pluralRules = {};
 try { if (window.sessionStorage.getItem('genmon_i18n_debug') === '1') I18N_MISSING = {}; } catch (e) { /* no storage */ }
 function _i18nHas(k) { return Object.prototype.hasOwnProperty.call(I18N, k); }
+function _i18nKey(s, ctx) {
+  if (ctx && _i18nHas(ctx + '|' + s)) return ctx + '|' + s;
+  return _i18nHas(s) ? s : null;
+}
 /** The plural form of n in a language: "one", "few", "many"… */
 function pluralForm(lang, n) {
   try {
@@ -124,7 +130,9 @@ function T(s, ctx, values) {
   var forms = null;
   if (s && typeof s === 'object' && typeof s.other === 'string') { forms = s; s = s.other; }
   if (typeof s !== 'string') return s;
-  var key = (ctx && _i18nHas(ctx + '|' + s)) ? ctx + '|' + s : (_i18nHas(s) ? s : null);
+  var key = _i18nKey(s, ctx);
+  /* some controllers pad their values ("Stopped             "): look up the trimmed text */
+  if (key === null && s.trim() !== s && _i18nKey(s.trim(), ctx) !== null) { s = s.trim(); key = _i18nKey(s, ctx); }
   var tr = key !== null ? I18N[key] : null;
   var n = (values && typeof values.n === 'number') ? values.n : null;
   var out = null;

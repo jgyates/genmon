@@ -52,6 +52,9 @@ eq(m.T({ one: '{n} item', other: '{n} items' }, { n: 5 }), '5 items', 'no "other
 eq(m.T('Off'), 'Выкл', 'ru text');
 eq(m.T('Off', 'value'), 'Выключен', 'ru context');
 eq(m.T('Off', 'label'), 'Выкл', 'ru context without its own key');
+eq(m.T('Off             '), 'Выкл', 'ru padded value');
+eq(m.T('  Off', 'value'), 'Выключен', 'ru padded value with context');
+eq(m.T('Not here   '), 'Not here   ', 'padded text without a translation stays as it is');
 eq(m.T('In {d} days', { d: 3 }), 'Через 3 дн.', 'ru values');
 eq(m.T('{n} entries'), '{n} entries', 'plural key without n');
 
