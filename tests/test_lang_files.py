@@ -110,9 +110,12 @@ class LangFileTests(unittest.TestCase):
         # a settings label and an inverted toggle label (formField)
         self.assertTrue(check_lang.in_sources("Port for Serial Communication", used))
         self.assertTrue(check_lang.in_sources("Enable Weather", used))
-        # a settings tab: in the sources, not yet given to T()
-        self.assertTrue(check_lang.in_sources("System Actions", self.sources))
-        self.assertFalse(check_lang.in_sources("System Actions", used))
+        # the Settings page: a tab, and a text given to T() in a list of sections
+        self.assertTrue(check_lang.in_sources("System Actions", used))
+        self.assertTrue(check_lang.in_sources("Passkeys", used))
+        # the certificate import guide: in the sources, not yet given to T()
+        self.assertTrue(check_lang.in_sources("Import CA Certificate Into Your Browser", self.sources))
+        self.assertFalse(check_lang.in_sources("Import CA Certificate Into Your Browser", used))
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_translate_function(self):
