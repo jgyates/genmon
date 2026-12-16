@@ -770,6 +770,7 @@ var ICONS = {
   droplet:       '<path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/>',
   wind:          '<path d="M9.59 4.59A2 2 0 1111 8H2m10.59 11.41A2 2 0 1014 16H2m15.73-8.27A2.5 2.5 0 1119.5 12H2"/>',
   sort:          '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+  printer:       '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
   clipboard:     '<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>'
 };
 function icon(name) {
@@ -4593,7 +4594,9 @@ var Pages = {
         btnIcon('search', 16) +
         '<input class="set-search-input" id="j-search" type="text" placeholder="Search journal\u2026"></div>' +
         '<button class="btn btn-sm btn-outline" id="j-sort-toggle">' +
-        btnIcon('sort', 14) + ' <span id="j-sort-label">Newest First</span></button></div>';
+        btnIcon('sort', 14) + ' <span id="j-sort-label">Newest First</span></button>' +
+        '<button class="btn btn-sm btn-outline" id="j-print" title="Print the entries shown">' +
+        btnIcon('printer', 14) + ' Print</button></div>';
       h += '<div id="j-list" class="journal-list"><div class="text-muted text-center">Loading…</div></div>';
       $c.html(h);
 
@@ -4614,6 +4617,7 @@ var Pages = {
       });
 
       $('#j-search').on('input', function() { Pages.journal._renderList(); });
+      $('#j-print').on('click', function() { Pages.journal._print(); });
 
       /* datetime-local wants local time; toISOString() is UTC, so shift by the offset first */
       var _now = new Date();
@@ -4660,13 +4664,10 @@ var Pages = {
       Pages.journal._data = data && Array.isArray(data) ? data : [];
       Pages.journal._renderList();
     },
-    _renderList: function() {
+    /** Indices into _data of the entries that match the search, in the chosen order */
+    _visibleIndices: function() {
       var all = Pages.journal._data;
-      if (!all.length) {
-        $('#j-list').html('<div class="text-muted text-center">No journal entries.</div>');
-        return;
-      }
-      /* Build index array so we keep original indices for edit/delete */
+      /* Keep the original indices: edit and delete address entries by them */
       var indices = [];
       for (var i = 0; i < all.length; i++) indices.push(i);
 
@@ -4691,7 +4692,19 @@ var Pages = {
         var da = _parseJDate(all[a].date), db = _parseJDate(all[b].date);
         return Pages.journal._newestFirst ? db - da : da - db;
       });
-
+      return indices;
+    },
+    /** Comment text as safe HTML: stored <br> and real newlines become line breaks */
+    _commentHtml: function(c) {
+      return esc((c||'').replace(/<br\s*\/?>/gi, '\n')).replace(/\r\n|\r|\n/g, '<br>');
+    },
+    _renderList: function() {
+      var all = Pages.journal._data;
+      if (!all.length) {
+        $('#j-list').html('<div class="text-muted text-center">No journal entries.</div>');
+        return;
+      }
+      var indices = Pages.journal._visibleIndices();
       if (!indices.length) {
         $('#j-list').html('<div class="text-muted text-center">No matching entries.</div>');
         return;
@@ -4700,7 +4713,7 @@ var Pages = {
       var h = '';
       indices.forEach(function(i) {
         var e = all[i];
-        var cmt = esc((e.comment||'').replace(/<br\s*\/?>/gi, '\n')).replace(/\r\n|\r|\n/g, '<br>');
+        var cmt = Pages.journal._commentHtml(e.comment);
         var hrs = e.hours ? ' &middot; ' + esc(String(e.hours)) + ' hrs' : '';
         h += '<div class="journal-entry">' +
           '<div class="journal-date">'+esc(e.date)+'</div>' +
@@ -4773,6 +4786,53 @@ var Pages = {
           API.get('get_maint_log_json').done(function(d){ Pages.journal._list(d); });
         }).fail(function(){ Modal.alert('Error','Failed to save entry.'); });
       });
+    },
+    /** Print the entries shown (search and sort order applied) as a plain table in a new window */
+    _print: function() {
+      var all = Pages.journal._data;
+      var indices = Pages.journal._visibleIndices();
+      if (!indices.length) {
+        Modal.alert('Print', all.length ? 'No entries match the search.' : 'There are no journal entries to print.');
+        return;
+      }
+      var win = window.open('', '_blank');
+      if (!win) { Modal.alert('Print', 'The print window was blocked. Allow pop-ups for this page and try again.'); return; }
+
+      var si = S.startInfo || {};
+      var sub = [];
+      if (si.sitename) sub.push(esc(si.sitename));
+      if (si.model && si.model !== 'Unknown') sub.push(esc(si.model) + (si.nominalKW ? ' (' + esc(String(si.nominalKW)) + ' kW)' : ''));
+      var q = ($('#j-search').val() || '').trim();
+      var meta = indices.length + (indices.length === 1 ? ' entry' : ' entries') +
+        (q ? ' matching &ldquo;' + esc(q) + '&rdquo;' : '') +
+        ' &middot; printed ' + esc(new Date().toLocaleString());
+
+      var rows = '';
+      indices.forEach(function(i) {
+        var e = all[i];
+        rows += '<tr><td class="nw">' + esc(e.date) + '</td><td class="nw">' + esc(e.type) + '</td>' +
+          '<td class="num">' + (e.hours ? esc(String(e.hours)) : '') + '</td>' +
+          '<td>' + Pages.journal._commentHtml(e.comment) + '</td></tr>';
+      });
+
+      var title = 'Service Journal' + (si.sitename ? ' — ' + si.sitename : '');
+      win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' +
+        'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;margin:24px;font-size:11pt}' +
+        'h1{font-size:16pt;margin:0 0 4px}.sub{font-size:11pt;margin:0 0 2px}.meta{font-size:9pt;color:#444;margin:0 0 14px}' +
+        'table{width:100%;border-collapse:collapse}thead{display:table-header-group}' +
+        'th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top}' +
+        'th{background:#eee;font-size:10pt}tr{break-inside:avoid;page-break-inside:avoid}' +
+        '.nw{white-space:nowrap}.num{text-align:right;white-space:nowrap}' +
+        '@page{margin:15mm}@media print{body{margin:0}}' +
+        '</style></head><body>' +
+        '<h1>Service Journal</h1>' +
+        (sub.length ? '<p class="sub">' + sub.join(' &middot; ') + '</p>' : '') +
+        '<p class="meta">' + meta + '</p>' +
+        '<table><thead><tr><th>Date</th><th>Type</th><th class="num">Engine Hours</th><th>Comment</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></body></html>');
+      win.document.close();
+      win.focus();
+      win.print();
     },
     update: function(d) { Pages.journal._list(d); }
   },
