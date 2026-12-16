@@ -10,6 +10,7 @@
 #
 # -------------------------------------------------------------------------------
 
+import os
 import threading
 
 from configparser import ConfigParser
@@ -144,7 +145,7 @@ class MyConfig(MyCommon):
                 if len(FileString) and not FileString.endswith("\n"):
                     FileString += "\n"
                 FileString += "[" + SectionName + "]\n"
-                AtomicWrite(self.FileName, FileString.encode("utf-8"))
+                self.WriteConfigFile(FileString)
                 # update the read data that is cached
                 self.config.read(self.FileName, encoding="utf-8")
             return True
@@ -156,6 +157,12 @@ class MyConfig(MyCommon):
     def HasLineBreak(self, Value):
         # a line break in a key or value would inject extra lines into the file
         return "\n" in Value or "\r" in Value
+
+    # ---------------------MyConfig::WriteConfigFile-----------------------------
+    def WriteConfigFile(self, Text):
+        # UTF-8 whatever the locale; line endings as a text-mode write gives
+        # them (CRLF on Windows, LF elsewhere)
+        AtomicWrite(self.FileName, Text.replace("\n", os.linesep).encode("utf-8"))
 
     # ---------------------MyConfig::WriteValue----------------------------------
     def WriteValue(self, Entry, Value, remove=False, section=None):
@@ -245,7 +252,7 @@ class MyConfig(MyCommon):
                 # it will be added to the end of the file
                 if not Found and not remove:
                     Output.append(Entry + " = " + Value + "\n")
-                AtomicWrite(self.FileName, "".join(Output).encode("utf-8"))
+                self.WriteConfigFile("".join(Output))
                 # update the read data that is cached
                 self.config.read(self.FileName, encoding="utf-8")
             return True

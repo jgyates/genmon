@@ -170,7 +170,10 @@ class MyConfigWriteTests(unittest.TestCase):
         self.assertTrue(conf.WriteValue("name", "Бак 1"))
         self.assertTrue(conf.WriteSection("Бак"))
         with open(self.path, "rb") as f:
-            text = f.read().decode("utf-8")
+            raw = f.read()
+        # line endings as a text-mode write gives them
+        self.assertIn(("name = Бак 1" + os.linesep).encode("utf-8"), raw)
+        text = raw.decode("utf-8").replace(os.linesep, "\n")
         self.assertIn("tip = Remember me — days\n", text)
         self.assertIn("name = Бак 1\n", text)
         self.assertIn("[Бак]\n", text)
