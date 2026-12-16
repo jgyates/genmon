@@ -104,6 +104,18 @@ class ClientInterface(MyCommon):
                     if not self.CheckForStarupMessage(data) or not noeom:
                         while not self.EndOfMessage in data:
                             morebytes = self.Socket.recv(self.rxdatasize)
+                            if not morebytes:
+                                # genmon closed the connection in the middle of
+                                # an answer (e.g. it was restarted). recv only
+                                # returns nothing from now on, so this loop
+                                # would never end: connect again and let the
+                                # caller send the command again.
+                                self.LogError(
+                                    "Error: RX: genmon closed the connection before the end of the answer"
+                                )
+                                self.Close()
+                                self.Connect()
+                                return False, "Retry"
                             more = morebytes.decode("utf-8")
                             if len(more):
                                 if self.CheckForStarupMessage(more):
@@ -116,6 +128,8 @@ class ClientInterface(MyCommon):
                             data = data[: -len(self.EndOfMessage)]
                             RetStatus = True
                 else:
+                    # genmon closed the connection: close this socket too
+                    self.Close()
                     self.Connect()
                     return False, data
             except Exception as e1:
