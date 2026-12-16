@@ -1125,7 +1125,8 @@ class Loader(MySupport):
         Template = collections.OrderedDict()
         try:
             parser = configparser.RawConfigParser(strict=False)
-            if not parser.read(os.path.join(self.ConfPath, self.ConfigFileName)):
+            if not parser.read(os.path.join(self.ConfPath, self.ConfigFileName),
+                               encoding="utf-8"):
                 self.LogError("Unable to read the default " + self.ConfigFileName)
                 return Template
             for section in parser.sections():
