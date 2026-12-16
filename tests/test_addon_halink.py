@@ -7,8 +7,9 @@
 #          temperature, sensors found in the data), the API key, the entity
 #          list (by controller and capabilities, only entities with data),
 #          commands, the WebSocket (authentication, full state, updates,
-#          commands), waiting for genmon to finish starting and
-#          the self-signed TLS certificate.
+#          commands), waiting for genmon to finish starting, the web
+#          interface address in /api/info and the self-signed TLS
+#          certificate.
 #
 #          genmon and threads are fakes, see addon_fixture.py. The API runs
 #          in the test with aiohttp's test server (no port is opened to the
@@ -67,11 +68,12 @@ class LinkTests(object):
 
     MODULE = CLASS = POLL_THREAD = None
 
-    def start(self, start_info=None, health="OK", **settings):
+    def start(self, start_info=None, health="OK", genmon_conf=None, **settings):
         conf = {"api_key": API_KEY, "blacklist": "", "use_https": "False",
                 "zeroconf_enabled": "False"}
         conf.update(settings)
-        fixture = AddOnFixture(self.MODULE, self.CLASS, conf)
+        fixture = AddOnFixture(self.MODULE, self.CLASS, conf,
+                               extra_config={"genmon.conf": {"GenMon": genmon_conf or {}}})
         info = {"Controller": EVOLUTION, "RemoteCommands": True, "ExerciseControls": True,
                 "SetGenTime": True, "RemoteTransfer": True, "WriteQuietMode": True}
         info.update(start_info or {})
@@ -461,6 +463,30 @@ class LinkTests(object):
 @unittest.skipIf(web is None, "aiohttp is not installed")
 class HALinkTests(LinkTests, unittest.IsolatedAsyncioTestCase):
     MODULE, CLASS, POLL_THREAD = "genhalink", "GenHALink", "PollingThread"
+
+    async def test_web_interface(self):
+        # /api/info adds where genmon's web interface is, for the device link
+        # in Home Assistant: the port genserv uses and the User URL if set
+        for genmon_conf, expected in [
+            ({}, {"WebHTTPS": False, "WebPort": 8000}),
+            ({"http_port": "8182"}, {"WebHTTPS": False, "WebPort": 8182}),
+            ({"usehttps": "True", "https_port": "8443"}, {"WebHTTPS": True, "WebPort": 8443}),
+            ({"usehttps": "True"}, {"WebHTTPS": True, "WebPort": 443}),
+            ({"user_url": " https://genmon.example.com/ "},
+             {"WebHTTPS": False, "WebPort": 8000, "WebURL": "https://genmon.example.com/"}),
+        ]:
+            with self.subTest(genmon_conf=genmon_conf):
+                self.start(genmon_conf=genmon_conf)
+                client = await self.client()
+                info = await (await client.get("/api/info", headers=self.auth())).json()
+                self.assertEqual(info["Controller"], EVOLUTION)
+                self.assertEqual({k: v for k, v in info.items() if k.startswith("Web")}, expected)
+
+    def test_web_interface_without_genmon_conf(self):
+        # genmon.conf not in the add-on's config folder: no web interface info
+        fixture = self.start()
+        os.remove(os.path.join(fixture.folder, "genmon.conf"))
+        self.assertEqual(self.addon._get_web_interface(), {})
 
 @unittest.skipIf(web is None, "aiohttp is not installed")
 class HubitatTests(LinkTests, unittest.IsolatedAsyncioTestCase):

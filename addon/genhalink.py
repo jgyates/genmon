@@ -107,6 +107,7 @@ class GenHALink(MySupport):
 
         self._load_config()
         self._ensure_api_key()
+        self.WebInterface = self._get_web_interface()
 
         signal.signal(signal.SIGTERM, self._signal_close)
         signal.signal(signal.SIGINT, self._signal_close)
@@ -175,6 +176,32 @@ class GenHALink(MySupport):
             )
         except Exception as e1:
             self.LogErrorLine("Error in _load_config: " + str(e1))
+
+    def _get_web_interface(self):
+        """Where genmon's web interface is, for the device link in Home Assistant.
+
+        WebURL is the User URL setting (the link in genmon's status emails),
+        only if it is set. WebHTTPS and WebPort come from the same settings
+        genserv uses; Home Assistant adds the address it reaches genhalink at.
+        """
+        try:
+            path = os.path.join(self.ConfigFilePath, "genmon.conf")
+            if not os.path.isfile(path):
+                return {}
+            config = MyConfig(filename=path, section="GenMon", log=self.log)
+            https = config.ReadValue("usehttps", return_type=bool, default=False)
+            if https:
+                port = config.ReadValue("https_port", return_type=int, default=443)
+            else:
+                port = config.ReadValue("http_port", return_type=int, default=8000)
+            info = {"WebHTTPS": https, "WebPort": port}
+            url = config.ReadValue("user_url", default="").strip()
+            if url:
+                info["WebURL"] = url
+            return info
+        except Exception as e1:
+            self.LogErrorLine("Error in _get_web_interface: " + str(e1))
+            return {}
 
     def _ensure_api_key(self):
         """Auto-generate API key if empty and write back to config."""
@@ -1240,7 +1267,7 @@ class GenHALink(MySupport):
     async def _handle_info(self, request):
         if not self._check_auth(request):
             return web.json_response({"error": "unauthorized"}, status=401)
-        return web.json_response(self.StartInfo)
+        return web.json_response({**self.StartInfo, **self.WebInterface})
 
     async def _handle_status(self, request):
         if not self._check_auth(request):
