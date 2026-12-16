@@ -160,6 +160,26 @@ class MyConfigWriteTests(unittest.TestCase):
         self.assertFalse(self.conf.WriteSection("Bad\nSection"))
         self.assertEqual(self.read(), before)
 
+    def test_utf8_read_and_write(self):
+        # the file is UTF-8 whatever the locale's encoding (e.g. cp1252 on
+        # Windows): text outside ASCII is read and written unchanged
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write("tip = Remember me — days\n")
+        conf = QuietConfig(filename=self.path, section="Other")
+        self.assertEqual(conf.ReadValue("tip"), "Remember me — days")
+        self.assertTrue(conf.WriteValue("name", "Бак 1"))
+        self.assertTrue(conf.WriteSection("Бак"))
+        with open(self.path, "rb") as f:
+            raw = f.read()
+        # line endings as a text-mode write gives them
+        self.assertIn(("name = Бак 1" + os.linesep).encode("utf-8"), raw)
+        text = raw.decode("utf-8").replace(os.linesep, "\n")
+        self.assertIn("tip = Remember me — days\n", text)
+        self.assertIn("name = Бак 1\n", text)
+        self.assertIn("[Бак]\n", text)
+        self.assertEqual(QuietConfig(filename=self.path, section="Other").ReadValue("name"),
+                         "Бак 1")
+
     def test_non_string_value_rejected(self):
         self.assertFalse(self.conf.WriteValue("port", 5))
 

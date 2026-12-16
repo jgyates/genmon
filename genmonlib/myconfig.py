@@ -10,6 +10,7 @@
 #
 # -------------------------------------------------------------------------------
 
+import os
 import threading
 
 from configparser import ConfigParser
@@ -34,7 +35,7 @@ class MyConfig(MyCommon):
         self.InitComplete = False
         try:
             self.config = ConfigParser(interpolation=None)
-            self.config.read(self.FileName)
+            self.config.read(self.FileName, encoding="utf-8")
 
             if self.Section == None:
                 SectionList = self.GetSections()
@@ -139,14 +140,14 @@ class MyConfig(MyCommon):
             return False
         try:
             with self.CriticalLock, FileLock(self.FileName):
-                with open(self.FileName, "r") as ConfigFile:
+                with open(self.FileName, "r", encoding="utf-8") as ConfigFile:
                     FileString = ConfigFile.read()
                 if len(FileString) and not FileString.endswith("\n"):
                     FileString += "\n"
                 FileString += "[" + SectionName + "]\n"
-                AtomicWrite(self.FileName, FileString)
+                self.WriteConfigFile(FileString)
                 # update the read data that is cached
-                self.config.read(self.FileName)
+                self.config.read(self.FileName, encoding="utf-8")
             return True
         except Exception as e1:
             self.LogErrorLine("Error in WriteSection: " + str(e1))
@@ -156,6 +157,12 @@ class MyConfig(MyCommon):
     def HasLineBreak(self, Value):
         # a line break in a key or value would inject extra lines into the file
         return "\n" in Value or "\r" in Value
+
+    # ---------------------MyConfig::WriteConfigFile-----------------------------
+    def WriteConfigFile(self, Text):
+        # UTF-8 whatever the locale; line endings as a text-mode write gives
+        # them (CRLF on Windows, LF elsewhere)
+        AtomicWrite(self.FileName, Text.replace("\n", os.linesep).encode("utf-8"))
 
     # ---------------------MyConfig::WriteValue----------------------------------
     def WriteValue(self, Entry, Value, remove=False, section=None):
@@ -183,7 +190,7 @@ class MyConfig(MyCommon):
         try:
             with self.CriticalLock, FileLock(self.FileName):
                 Found = False
-                with open(self.FileName, "r") as ConfigFile:
+                with open(self.FileName, "r", encoding="utf-8") as ConfigFile:
                     FileString = ConfigFile.read()
 
                 # build the new file in memory, then replace the old one in a
@@ -245,9 +252,9 @@ class MyConfig(MyCommon):
                 # it will be added to the end of the file
                 if not Found and not remove:
                     Output.append(Entry + " = " + Value + "\n")
-                AtomicWrite(self.FileName, "".join(Output))
+                self.WriteConfigFile("".join(Output))
                 # update the read data that is cached
-                self.config.read(self.FileName)
+                self.config.read(self.FileName, encoding="utf-8")
             return True
 
         except Exception as e1:
