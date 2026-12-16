@@ -1255,11 +1255,12 @@ var UI = {
   /* "disable" keys that should display as positive "Enable" toggles.
      Checked = feature enabled; the saved config value is inverted. */
   _invertLabel: function(name) {
-    /* a function, so that T() runs once the language is loaded */
+    /* a function, so that T() runs once the language is loaded;
+       returns [English label, translated label] */
     return {
-      disableweather: T('Enable Weather'),
-      disablesmtp: T('Enable Outbound Email (SMTP)'),
-      disableimap: T('Enable Inbound Email Commands (IMAP)')
+      disableweather: ['Enable Weather', T('Enable Weather')],
+      disablesmtp: ['Enable Outbound Email (SMTP)', T('Enable Outbound Email (SMTP)')],
+      disableimap: ['Enable Inbound Email Commands (IMAP)', T('Enable Inbound Email Commands (IMAP)')]
     }[name];
   },
 
@@ -1268,11 +1269,12 @@ var UI = {
      English one. */
   formField: function(name, def, value) {
     var type = def[0], label = T(def[1]), tip = T(def[4]||'');
-    var search = (label + (label !== def[1] ? ' ' + def[1] : '')).toLowerCase();
+    var searchText = function(shown, en) { return (shown + (shown !== en ? ' ' + en : '')).toLowerCase(); };
+    var search = searchText(label, def[1]);
     var invert = UI._invertLabel(name);
     if (type === 'boolean') {
       var checked = (value===true||value==='true'||value===1);
-      if (invert) { checked = !checked; label = invert; search = label.toLowerCase(); }
+      if (invert) { checked = !checked; label = invert[1]; search = searchText(invert[1], invert[0]); }
       return '<div class="form-group setting-field" data-label="'+esc(search)+'">' +
         '<div class="setting-toggle-row">' +
         '<label class="toggle"><input type="checkbox" id="f_'+esc(name)+'" name="'+esc(name)+'"' +
