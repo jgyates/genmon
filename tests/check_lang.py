@@ -27,9 +27,10 @@
 #          With --used, a key is reported unless its text reaches T() today:
 #          a literal written as T('...') in genmon.js, or text the controllers
 #          and the monitor send to the web interface (the Python code without
-#          the settings definitions and genserv, data/controller, the alarm
-#          lists). Keys kept ahead for a later step (settings labels, tooltips,
-#          buttons and dialogs not yet wrapped in T()) are listed this way.
+#          genserv, data/controller, the alarm lists), and the settings labels
+#          and tooltips (genservsettings.py, data/tooltips.txt). Keys kept
+#          ahead for a later step (buttons and dialogs not yet wrapped in T())
+#          are listed this way.
 #
 #          Strings genmon builds at run time (readings, dates, composed
 #          messages) can not be found this way: Genmon.i18n.debug(true) in the
@@ -79,10 +80,9 @@ def read_sources(repo_dir=REPO_DIR):
     return text + "\n" + decoded(text)
 
 
-# --used: text that reaches T() today. Settings labels and tooltips
-# (genservsettings.py, genserv.py, data/tooltips.txt) and the templates are
-# translated in a later step.
-USED_SKIP = {"genserv.py", "genservsettings.py", "tooltips.txt"}
+# --used: text that reaches T() today. genserv.py (messages of the web server)
+# and the templates are translated in a later step.
+USED_SKIP = {"genserv.py"}
 JS_STRING = r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\""
 T_FORMS = r"\{(?:\s*\w+\s*:\s*(?:" + JS_STRING + r")\s*,?)+\s*\}"
 T_CALL = re.compile(r"\bT\(\s*(" + T_FORMS + "|" + JS_STRING + r")")

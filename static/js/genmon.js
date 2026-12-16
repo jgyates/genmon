@@ -81,6 +81,8 @@ function safeHtml(s) {
    Context: the same English word may need another translation in another
    place (as a label or as a value: gender, case). T(s, ctx) first looks up
    the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet.
+   Spaces around the text are not part of the key: a value a controller pads
+   ("Stopped             ") is translated as "Stopped".
    Values: T('Next service in {days} days', {days: 12}) puts the values into
    {name} after translating, so the language file keeps the placeholders and
    may move them: "Обслуживание через {days} дн.".
@@ -106,6 +108,10 @@ var I18N_MISSING = null;   /* {text: true} while the debug option is on */
 var _pluralRules = {};
 try { if (window.sessionStorage.getItem('genmon_i18n_debug') === '1') I18N_MISSING = {}; } catch (e) { /* no storage */ }
 function _i18nHas(k) { return Object.prototype.hasOwnProperty.call(I18N, k); }
+function _i18nKey(s, ctx) {
+  if (ctx && _i18nHas(ctx + '|' + s)) return ctx + '|' + s;
+  return _i18nHas(s) ? s : null;
+}
 /** The plural form of n in a language: "one", "few", "many"… */
 function pluralForm(lang, n) {
   try {
@@ -124,7 +130,9 @@ function T(s, ctx, values) {
   var forms = null;
   if (s && typeof s === 'object' && typeof s.other === 'string') { forms = s; s = s.other; }
   if (typeof s !== 'string') return s;
-  var key = (ctx && _i18nHas(ctx + '|' + s)) ? ctx + '|' + s : (_i18nHas(s) ? s : null);
+  var key = _i18nKey(s, ctx);
+  /* some controllers pad their values ("Stopped             "): look up the trimmed text */
+  if (key === null && s.trim() !== s && _i18nKey(s.trim(), ctx) !== null) { s = s.trim(); key = _i18nKey(s, ctx); }
   var tr = key !== null ? I18N[key] : null;
   var n = (values && typeof values.n === 'number') ? values.n : null;
   var out = null;
@@ -1246,19 +1254,26 @@ var UI = {
    *  def = [type, label, sort, currentValue, tooltip, options/regex] */
   /* "disable" keys that should display as positive "Enable" toggles.
      Checked = feature enabled; the saved config value is inverted. */
-  _INVERT_KEYS: {
-    disableweather: 'Enable Weather',
-    disablesmtp: 'Enable Outbound Email (SMTP)',
-    disableimap: 'Enable Inbound Email Commands (IMAP)'
+  _invertLabel: function(name) {
+    /* a function, so that T() runs once the language is loaded */
+    return {
+      disableweather: T('Enable Weather'),
+      disablesmtp: T('Enable Outbound Email (SMTP)'),
+      disableimap: T('Enable Inbound Email Commands (IMAP)')
+    }[name];
   },
 
+  /* Labels and tooltips come from genservsettings.py and data/tooltips.txt and
+     are shown translated. The search box matches the translated label and the
+     English one. */
   formField: function(name, def, value) {
-    var type = def[0], label = def[1], tip = def[4]||'';
-    var invert = UI._INVERT_KEYS[name];
+    var type = def[0], label = T(def[1]), tip = T(def[4]||'');
+    var search = (label + (label !== def[1] ? ' ' + def[1] : '')).toLowerCase();
+    var invert = UI._invertLabel(name);
     if (type === 'boolean') {
       var checked = (value===true||value==='true'||value===1);
-      if (invert) { checked = !checked; label = invert; }
-      return '<div class="form-group setting-field" data-label="'+esc(label).toLowerCase()+'">' +
+      if (invert) { checked = !checked; label = invert; search = label.toLowerCase(); }
+      return '<div class="form-group setting-field" data-label="'+esc(search)+'">' +
         '<div class="setting-toggle-row">' +
         '<label class="toggle"><input type="checkbox" id="f_'+esc(name)+'" name="'+esc(name)+'"' +
         (invert ? ' data-invert="1"' : '') +
@@ -1266,7 +1281,7 @@ var UI = {
         '<label class="setting-toggle-label" for="f_'+esc(name)+'">' + esc(label) + '</label></div>' +
         (tip ? '<div class="form-hint">' + esc(tip) + '</div>' : '') + '</div>';
     }
-    var h = '<div class="form-group setting-field" data-label="'+esc(label).toLowerCase()+'">' +
+    var h = '<div class="form-group setting-field" data-label="'+esc(search)+'">' +
       '<label class="form-label" for="f_'+esc(name)+'">' + esc(label) + '</label>';
     if (type === 'list' && def[5]) {
       var opts = String(def[5]).split(',');
@@ -5323,12 +5338,13 @@ var Pages = {
         }
         /* Inject Modbus page toggle into Monitor panel */
         if (c.id === 'system') {
-          h += '<div class="form-group setting-field" data-label="show modbus page">' +
+          var modbusLabel = T('Show Modbus Page');
+          h += '<div class="form-group setting-field" data-label="' + esc((modbusLabel + ' show modbus page').toLowerCase()) + '">' +
             '<div class="setting-toggle-row">' +
             '<label class="toggle"><input type="checkbox" id="set-modbus-toggle"' +
             (showModbus ? ' checked' : '') + '><span class="toggle-slider"></span></label>' +
-            '<label class="setting-toggle-label" for="set-modbus-toggle">Show Modbus Page</label></div>' +
-            '<div class="form-hint">Show the Modbus registers page in the navigation menu</div></div>';
+            '<label class="setting-toggle-label" for="set-modbus-toggle">' + esc(modbusLabel) + '</label></div>' +
+            '<div class="form-hint">' + esc(T('Show the Modbus registers page in the navigation menu')) + '</div></div>';
         }
         /* Save bar at bottom of each category panel */
         h += '<div class="set-save-bar"><button class="btn btn-success set-save-cat">'+btnIcon('save')+' Save Settings</button></div>';

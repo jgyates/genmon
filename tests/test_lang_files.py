@@ -107,9 +107,12 @@ class LangFileTests(unittest.TestCase):
         self.assertTrue(check_lang.in_sources("{n} entries", used))
         # sent by the controllers
         self.assertTrue(check_lang.in_sources("Battery Voltage", used))
-        # a settings label: in the sources, not yet given to T()
-        self.assertTrue(check_lang.in_sources("Port for Serial Communication", self.sources))
-        self.assertFalse(check_lang.in_sources("Port for Serial Communication", used))
+        # a settings label and an inverted toggle label (formField)
+        self.assertTrue(check_lang.in_sources("Port for Serial Communication", used))
+        self.assertTrue(check_lang.in_sources("Enable Weather", used))
+        # a settings tab: in the sources, not yet given to T()
+        self.assertTrue(check_lang.in_sources("System Actions", self.sources))
+        self.assertFalse(check_lang.in_sources("System Actions", used))
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_translate_function(self):
