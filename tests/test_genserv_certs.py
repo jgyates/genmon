@@ -128,6 +128,12 @@ class CertificateTests(unittest.TestCase):
             context = self.genserv.generate_adhoc_ssl_context()
         self.assertIsInstance(context, ssl.SSLContext)
 
+    def test_ad_hoc_with_werkzeug_1(self):
+        # werkzeug before 2.0: its ad hoc context is not an ssl.SSLContext
+        with old_werkzeug():
+            context = self.genserv.generate_adhoc_ssl_context()
+        self.assertIsInstance(context, ssl.SSLContext)
+
     def test_ca_certificate_der(self):
         self.genserv.generate_persistent_selfsigned(self.folder)
         der = self.genserv._ca_cert_der(self.crt)
@@ -151,6 +157,33 @@ def write_certificate(cert_path, key_path, key=None):
                                                 serialization.PrivateFormat.TraditionalOpenSSL,
                                                 serialization.NoEncryption()))
     return cert
+
+
+class OldWerkzeugSSLContext(object):
+    """Like werkzeug 1.0's _SSLContext: keeps the file names, is not an ssl.SSLContext"""
+
+    def __init__(self, protocol=None):
+        self.files = None
+
+    def load_cert_chain(self, certfile, keyfile=None, password=None):
+        self.files = (certfile, keyfile or certfile)
+
+
+def old_werkzeug():
+    """werkzeug 1.0 (Debian 11's python3-werkzeug): load_ssl_context and
+    generate_adhoc_ssl_context return its own _SSLContext class (issue #1621)"""
+
+    def load_ssl_context(cert_file, pkey_file=None, protocol=None):
+        context = OldWerkzeugSSLContext(protocol)
+        context.load_cert_chain(cert_file, pkey_file)
+        return context
+
+    patcher = mock.patch.multiple(
+        "werkzeug.serving",
+        load_ssl_context=load_ssl_context,
+        generate_adhoc_ssl_context=lambda: OldWerkzeugSSLContext(),
+    )
+    return patcher
 
 
 class CustomCertificateTests(unittest.TestCase):
@@ -182,6 +215,23 @@ class CustomCertificateTests(unittest.TestCase):
         self.assertIn("Unable to use the HTTPS certificate: reverting to self signed cert.", log)
         if genserv.WebServer is not None:  # cheroot: started with the self signed one
             self.assertIs(genserv.WebServer.ssl_adapter.context, genserv.SSLContext)
+
+    def test_loaded_with_werkzeug_1(self):
+        # genserv 2.0.6 refused werkzeug 1.0's context, then its ad hoc one,
+        # and exited: "the web server can not start"
+        with old_werkzeug():
+            genserv, _, log = self.start()
+        self.assertIsInstance(genserv.SSLContext, ssl.SSLContext)
+        self.assertNotIn("reverting to self signed cert", log)
+        self.assertNotIn("the web server can not start", log)
+
+    def test_key_that_does_not_match_with_werkzeug_1(self):
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        with old_werkzeug():
+            genserv, _, log = self.start(key=other_key)
+        self.assertIsInstance(genserv.SSLContext, ssl.SSLContext)
+        self.assertIn("Unable to use the HTTPS certificate: reverting to self signed cert.", log)
+        self.assertNotIn("the web server can not start", log)
 
 
 if __name__ == "__main__":

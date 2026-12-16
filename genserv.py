@@ -775,20 +775,24 @@ class GenServ(MySupport):
     # -------------------------------------------------------------------------------
     def LoadSSLContext(self, ssl_context):
         """self.SSLContext (an ssl.SSLContext, a (certificate file, key file)
-        tuple or "adhoc") as an ssl.SSLContext, or None if it can't be loaded."""
+        tuple or "adhoc") as an ssl.SSLContext, or None if it can't be loaded.
+
+        The context is made here, not with werkzeug's load_ssl_context: before
+        2.0, werkzeug returned its own _SSLContext class from it, which is not
+        an ssl.SSLContext and so was refused (issue #1621)."""
         try:
             import ssl
 
-            from werkzeug.serving import generate_adhoc_ssl_context as _wz_adhoc
-            from werkzeug.serving import load_ssl_context
-
             context = ssl_context
             if isinstance(context, tuple):
-                context = load_ssl_context(*context)
+                cert_file, key_file = context
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.load_cert_chain(cert_file, key_file)
             elif context == "adhoc":
-                context = _wz_adhoc()
+                context = self.generate_adhoc_ssl_context()
             if isinstance(context, ssl.SSLContext):
                 return context
+            self.LogError("Unable to use the HTTPS certificate: unexpected type " + type(context).__name__)
         except Exception as e1:
             self.LogErrorLine("Error loading the HTTPS certificate: " + str(e1))
         return None
@@ -1264,7 +1268,10 @@ class GenServ(MySupport):
 
             try:
                 from werkzeug.serving import generate_adhoc_ssl_context as _wz_ctx
-                return _wz_ctx()
+                ctx = _wz_ctx()
+                # werkzeug before 2.0 returns its own _SSLContext class
+                if isinstance(ctx, ssl.SSLContext):
+                    return ctx
             except Exception as e1:
                 self.LogErrorLine("generate_adhoc_ssl_context: " + str(e1))
 
