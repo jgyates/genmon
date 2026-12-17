@@ -16,7 +16,8 @@
 #          Stale keys (reported only, so that rewording a label or a tooltip
 #          in English never fails the tests; an error with --strict, for
 #          running by hand):
-#          - a key that is found nowhere in the genmon sources: genmon.js and
+#          - a key that is found nowhere in the genmon sources (a short key,
+#            one word or a piece of a sentence, only as a whole string): genmon.js and
 #            the other scripts, the templates, the data files (controller
 #            JSON, tooltips, alarm lists) and the Python code that sends text
 #            to the web interface. Such a key was usually renamed or removed in
@@ -117,11 +118,50 @@ def decoded(sources):
     return html.unescape(text)
 
 
+def is_short(text):
+    """A key that is easily found inside other text: one word, at most 12
+    characters, or one that starts like the middle of a sentence (a small
+    letter or a punctuation mark)."""
+    return " " not in text or len(text) <= 12 or bool(re.match(r"[a-z.,;:!?)\]-]", text))
+
+
+# string literals and element texts; each kind is searched on its own, so a
+# "title" inside a '...' JS string is found too
+WHOLE = [re.compile(r"'((?:\\.|[^'\\\n])*)'"), re.compile(r'"((?:\\.|[^"\\\n])*)"'),
+         re.compile(r"`([^`\n]*)`"), re.compile(r">([^<>\n]*)<")]
+_whole_cache = {}
+
+
+def whole_strings(sources):
+    """Every whole string in the sources: a string literal, the text of an
+    HTML element (>text<), a line, a field of a line split at "," or "="
+    (alarm lists), or the text after "=" (tooltips); with the spaces around
+    it removed (padded values)."""
+    if id(sources) not in _whole_cache:
+        found = set()
+        for pattern in WHOLE:
+            found.update(s.strip() for s in pattern.findall(sources))
+        for line in sources.splitlines():
+            found.add(line.strip())
+            found.update(f.strip() for f in re.split(r"[,=]", line))
+            if "=" in line:
+                found.add(line.split("=", 1)[1].strip())
+        _whole_cache.clear()
+        _whole_cache[id(sources)] = (sources, found)
+    return _whole_cache[id(sources)][1]
+
+
 def in_sources(text, sources):
     """True when the English text appears in the sources, as typed or with
     the quotes escaped the way a JS, Python or JSON string literal has them.
-    sources is what read_sources() returns."""
+    A short text (is_short) must appear as a whole string, not as a part of
+    a longer one: "Tue" is not found in "Tuesday", "This will" not in
+    'This will <strong>overwrite</strong>...'. sources is what
+    read_sources() returns."""
     candidates = {text, text.replace("'", "\\'"), text.replace('"', '\\"')}
+    if is_short(text):
+        whole = whole_strings(sources)
+        return any(c in whole for c in candidates)
     return any(c in sources for c in candidates)
 
 

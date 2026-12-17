@@ -80,6 +80,16 @@ class LangFileTests(unittest.TestCase):
         }})
         self.assertEqual((errors, stale, count), ([], [], 3))
 
+    def test_short_key_whole(self):
+        # a short key must be found as a whole string, not inside a longer one
+        self.assertTrue(check_lang.in_sources("Tuesday", self.sources))
+        self.assertFalse(check_lang.in_sources("Tue", self.sources))
+        # the start of a sentence ('This will <strong>overwrite</strong> ...')
+        self.assertFalse(check_lang.in_sources("This will", self.sources))
+        # a padded value and a quoted word in a JS string are found
+        self.assertTrue(check_lang.in_sources("Stopped", self.sources))
+        self.assertTrue(check_lang.in_sources("Older", self.sources))
+
     def test_stale_key(self):
         errors, stale, _count = self._check({"strings": {"No such text in genmon 7c1f": "x"}})
         self.assertEqual((errors, stale), ([], ["No such text in genmon 7c1f"]))
