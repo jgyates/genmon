@@ -126,8 +126,8 @@ class LangFileTests(unittest.TestCase):
         # the certificate import guide: a sentence given to TH()
         self.assertTrue(check_lang.in_sources("Then go to {path}.", used))
         # a page text: in the sources, not yet given to T()
-        self.assertTrue(check_lang.in_sources("Page not found.", self.sources))
-        self.assertFalse(check_lang.in_sources("Page not found.", used))
+        self.assertTrue(check_lang.in_sources("There are no journal entries to print.", self.sources))
+        self.assertFalse(check_lang.in_sources("There are no journal entries to print.", used))
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_translate_function(self):
