@@ -156,6 +156,40 @@ function T(s, ctx, values) {
 /** T() for text with markup: the translation is escaped, then each {name}
     is filled with the given HTML (a button name in bold, a file name). */
 function TH(s, html) { return _i18nFill(esc(T(s)), html); }
+/** A unit of measure ("V", "kW", "Hz"): only its own "unit|" key, never a
+    plain key, so a short unit cannot pick up the translation of a word. */
+function TU(u) {
+  if (typeof u !== 'string') return u;
+  var k = 'unit|' + u.trim();
+  return _i18nHas(k) ? I18N[k] : u;
+}
+/** A message from the server. Fixed texts are looked up whole; a text that
+    starts with a known prefix ("Error sending test email : <exception>")
+    keeps its tail as {error}. */
+function serverText(m) {
+  if (typeof m !== 'string') return m;
+  var pre = [['Error sending test email : ', 'Error sending test email: {error}'],
+             ['Error Initializing email: ', 'Error Initializing email: {error}']];
+  for (var i = 0; i < pre.length; i++) {
+    if (m.indexOf(pre[i][0]) === 0) return T(pre[i][1], {error: m.slice(pre[i][0].length)});
+  }
+  return T(m);
+}
+/** A number with a time unit ("hour", "day") in the page language: "24h",
+    "24 ч". Falls back to the English short form in old browsers. */
+function fmtUnit(n, unit) {
+  try {
+    return new Intl.NumberFormat(I18N_LANG || 'en', {style: 'unit', unit: unit, unitDisplay: 'narrow'}).format(n);
+  } catch (e) { return n + ({hour: 'h', day: 'd'}[unit] || ' ' + unit); }
+}
+/** A value shown to the user. "13.00 V": the number stays, the unit goes
+    through TU(). Anything else is looked up with the "value" context. */
+function TV(v) {
+  if (typeof v !== 'string') return v;
+  var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s][^\s]*)\s*$/.exec(v);
+  if (m && _i18nHas('unit|' + m[2])) return m[1] + ' ' + TU(m[2]);
+  return T(v, 'value');
+}
 /** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
 var I18nDebug = {
   debug: function(on) {
@@ -203,7 +237,7 @@ function roundNum(v) {
 }
 function formatVal(v, u) {
   if (v == null || v === '') return '--';
-  return esc(roundNum(v)) + (u ? ' <span class="unit">' + esc(u) + '</span>' : '');
+  return esc(roundNum(v)) + (u ? ' <span class="unit">' + esc(TU(u)) + '</span>' : '');
 }
 function statusKey(bs) {
   if (!bs) return 'ready';
@@ -569,8 +603,8 @@ var Modal = {
     this._$ov.html(
       '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
       '<div class="modal-header"><span id="modal-title">' + esc(title) + '</span>' +
-      '<button type="button" class="modal-close" data-action="close" aria-label="Close ' +
-      esc(title) + '">&times;</button></div>' +
+      '<button type="button" class="modal-close" data-action="close" aria-label="' +
+      esc(T('Close {title}', {title: title})) + '">&times;</button></div>' +
       '<div class="modal-body" tabindex="-1">' + (body._trusted ? body._html : esc(body)) + '</div>' +
       (bh ? '<div class="modal-footer">' + bh + '</div>' : '') +
       '</div>'
@@ -861,7 +895,7 @@ var Nav = {
     var showModbus = Store.get('showModbus', true);
     var labels = {status: T('Dashboard'), maintenance: T('Maintenance'), outage: T('Outage'),
       logs: T('Logs'), monitor: T('Monitor'), journal: T('Service Journal'), settings: T('Settings'),
-      addons: T('Add-Ons'), about: T('About')};
+      addons: T('Add-Ons'), about: T('About'), registers: T('Modbus')};
     var h = '';
     NAV_ITEMS.forEach(function(n) {
       if (!pages || pages[n.page] !== false) {
@@ -1065,7 +1099,8 @@ var Poll = {
       /* --- Alert bar: system health + unsent feedback --- */
       if (d.SystemHealth && d.SystemHealth !== 'OK') {
         var hl = /thread|dead|log file/i.test(d.SystemHealth) ? 'error' : 'warn';
-        AlertBar.set('health', hl, d.SystemHealth);
+        AlertBar.set('health', hl, String(d.SystemHealth).split('.').map(function(p) { return p.trim(); })
+          .filter(Boolean).map(function(p) { return T(p + '.'); }).join(' '));
       } else { AlertBar.clear('health'); }
       if (d.UnsentFeedback && d.UnsentFeedback.toLowerCase() === 'true') {
         AlertBar.set('feedback', 'info', T('Unknown values detected. Enable Auto Feedback in Settings to help improve the software.'));
@@ -1194,7 +1229,7 @@ var UI = {
     return '<div class="kv-row">' +
       '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? T(val, 'value') : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? TV(val) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1253,7 +1288,7 @@ var UI = {
       } else {
         pending += '<div class="kv-row">' +
           '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
-          '<dd class="kv-val">' + esc(v != null ? T(v, 'value') : '') + '</dd></div>';
+          '<dd class="kv-val">' + esc(v != null ? TV(v) : '') + '</dd></div>';
       }
     }
     flushScalars();
@@ -1300,7 +1335,7 @@ var UI = {
       h += '<select class="form-select" id="f_'+esc(name)+'" name="'+esc(name)+'">';
       opts.forEach(function(o){ o=o.trim();
         h += '<option value="'+esc(o)+'"'+(String(value)===o?' selected':'')+'>'+
-          esc(name === 'language' ? languageName(o) : o)+'</option>';
+          esc(name === 'language' ? languageName(o) : T(o, 'value'))+'</option>';
       });
       h += '</select>';
     } else if (type === 'password') {
@@ -1313,8 +1348,9 @@ var UI = {
         '<input class="form-input" type="text" id="f_'+esc(name)+'" value="'+esc(value)+'" readonly ' +
         'style="background:#e9ecef;border-color:#ced4da;opacity:.85;cursor:default;user-select:all;color:#495057;flex:1">' +
         '<button type="button" class="btn btn-sm" style="white-space:nowrap;padding:2px 8px;font-size:12px" ' +
-        'onclick="var i=this.previousElementSibling;i.select();document.execCommand(\'copy\');this.textContent=\'Copied!\';var b=this;setTimeout(function(){b.textContent=\'Copy\';},1500)" ' +
-        'title="Copy to clipboard">Copy</button></div>';
+        'data-copied="' + esc(T('Copied!')) + '" data-copy="' + esc(T('Copy')) + '" ' +
+        'onclick="var i=this.previousElementSibling;i.select();document.execCommand(\'copy\');this.textContent=this.dataset.copied;var b=this;setTimeout(function(){b.textContent=b.dataset.copy;},1500)" ' +
+        'title="' + esc(T('Copy to clipboard')) + '">' + esc(T('Copy')) + '</button></div>';
     } else if (type === 'int') {
       var intBounds = def[5] ? ' data-bounds="'+esc(def[5])+'"' : '';
       h += '<input class="form-input" type="number" id="f_'+esc(name)+'" name="'+esc(name)+'" value="'+esc(value)+'"'+intBounds+'>';
@@ -1579,7 +1615,7 @@ var UI = {
     var cond = m['Conditions'] || '';
     if (!temp) { if ($pill.length) $pill.remove(); return; }
     var ico = Pages.status._weatherConditionIcon(cond);
-    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond || 'Weather') + '">' +
+    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond || T('Weather')) + '">' +
       '<span class="weather-pill-icon">' + ico + '</span>' +
       '<span class="weather-pill-temp">' + esc(temp) + '</span></div>';
     if ($pill.length) {
@@ -1782,7 +1818,7 @@ var Pages = {
         g.set(tiles[i].value);
         var lbl = tiles[i].text ||
           (roundNum(tiles[i].value) + (S.tileConfig[i] ? ' ' + (S.tileConfig[i].units||'') : ''));
-        g.setLabel(lbl);
+        g.setLabel(TV(lbl));
       }
       var $tv = $('#tile-val-'+key);
       if ($tv.length) {
@@ -2459,11 +2495,11 @@ var Pages = {
         '<h2 class="tile-title">' + esc(T(S.chartTitle || 'Power Output', 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="pwr-chart"></canvas></div>' +
         '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
-        '<button type="button" class="chart-btn" data-mins="60">1h</button>' +
-        '<button type="button" class="chart-btn" data-mins="360">6h</button>' +
-        '<button type="button" class="chart-btn" data-mins="1440">24h</button>' +
-        '<button type="button" class="chart-btn" data-mins="10080">7d</button>' +
-        '<button type="button" class="chart-btn active" data-mins="43200">30d</button>' +
+        '<button type="button" class="chart-btn" data-mins="60">' + esc(fmtUnit(1, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="360">' + esc(fmtUnit(6, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="1440">' + esc(fmtUnit(24, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="10080">' + esc(fmtUnit(7, 'day')) + '</button>' +
+        '<button type="button" class="chart-btn active" data-mins="43200">' + esc(fmtUnit(30, 'day')) + '</button>' +
         '</div></div>';
     },
 
@@ -2479,8 +2515,8 @@ var Pages = {
         '<button type="button" class="tile-size-btn" data-dir="up" title="' + esc(T('Larger')) + '" tabindex="-1">+</button>' +
         '</div><div class="tile-ctrl-row">' +
         '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>' +
-        '<button type="button" class="clock-mode-btn' + (clockMode==='digital'?' active':'') + '" data-cmode="digital" title="' + esc(T('Digital', 'clock')) + '" tabindex="-1">D</button>' +
-        '<button type="button" class="clock-mode-btn' + (clockMode==='analog'?' active':'') + '" data-cmode="analog" title="' + esc(T('Analog', 'clock')) + '" tabindex="-1">A</button>' +
+        '<button type="button" class="clock-mode-btn' + (clockMode==='digital'?' active':'') + '" data-cmode="digital" title="' + esc(T('Digital', 'clock')) + '" tabindex="-1">' + esc(T('D', 'clock')) + '</button>' +
+        '<button type="button" class="clock-mode-btn' + (clockMode==='analog'?' active':'') + '" data-cmode="analog" title="' + esc(T('Analog', 'clock')) + '" tabindex="-1">' + esc(T('A', 'clock')) + '</button>' +
         '</div></div>' +
         '<h2 class="tile-title">' + esc(T('Clock')) + '</h2>' +
         '<div id="clock-face"></div></div>';
@@ -2516,8 +2552,8 @@ var Pages = {
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row">' +
         '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
-        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="down" title="Narrower" tabindex="-1">&minus;</button>' +
-        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="up" title="Wider" tabindex="-1">+</button>' +
+        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="down" title="' + esc(T('Narrower')) + '" tabindex="-1">&minus;</button>' +
+        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="up" title="' + esc(T('Wider')) + '" tabindex="-1">+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
         '<span class="tile-ctrl-label">' + esc(T('Font')) + '</span>' +
@@ -2525,10 +2561,10 @@ var Pages = {
         '<button type="button" class="tile-font-btn ov-font-btn" data-dir="up" title="' + esc(T('Larger font')) + '" tabindex="-1">A+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
-        '<button type="button" class="tile-font-btn ov-reverse-btn" title="Toggle coloured background" tabindex="-1">' + (rev ? '\u25cb' : '\u25cf') + '</button>' +
+        '<button type="button" class="tile-font-btn ov-reverse-btn" title="' + esc(T('Toggle coloured background')) + '" tabindex="-1">' + (rev ? '\u25cb' : '\u25cf') + '</button>' +
         '</div>' +
         '</div>' +
-        '<h2 class="sr-only">Overview</h2>' +
+        '<h2 class="sr-only">' + esc(T('Overview')) + '</h2>' +
         '<div class="overview-headline" id="overview-headline" data-level="ready">--</div>' +
         '<div class="overview-sub" id="overview-sub"></div></div>';
     },
@@ -2551,8 +2587,9 @@ var Pages = {
       var level = levelMap[bl] || 'ready';
 
       /* Build headline — omit base state when READY (already implied by green) */
-      var headline = T('Switch {switch} \u2013 Engine {engine}', {switch: T(sw, 'value'), engine: T(eng, 'value')});
-      if (bl !== 'READY') headline += ' \u2013 ' + T(base, 'value');
+      var hv = {switch: T(sw, 'value'), engine: T(eng, 'value'), state: T(base, 'value')};
+      var headline = bl !== 'READY' ? T('Switch {switch} \u2013 Engine {engine} \u2013 {state}', hv)
+                                    : T('Switch {switch} \u2013 Engine {engine}', hv);
       $hl.text(headline).attr('data-level', level);
       /* Mirror level onto tile for reversed-mode background */
       $hl.closest('.tile-overview').attr('data-ov-level', level);
@@ -2670,8 +2707,8 @@ var Pages = {
       return '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row gauge-type-picker">' +
         '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>' +
-        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifibar' ? ' active' : '') + '" data-gtype="wifibar" title="Signal bars" tabindex="-1">Bars</button>' +
-        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifidial' ? ' active' : '') + '" data-gtype="wifidial" title="Scientific dBm dial" tabindex="-1">Dial</button>' +
+        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifibar' ? ' active' : '') + '" data-gtype="wifibar" title="' + esc(T('Signal bars')) + '" tabindex="-1">' + esc(T('Bars')) + '</button>' +
+        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifidial' ? ' active' : '') + '" data-gtype="wifidial" title="' + esc(T('Scientific dBm dial')) + '" tabindex="-1">' + esc(T('Dial')) + '</button>' +
         '</div></div>';
     },
     _wifiTileHtml: function(idx, t, sub) {
@@ -2759,7 +2796,7 @@ var Pages = {
         S.gauges[gaugeIdx] = new GenmonGauge($w[0], {
           min: WifiSignal.DIAL_MIN, max: WifiSignal.DIAL_MAX,
           labels: WifiSignal.DIAL_LABELS, zones: WifiSignal.DIAL_ZONES,
-          divisions: 6, subdivisions: 2, title: '', units: 'dBm'
+          divisions: 6, subdivisions: 2, title: '', units: TU('dBm')
         });
         return;
       }
@@ -2775,19 +2812,20 @@ var Pages = {
       switch (gtype) {
         case 'fuel':
           S.gauges[gaugeIdx] = new GenmonFuelGauge($w[0], {
-            min:gt.minimum||0, max:gt.maximum||100, title:gt.title||'', units:gt.units||'%'
+            min:gt.minimum||0, max:gt.maximum||100, title:gt.title ? T(gt.title, 'label') : '', units:TU(gt.units||'%'),
+            empty: T('E', 'fuel'), full: T('F', 'fuel')
           });
           break;
         case 'hbar':
           S.gauges[gaugeIdx] = new GenmonHBar($w[0], {
             min:gt.minimum||0, max:gt.maximum||100,
-            zones:zones, labels:labels, units:gt.units||''
+            zones:zones, labels:labels, units:TU(gt.units||'')
           });
           break;
         case 'arc':
           S.gauges[gaugeIdx] = new GenmonArc($w[0], {
             min:gt.minimum||0, max:gt.maximum||100,
-            zones:zones, units:gt.units||''
+            zones:zones, units:TU(gt.units||'')
           });
           break;
         default: /* radial */
@@ -2795,7 +2833,7 @@ var Pages = {
             min:gt.minimum||0, max:gt.maximum||100,
             labels:labels, zones:zones,
             divisions:gt.divisions||10, subdivisions:gt.subdivisions||2,
-            title:gt.title||'', units:gt.units||''
+            title:gt.title ? T(gt.title, 'label') : '', units:TU(gt.units||'')
           });
           break;
       }
@@ -2896,12 +2934,12 @@ var Pages = {
               }
             }
           }
-          $el.text(T(val, 'value'));
+          $el.text(TV(val));
         }
         /* Fallback: main value from outage data */
         if ($el.length && (val === '--' || val === '0V' || val === '0 V') && it.field === 'UtilityVoltage'
             && S._outageSubs && S._outageSubs.UtilityVoltage !== undefined) {
-          $el.text(S._outageSubs.UtilityVoltage);
+          $el.text(TV(S._outageSubs.UtilityVoltage));
         }
         /* Update sub-values */
         if (it.subs) {
@@ -2929,7 +2967,7 @@ var Pages = {
               }
               /* Fallback: check outage data for utility fields */
               if (v === undefined && S._outageSubs && S._outageSubs[f] !== undefined) v = S._outageSubs[f];
-              if (v !== undefined) $(this).text(T(v, 'value'));
+              if (v !== undefined) $(this).text(TV(v));
             }
           });
         }
@@ -3309,11 +3347,11 @@ var Pages = {
         '<h2 class="tile-title">' + esc(T(sensorName, 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="temp-chart-' + esc(Store.slugify(sensorName)) + '"></canvas></div>' +
         '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
-        '<button type="button" class="chart-btn" data-mins="60" data-sensor="' + esc(sensorName) + '">1h</button>' +
-        '<button type="button" class="chart-btn" data-mins="360" data-sensor="' + esc(sensorName) + '">6h</button>' +
-        '<button type="button" class="chart-btn active" data-mins="1440" data-sensor="' + esc(sensorName) + '">24h</button>' +
-        '<button type="button" class="chart-btn" data-mins="10080" data-sensor="' + esc(sensorName) + '">7d</button>' +
-        '<button type="button" class="chart-btn" data-mins="43200" data-sensor="' + esc(sensorName) + '">30d</button>' +
+        '<button type="button" class="chart-btn" data-mins="60" data-sensor="' + esc(sensorName) + '">' + esc(fmtUnit(1, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="360" data-sensor="' + esc(sensorName) + '">' + esc(fmtUnit(6, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn active" data-mins="1440" data-sensor="' + esc(sensorName) + '">' + esc(fmtUnit(24, 'hour')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="10080" data-sensor="' + esc(sensorName) + '">' + esc(fmtUnit(7, 'day')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="43200" data-sensor="' + esc(sensorName) + '">' + esc(fmtUnit(30, 'day')) + '</button>' +
         '</div></div>';
     },
 
@@ -3654,10 +3692,10 @@ var Pages = {
         var gd = gSnap.date, gh = gd.getHours(), use24 = S.use24Hour;
         var gampm = gh >= 12 ? 'PM' : 'AM', ghDisp = use24 ? gh : (gh % 12 || 12);
         var gTime = pad(ghDisp) + ':' + pad(gd.getMinutes()) + (gSnap.hasSeconds ? ':' + pad(gd.getSeconds()) : '');
-        $gl.html('Gen ' + gTime + (use24 ? '' : ' ' + gampm))
+        $gl.text(T('Gen {time}', {time: gTime + (use24 ? '' : ' ' + gampm)}))
            .toggleClass('clock-stale', !!gSnap.stale);
       } else {
-        $gl.html('Gen --:--');
+        $gl.text(T('Gen {time}', {time: '--:--'}));
       }
     }
   },
@@ -5122,7 +5160,7 @@ var Pages = {
                     h += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Server cert expires: {date}', {date: certInfo.srv_expiry})) + '</div>';
                   }
                   if (certInfo.san) {
-                    h += '<div class="cert-status-line">' + icon('about') + ' SAN: ' + esc(certInfo.san) + '</div>';
+                    h += '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('SAN: {names}', {names: certInfo.san})) + '</div>';
                   }
                 } else if (curMode === 'custom') {
                   if (certInfo.expiry) {
@@ -5654,7 +5692,7 @@ var Pages = {
             if (ci.mode === 'localca') {
               if (ci.ca_created) sh += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('CA created: {date}', {date: ci.ca_created})) + '</div>';
               if (ci.srv_expiry) sh += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Server cert expires: {date}', {date: ci.srv_expiry})) + '</div>';
-              if (ci.san) sh += '<div class="cert-status-line">' + icon('about') + ' SAN: ' + esc(ci.san) + '</div>';
+              if (ci.san) sh += '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('SAN: {names}', {names: ci.san})) + '</div>';
             }
             if (!sh && location.protocol === 'https:')
               sh = '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Local CA is active. Download the certificate below to import it into your browser.')) + '</div>';
@@ -5908,7 +5946,7 @@ var Pages = {
             _mfaEnrolled = true;
             $status.html('<span class="mfa-verify-ok">\u2713 ' + esc(T('Authenticator verified \u2014 you can now save.')) + '</span>');
           } else {
-            $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(r.msg || T('Verification failed')) + '</span>');
+            $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(r.msg ? T(r.msg) : T('Verification failed')) + '</span>');
           }
         }).fail(function() {
           $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(T('Server error during verification.')) + '</span>');
@@ -5969,7 +6007,7 @@ var Pages = {
           btn.disabled = false; return;
         }
         $.post('/passkey/register/begin').done(function(opts) {
-          if (opts.error) { alert(opts.error); btn.disabled = false; return; }
+          if (opts.error) { Modal.alert(T('Error'), T(opts.error)); btn.disabled = false; return; }
           opts.challenge = _pk_b64toAB(opts.challenge);
           opts.user.id = _pk_b64toAB(opts.user.id);
           if (opts.excludeCredentials) opts.excludeCredentials.forEach(function(c){ c.id = _pk_b64toAB(c.id); });
@@ -5982,12 +6020,12 @@ var Pages = {
                 clientDataJSON: _pk_ABtob64(cred.response.clientDataJSON)
               },
               type: cred.type,
-              name: 'Passkey ' + (new Date()).toLocaleDateString()
+              name: T('Passkey {date}', {date: (new Date()).toLocaleDateString()})
             });
             return $.ajax({url:'/passkey/register/complete', method:'POST', contentType:'application/json', data:body});
           }).then(function(d) {
             if (d.status === 'ok') { loadPasskeys(); }
-            else alert(d.error || T('Registration failed'));
+            else Modal.alert(T('Error'), d.error ? T(d.error) : T('Registration failed'));
             btn.disabled = false;
           })['catch'](function(e) { console.error(e); btn.disabled = false; });
         }).fail(function() { alert(T('Failed to start registration')); btn.disabled = false; });
@@ -6073,8 +6111,8 @@ var Pages = {
           });
           API.set('test_email', payload, 15000, 'json')
             .done(function(r) {
-              if (r && r.error) Modal.alert(T('Test Email'), r.error);
-              else Modal.alert(T('Test Email'), (r && r.message) || T('Test email sent successfully.'));
+              if (r && r.error) Modal.alert(T('Test Email'), serverText(r.error));
+              else Modal.alert(T('Test Email'), (r && r.message) ? serverText(r.message) : T('Test email sent successfully.'));
             })
             .fail(function()  { Modal.alert(T('Test Email'), T('Failed to send test email.')); });
         });
@@ -6354,8 +6392,9 @@ var Pages = {
           '<input class="form-input" id="'+id+'" type="text" value="'+v+'" readonly ' +
           'style="background:#e9ecef;border-color:#ced4da;opacity:.85;cursor:default;user-select:all;color:#495057;flex:1">' +
           '<button type="button" class="btn btn-sm" style="white-space:nowrap;padding:2px 8px;font-size:12px" ' +
-          'onclick="var i=this.previousElementSibling;i.select();document.execCommand(\'copy\');this.textContent=\'Copied!\';var b=this;setTimeout(function(){b.textContent=\'Copy\';},1500)" ' +
-          'title="Copy to clipboard">Copy</button></div>';
+          'data-copied="' + esc(T('Copied!')) + '" data-copy="' + esc(T('Copy')) + '" ' +
+          'onclick="var i=this.previousElementSibling;i.select();document.execCommand(\'copy\');this.textContent=this.dataset.copied;var b=this;setTimeout(function(){b.textContent=b.dataset.copy;},1500)" ' +
+          'title="' + esc(T('Copy to clipboard')) + '">' + esc(T('Copy')) + '</button></div>';
       }
       var tp = (par.type === 'int' || par.type === 'number') ? 'number' : 'text';
       var ab = par.bounds ? ' data-bounds="'+esc(par.bounds)+'"' : '';
@@ -6926,7 +6965,7 @@ var Pages = {
         if (err && err.message === 'denied') {
           Modal.alert(T('Denied'), T('Write access required.'));
         } else {
-          Modal.alert('Error', 'Download failed. Please try again.');
+          Modal.alert(T('Error'), T('Download failed. Please try again.'));
         }
       });
     },
@@ -7214,7 +7253,7 @@ function init() {
 
   API.get('start_info_json', 10000)
     .done(function(data) {
-      if (!data) { Modal.alert('Error','Failed to load generator info.'); return; }
+      if (!data) { Modal.alert(T('Error'), T('Failed to load generator info.')); return; }
       S.startInfo   = data;
       S.writeAccess = data.write_access !== false;
 
@@ -7247,7 +7286,7 @@ function init() {
       }
     })
     .fail(function() {
-      $('.loader-text').text('Connection failed. Retrying\u2026');
+      $('.loader-text').text(T('Connection failed. Retrying\u2026'));
       setTimeout(init, 5000);
     });
 }

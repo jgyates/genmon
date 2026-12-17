@@ -281,7 +281,7 @@
       'text-anchor':'middle', 'dominant-baseline':'middle',
       fill:'#b91c1c', 'font-size':'16', 'font-weight':'700',
       'font-family':'system-ui, sans-serif'});
-    eT.textContent = 'E';
+    eT.textContent = this.opts.empty || 'E';
     svg.appendChild(eT);
 
     /* "F" label */
@@ -290,7 +290,7 @@
       'text-anchor':'middle', 'dominant-baseline':'middle',
       fill:'var(--gauge-fuel-f)', 'font-size':'16', 'font-weight':'700',
       'font-family':'system-ui, sans-serif'});
-    fT.textContent = 'F';
+    fT.textContent = this.opts.full || 'F';
     svg.appendChild(fT);
 
     /* Gas-pump icon (centred watermark) */
