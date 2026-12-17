@@ -148,6 +148,9 @@ function T(s, ctx, values) {
   }
   return _i18nFill(out, values);
 }
+/** T() for text with markup: the translation is escaped, then each {name}
+    is filled with the given HTML (a button name in bold, a file name). */
+function TH(s, html) { return _i18nFill(esc(T(s)), html); }
 /** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
 var I18nDebug = {
   debug: function(on) {
@@ -811,9 +814,9 @@ function _certDL(url, filename) {
     setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 200);
     /* Show post-download hint */
     if (st) {
-      st.innerHTML = '<span style="color:var(--green)">' + icon('check') +
-        '</span> <strong>' + filename + '</strong> saved to Downloads. ' +
-        'Now double-click it and follow the steps below.';
+      st.innerHTML = '<span style="color:var(--green)">' + icon('check') + '</span> ' +
+        TH('{file} saved to Downloads. Now double-click it and follow the steps below.',
+           {file: '<strong>' + esc(filename) + '</strong>'});
       st.style.display = '';
     }
   })['catch'](function() {
@@ -824,7 +827,7 @@ function _certDL(url, filename) {
       if (fb && ta) { ta.value = pem; fb.style.display = ''; }
     })['catch'](function(){
       if (st) {
-        st.innerHTML = icon('warning') + ' Could not download. Make sure the server is running with Local CA mode enabled.';
+        st.innerHTML = icon('warning') + ' ' + esc(T('Could not download. Make sure the server is running with Local CA mode enabled.'));
         st.style.display = '';
       }
     });
@@ -851,12 +854,15 @@ var NAV_ITEMS = [
 var Nav = {
   build: function(pages) {
     var showModbus = Store.get('showModbus', true);
+    var labels = {status: T('Dashboard'), maintenance: T('Maintenance'), outage: T('Outage'),
+      logs: T('Logs'), monitor: T('Monitor'), journal: T('Service Journal'), settings: T('Settings'),
+      addons: T('Add-Ons'), about: T('About')};
     var h = '';
     NAV_ITEMS.forEach(function(n) {
       if (!pages || pages[n.page] !== false) {
         if (n.id === 'registers' && !showModbus) return;
         h += '<a class="nav-item" href="#' + n.id + '" data-page="' + n.id + '">' +
-             icon(n.icon) + '<span>' + esc(n.label) + '</span></a>';
+             icon(n.icon) + '<span>' + esc(labels[n.id] || n.label) + '</span></a>';
       }
     });
     $('#nav-menu').html(h).on('click', '.nav-item', function(e) {
@@ -5117,22 +5123,25 @@ var Pages = {
                 }
                 h += '</div>';
 
-                /* Browser import wizard (localca only, shown when on HTTPS) */
+                /* Browser import wizard (localca only, shown when on HTTPS).
+                   Each step is one sentence; {name} is a button or menu name in bold. */
+                var bold = function(s) { return '<strong>' + esc(s) + '</strong>'; };
+                var FILE = '<code>genmon-ca.crt</code>', CA = esc('Genmon Local CA');
+                var dlBtn = bold(T('Download Certificate'));
+                var muted = '<p style="margin:.5em 0 0;font-size:.82rem;color:var(--text-muted)">';
                 h += '<div class="cert-import-wizard" id="cert-import-wizard" style="display:none">' +
-                  '<div class="cert-import-title">' + icon('download') + ' Import CA Certificate Into Your Browser</div>' +
+                  '<div class="cert-import-title">' + icon('download') + ' ' + esc(T('Import CA Certificate Into Your Browser')) + '</div>' +
                   '<div class="cert-step-warn" id="cert-save-first" style="display:none">' +
-                    icon('warning') + ' The CA certificate has not been generated yet. ' +
-                    '<strong>Save</strong> your settings and <strong>restart</strong> genmon first, ' +
-                    'then return here to download and import the certificate.</div>' +
+                    icon('warning') + ' ' + esc(T('The CA certificate has not been generated yet. Save your settings and restart genmon first, then return here to download and import the certificate.')) + '</div>' +
                   '<div class="cert-import-download" id="cert-dl-wrap">' +
-                  '<button type="button" class="btn btn-sm" id="cert-dl-crt" onclick="_certDL(\'/download/ca.crt\',\'genmon-ca.crt\')">'+icon('download')+' Download Certificate</button>' +
+                  '<button type="button" class="btn btn-sm" id="cert-dl-crt" onclick="_certDL(\'/download/ca.crt\',\'genmon-ca.crt\')">'+icon('download')+' ' + esc(T('Download Certificate')) + '</button>' +
                   '</div>' +
 
                   '<div id="cert-dl-status" style="display:none"></div>' +
                   '<div id="cert-pem-fallback" style="display:none">' +
-                  '<p style="margin:.5em 0 .3em;font-size:.85rem;color:var(--text-muted)">Download blocked? Copy the PEM text below and save it as a <code>.crt</code> file:</p>' +
+                  '<p style="margin:.5em 0 .3em;font-size:.85rem;color:var(--text-muted)">' + TH('Download blocked? Copy the PEM text below and save it as a {ext} file:', {ext: '<code>.crt</code>'}) + '</p>' +
                   '<textarea id="cert-pem-text" readonly rows="6" style="width:100%;font-size:.75rem;font-family:monospace;background:var(--input-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;resize:vertical"></textarea>' +
-                  '<button type="button" class="btn btn-sm" style="margin-top:.4em" onclick="var t=document.getElementById(\'cert-pem-text\');t.select();document.execCommand(\'copy\')">'+icon('clipboard')+' Copy</button>' +
+                  '<button type="button" class="btn btn-sm" style="margin-top:.4em" onclick="var t=document.getElementById(\'cert-pem-text\');t.select();document.execCommand(\'copy\')">'+icon('clipboard')+' ' + esc(T('Copy')) + '</button>' +
                   '</div>' +
                   '<div class="cert-import-tabs">' +
                   '<button type="button" class="cert-tab cert-tab-sel" data-tab="chrome">Windows (Chrome / Edge)</button>' +
@@ -5142,45 +5151,45 @@ var Pages = {
                   '<button type="button" class="cert-tab" data-tab="android">Android</button>' +
                   '</div>' +
                   '<div class="cert-tab-content" data-for="chrome">' +
-                  '<ol><li>Click <strong>Download Certificate</strong> above — a file named <code>genmon-ca.crt</code> will be saved to your Downloads folder.</li>' +
-                  '<li>Open your Downloads folder and <strong>double-click</strong> <code>genmon-ca.crt</code>.</li>' +
-                  '<li>Windows opens the <strong>Certificate Import Wizard</strong>. Choose <strong>Current User</strong>, click Next.</li>' +
-                  '<li>Select <strong>\u201cPlace all certificates in the following store\u201d</strong>, then click <strong>Browse</strong>.</li>' +
-                  '<li class="cert-step-warn">\u26a0\ufe0f <strong>Important:</strong> Do not use <em>Personal</em> or <em>Intermediate Certification Authorities</em> \u2014 neither will work!<br>Select <strong>Trusted Root Certification Authorities</strong> and click OK.</li>' +
-                  '<li>Click Next \u2192 Finish \u2192 click <strong>Yes</strong> on the security prompt.</li>' +
-                  '<li><strong>Close all Chrome windows</strong> completely (check the system tray too).</li>' +
-                  '<li class="cert-step-warn">\u26a0\ufe0f If you visited this page <em>before</em> importing the certificate, Chrome remembers a past warning. ' +
-                  'To clear it: click the <strong>Not secure</strong> badge \u2192 <strong>Site settings</strong> \u2192 <strong>Clear data</strong>, then close and reopen Chrome.</li>' +
-                  '<li>Reopen Chrome and navigate to this page \u2014 you should see no security warnings.</li></ol>' +
-                  '<p style="margin:.5em 0 0;font-size:.82rem;color:var(--text-muted)">To verify: <code>chrome://certificate-manager/</code> \u2192 Manage imported certificates from Windows.</p></div>' +
+                  '<ol><li>' + TH('Click {button} above \u2014 a file named {file} will be saved to your Downloads folder.', {button: dlBtn, file: FILE}) + '</li>' +
+                  '<li>' + TH('Open your Downloads folder and double-click {file}.', {file: FILE}) + '</li>' +
+                  '<li>' + TH('Windows opens the {wizard}. Choose {user}, click Next.', {wizard: bold(T('Certificate Import Wizard')), user: bold(T('Current User'))}) + '</li>' +
+                  '<li>' + TH('Select \u201c{option}\u201d, then click {browse}.', {option: bold(T('Place all certificates in the following store')), browse: bold(T('Browse'))}) + '</li>' +
+                  '<li class="cert-step-warn">\u26a0\ufe0f ' + TH('{important} Do not use {personal} or {intermediate} \u2014 neither will work!', {important: bold(T('Important:')), personal: '<em>' + esc(T('Personal')) + '</em>', intermediate: '<em>' + esc(T('Intermediate Certification Authorities')) + '</em>'}) +
+                  '<br>' + TH('Select {store} and click OK.', {store: bold(T('Trusted Root Certification Authorities'))}) + '</li>' +
+                  '<li>' + TH('Click Next \u2192 Finish \u2192 click {yes} on the security prompt.', {yes: bold(T('Yes'))}) + '</li>' +
+                  '<li><strong>' + esc(T('Close all Chrome windows completely (check the system tray too).')) + '</strong></li>' +
+                  '<li class="cert-step-warn">\u26a0\ufe0f ' + TH('If you visited this page before importing the certificate, Chrome remembers a past warning. To clear it: click the {badge} badge \u2192 {site} \u2192 {clear}, then close and reopen Chrome.', {badge: bold(T('Not secure')), site: bold(T('Site settings')), clear: bold(T('Clear data'))}) + '</li>' +
+                  '<li>' + esc(T('Reopen Chrome and navigate to this page \u2014 you should see no security warnings.')) + '</li></ol>' +
+                  muted + TH('To verify: {url} \u2192 Manage imported certificates from Windows.', {url: '<code>chrome://certificate-manager/</code>'}) + '</p></div>' +
                   '<div class="cert-tab-content" data-for="firefox" style="display:none">' +
-                  '<ol><li>Click this button \u2014 Firefox will open its import dialog directly:' +
-                  '<div style="margin:.5em 0"><button type="button" class="btn btn-sm" onclick="window.open(\'/import/ca.crt\',\'_self\')">'+icon('shield')+' Import into Firefox</button></div></li>' +
-                  '<li>Check <strong>\u201cTrust this CA to identify websites\u201d</strong> and click OK.</li>' +
-                  '<li>Refresh this page \u2014 you should see no security warnings.</li></ol>' +
-                  '<p style="margin:.5em 0 0;font-size:.82rem;color:var(--text-muted)">Firefox uses its own certificate store, separate from Windows.</p></div>' +
+                  '<ol><li>' + esc(T('Click this button \u2014 Firefox will open its import dialog directly:')) +
+                  '<div style="margin:.5em 0"><button type="button" class="btn btn-sm" onclick="window.open(\'/import/ca.crt\',\'_self\')">'+icon('shield')+' ' + esc(T('Import into Firefox')) + '</button></div></li>' +
+                  '<li>' + TH('Check \u201c{option}\u201d and click OK.', {option: bold(T('Trust this CA to identify websites'))}) + '</li>' +
+                  '<li>' + esc(T('Refresh this page \u2014 you should see no security warnings.')) + '</li></ol>' +
+                  muted + esc(T('Firefox uses its own certificate store, separate from Windows.')) + '</p></div>' +
                   '<div class="cert-tab-content" data-for="safari" style="display:none">' +
-                  '<ol><li>Click <strong>Download Certificate</strong> above to save the file.</li>' +
-                  '<li>Open Finder, go to your Downloads folder, and double-click <code>genmon-ca.crt</code> \u2014 it opens in <strong>Keychain Access</strong>.</li>' +
-                  '<li>In the list, find \u201cGenmon Local CA\u201d and double-click it.</li>' +
-                  '<li>Expand the <strong>Trust</strong> section, set <strong>When using this certificate</strong> to <strong>Always Trust</strong>, then close the window and enter your macOS password to confirm.</li>' +
-                  '<li>Quit and reopen your browser, then navigate to this page \u2014 you should see no security warnings.</li>' +
-                  '<li style="font-size:.85rem;color:var(--text-muted)">Chrome on macOS also uses the Keychain, so this covers both Safari and Chrome.</li></ol></div>' +
+                  '<ol><li>' + TH('Click {button} above to save the file.', {button: dlBtn}) + '</li>' +
+                  '<li>' + TH('Open Finder, go to your Downloads folder, and double-click {file} \u2014 it opens in {app}.', {file: FILE, app: bold(T('Keychain Access'))}) + '</li>' +
+                  '<li>' + TH('In the list, find \u201c{name}\u201d and double-click it.', {name: CA}) + '</li>' +
+                  '<li>' + TH('Expand the {trust} section, set {when} to {always}, then close the window and enter your macOS password to confirm.', {trust: bold(T('Trust')), when: bold(T('When using this certificate')), always: bold(T('Always Trust'))}) + '</li>' +
+                  '<li>' + esc(T('Quit and reopen your browser, then navigate to this page \u2014 you should see no security warnings.')) + '</li>' +
+                  '<li style="font-size:.85rem;color:var(--text-muted)">' + esc(T('Chrome on macOS also uses the Keychain, so this covers both Safari and Chrome.')) + '</li></ol></div>' +
                   '<div class="cert-tab-content" data-for="ios" style="display:none">' +
-                  '<ol><li>Open this page on your iOS device and tap <strong>Download Certificate</strong> above.</li>' +
-                  '<li>A prompt will say \u201cThis website is trying to download a configuration profile.\u201d Tap <strong>Allow</strong>.</li>' +
-                  '<li>Go to <strong>Settings \u2192 General \u2192 VPN & Device Management</strong> \u2192 tap the downloaded profile \u2192 <strong>Install</strong>.</li>' +
-                  '<li>Then go to <strong>Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings</strong>.</li>' +
-                  '<li>Enable the toggle for \u201cGenmon Local CA\u201d to grant full trust.</li>' +
-                  '<li>Open Safari and navigate to this page \u2014 you should see no security warnings.</li></ol></div>' +
+                  '<ol><li>' + TH('Open this page on your iOS device and tap {button} above.', {button: dlBtn}) + '</li>' +
+                  '<li>' + TH('A prompt will say \u201c{prompt}\u201d Tap {allow}.', {prompt: esc(T('This website is trying to download a configuration profile.')), allow: bold(T('Allow'))}) + '</li>' +
+                  '<li>' + TH('Go to {path} \u2192 tap the downloaded profile \u2192 {install}.', {path: bold(T('Settings \u2192 General \u2192 VPN & Device Management')), install: bold(T('Install'))}) + '</li>' +
+                  '<li>' + TH('Then go to {path}.', {path: bold(T('Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings'))}) + '</li>' +
+                  '<li>' + TH('Enable the toggle for \u201c{name}\u201d to grant full trust.', {name: CA}) + '</li>' +
+                  '<li>' + esc(T('Open Safari and navigate to this page \u2014 you should see no security warnings.')) + '</li></ol></div>' +
                   '<div class="cert-tab-content" data-for="android" style="display:none">' +
-                  '<ol><li>Open this page on your Android device and tap <strong>Download Certificate</strong> above.</li>' +
-                  '<li>If prompted, choose to download the file. Open your <strong>Downloads</strong> or <strong>Files</strong> app and tap <code>genmon-ca.crt</code>.</li>' +
-                  '<li>Android opens the <strong>Install Certificate</strong> screen. If the file does not open automatically, go to <strong>Settings \u2192 Security \u2192 Encryption & credentials \u2192 Install a certificate \u2192 CA certificate</strong>.</li>' +
-                  '<li>Tap <strong>Install anyway</strong> when warned about CA certificates.</li>' +
-                  '<li>You may need to confirm with your PIN, pattern, or fingerprint.</li>' +
-                  '<li>Open Chrome and navigate to this page \u2014 you should see no security warnings.</li></ol>' +
-                  '<p style="margin:.5em 0 0;font-size:.82rem;color:var(--text-muted)">Path may vary by Android version and manufacturer. Look under Security, Biometrics, or Credentials in Settings.</p></div>' +
+                  '<ol><li>' + TH('Open this page on your Android device and tap {button} above.', {button: dlBtn}) + '</li>' +
+                  '<li>' + TH('If prompted, choose to download the file. Open your {downloads} or {files} app and tap {file}.', {downloads: bold(T('Downloads')), files: bold(T('Files')), file: FILE}) + '</li>' +
+                  '<li>' + TH('Android opens the {screen} screen. If the file does not open automatically, go to {path}.', {screen: bold(T('Install Certificate')), path: bold(T('Settings \u2192 Security \u2192 Encryption & credentials \u2192 Install a certificate \u2192 CA certificate'))}) + '</li>' +
+                  '<li>' + TH('Tap {button} when warned about CA certificates.', {button: bold(T('Install anyway'))}) + '</li>' +
+                  '<li>' + esc(T('You may need to confirm with your PIN, pattern, or fingerprint.')) + '</li>' +
+                  '<li>' + esc(T('Open Chrome and navigate to this page \u2014 you should see no security warnings.')) + '</li></ol>' +
+                  muted + esc(T('Path may vary by Android version and manufacturer. Look under Security, Biometrics, or Credentials in Settings.')) + '</p></div>' +
                   '</div>'; /* .cert-import-wizard */
                 h += '</div>'; /* .cert-mode-wrap */
                 return; /* skip default formField */

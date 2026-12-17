@@ -85,7 +85,7 @@ def read_sources(repo_dir=REPO_DIR):
 USED_SKIP = {"genserv.py"}
 JS_STRING = r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\""
 T_FORMS = r"\{(?:\s*\w+\s*:\s*(?:" + JS_STRING + r")\s*,?)+\s*\}"
-T_CALL = re.compile(r"\bT\(\s*(" + T_FORMS + "|" + JS_STRING + r")")
+T_CALL = re.compile(r"\bTH?\(\s*(" + T_FORMS + "|" + JS_STRING + r")")
 T_FORM = re.compile(JS_STRING)
 
 
@@ -99,7 +99,7 @@ def read_used_sources(repo_dir=REPO_DIR):
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
         if rel.startswith("static/js/"):
-            # only the literals given to T(): T('Off'), T({one: '{n} entry', other: '{n} entries'})
+            # only the literals given to T() or TH(): T('Off'), T({one: '{n} entry', other: '{n} entries'})
             literals = []
             for m in T_CALL.finditer(text):
                 literals.extend(s[1:-1] for s in T_FORM.findall(m.group(1)))
