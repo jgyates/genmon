@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -94,6 +94,18 @@ eq(m.TV('12 A'), '12 A', 'TV unknown unit');
 eq(m.TV('Stopped'), 'Остановлен', 'TV value');
 eq(m.TV('Over 13 V'), 'Over 13 V', 'TV text with a number');
 eq(m.TV(5), 5, 'TV not a string');
+
+// fmtUnit(): the browser's own short time units
+m.set('en', {});
+eq(m.fmtUnit(24, 'hour'), '24h', 'fmtUnit en');
+m.set('ru', {});
+eq(m.fmtUnit(24, 'hour'), '24 ч', 'fmtUnit ru');
+
+// serverText(): whole server texts, and a known prefix with the tail as {error}
+m.set('ru', { 'Not receiving data.': 'Нет данных.', 'Error sending test email: {error}': 'Ошибка: {error}' });
+eq(m.serverText('Not receiving data.'), 'Нет данных.', 'serverText whole');
+eq(m.serverText('Error sending test email : timed out'), 'Ошибка: timed out', 'serverText prefix');
+eq(m.serverText('Something else'), 'Something else', 'serverText unknown');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
