@@ -590,18 +590,18 @@ var Modal = {
     }
   },
   alert: function(t, m) {
-    this.show(t, Modal.html('<p>' + (m && m._trusted ? m._html : esc(m)) + '</p>'), [{text:'OK',cls:'btn-primary',action:'close'}]);
+    this.show(t, Modal.html('<p>' + (m && m._trusted ? m._html : esc(m)) + '</p>'), [{text:T('OK'),cls:'btn-primary',action:'close'}]);
   },
   confirm: function(t, m, fn, cancelFn) {
     this.show(t, Modal.html('<p>' + (m && m._trusted ? m._html : esc(m)) + '</p>'), [
-      {text:'Cancel',action:'close'}, {text:'Confirm',cls:'btn-primary',action:'yes'}
+      {text:T('Cancel'),action:'close'}, {text:T('Confirm'),cls:'btn-primary',action:'yes'}
     ]).onAction(function(a) { if (a==='yes') { Modal.close(); if (fn) fn(); } else { if (cancelFn) cancelFn(); } });
   },
   prompt: function(t, label, def, fn) {
     this.show(t, Modal.html(
       '<div class="form-group"><label class="form-label" for="modal-input">' + esc(label) + '</label>' +
       '<input class="form-input" id="modal-input" value="' + esc(def||'') + '"></div>'),
-      [{text:'Cancel',action:'close'}, {text:'OK',cls:'btn-primary',action:'ok'}]
+      [{text:T('Cancel'),action:'close'}, {text:T('OK'),cls:'btn-primary',action:'ok'}]
     ).onAction(function(a, $m) {
       if (a==='ok') { var v=$m.find('#modal-input').val(); Modal.close(); if (fn) fn(v); }
     });
@@ -625,13 +625,13 @@ var Modal = {
       '<div class="restart-spinner"></div>' +
       '<p class="restart-msg">' + esc(msg || 'Settings saved. Service is restarting…') + '</p>' +
       (redirectMode
-        ? '<p class="restart-countdown">Redirecting to <b>' + esc(newUrl) + '</b> in <span id="restart-secs">' + secs + '</span>s…</p>'
-        : '<p class="restart-countdown">Waiting <span id="restart-secs">' + secs + '</span>s for service…</p>') +
+        ? '<p class="restart-countdown">' + T('Redirecting to {url} in {secs}s\u2026', {url: '<b>' + esc(newUrl) + '</b>', secs: '<span id="restart-secs">' + secs + '</span>'}) + '</p>'
+        : '<p class="restart-countdown">' + T('Waiting {secs}s for service\u2026', {secs: '<span id="restart-secs">' + secs + '</span>'}) + '</p>') +
       '<div class="restart-bar-track"><div class="restart-bar-fill" id="restart-bar"></div></div>' +
       '</div>';
     this._$ov.html(
       '<div class="modal restart-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-      '<div class="modal-header"><span id="modal-title">Restarting</span>' +
+      '<div class="modal-header"><span id="modal-title">' + esc(T('Restarting')) + '</span>' +
       '</div>' +
       '<div class="modal-body" tabindex="-1">' + body + '</div></div>'
     ).removeClass('hidden');
@@ -654,13 +654,12 @@ var Modal = {
           $('.restart-spinner').hide();
           var toHttps = (new URL(newUrl)).protocol === 'https:';
           var hint = toHttps
-            ? 'If you see a certificate warning, accept it and import the CA certificate from Settings.'
-            : 'Your browser may have cached the old HTTPS redirect. If the link does not work, ' +
-              'try an incognito/private window or clear your browser cache.';
+            ? T('If you see a certificate warning, accept it and import the CA certificate from Settings.')
+            : T('Your browser may have cached the old HTTPS redirect. If the link does not work, try an incognito/private window or clear your browser cache.');
           $('.restart-countdown').html(
             '<a href="' + esc(newUrl) + '" style="color:var(--accent);font-weight:600">' +
-            'Click here to open ' + esc(newUrl) + '</a><br>' +
-            '<span style="font-size:.85em;color:var(--text-muted)">' + hint + '</span>'
+            esc(T('Click here to open {url}', {url: newUrl})) + '</a><br>' +
+            '<span style="font-size:.85em;color:var(--text-muted)">' + esc(hint) + '</span>'
           );
           return;
         }
@@ -668,9 +667,9 @@ var Modal = {
           showedFallback = true;
           $('.restart-bar-track').hide();
           $('.restart-countdown').html(
-            'Service is taking longer than expected\u2026<br><br>' +
+            esc(T('Service is taking longer than expected\u2026')) + '<br><br>' +
             '<button class="btn btn-primary" onclick="location.reload()" ' +
-            'style="margin-top:8px">Reload Now</button>');
+            'style="margin-top:8px">' + esc(T('Reload Now')) + '</button>');
         }
         total += 10;
       }
@@ -1296,7 +1295,7 @@ var UI = {
     } else if (type === 'password') {
       var pwBounds = def[5] ? ' data-bounds="'+esc(def[5])+'"' : '';
       h += '<div class="pw-wrap"><input class="form-input" type="password" id="f_'+esc(name)+'" name="'+esc(name)+'" value="'+esc(value)+'"'+pwBounds+'>' +
-        '<button type="button" class="pw-toggle" tabindex="-1" title="Show/hide">' +
+        '<button type="button" class="pw-toggle" tabindex="-1" title="' + esc(T('Show/hide')) + '">' +
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>';
     } else if (type === 'readonly') {
       h += '<div class="ro-wrap" style="display:flex;align-items:center;gap:6px">' +
@@ -4514,7 +4513,7 @@ var Pages = {
         var c = '<div class="notif-card">' +
           '<div class="notif-card-top">' +
           '<input class="form-input n-email" type="email" name="notif_email" autocomplete="email" value="'+esc(r.email)+'" placeholder="email@example.com">' +
-          '<button class="btn btn-sm btn-danger n-del" title="Remove">&times;</button></div>' +
+          '<button class="btn btn-sm btn-danger n-del" title="'+esc(T('Remove'))+'" aria-label="'+esc(T('Remove'))+'">&times;</button></div>' +
           '<div class="notif-cats">';
         CATS.forEach(function(cat) {
           var checked = r.cats.indexOf(cat) >= 0 ? ' checked' : '';
@@ -4552,7 +4551,7 @@ var Pages = {
           $(this).find('.n-cat:checked').each(function(){ cats.push($(this).data('cat')); });
           parts.push(em+'='+cats.join(','));
         });
-        Modal.restart('Notification settings saved. Service is restarting\u2026');
+        Modal.restart(T('Notification settings saved. Service is restarting\u2026'));
         $.ajax({ url: CFG.baseUrl + 'setnotifications', method: 'POST',
           data: { setnotifications: parts.join('&') } });
         delete S.dirty['notifications'];
@@ -4890,8 +4889,8 @@ var Pages = {
       { id:'system',   label:'Monitor',        icon:'cpu' }
     ],
     render: function($c) {
-      $c.html('<h1 class="page-title">'+icon('settings')+' Settings</h1>' +
-        '<div id="set-wrap"><div class="text-muted text-center">Loading\u2026</div></div>');
+      $c.html('<h1 class="page-title">'+icon('settings')+' '+esc(T('Settings'))+'</h1>' +
+        '<div id="set-wrap"><div class="text-muted text-center">'+esc(T('Loading\u2026'))+'</div></div>');
       var self = this;
       API.get('settings', 12000).done(function(d){
         API.get('get_advanced_settings', 12000).done(function(adv){
@@ -4933,41 +4932,41 @@ var Pages = {
 
       /* Email sub-section definitions */
       var EMAIL_SUBS = [
-        { id:'email-smtp', toggle:'disablesmtp', label:'Outbound Email (SMTP)',
+        { id:'email-smtp', toggle:'disablesmtp', label:T('Outbound Email (SMTP)'),
           icon:'upload',
-          desc:'Configure an SMTP server to send email alerts and notifications.',
+          desc:T('Configure an SMTP server to send email alerts and notifications.'),
           fields:['email_account','email_pw','sender_account','sender_name','smtp_server','smtp_port','ssl_enabled','smtpauth_disable','tls_disable','ssl_verify_cert','use_html'] },
-        { id:'email-imap', toggle:'disableimap', label:'Inbound Email Commands (IMAP)',
+        { id:'email-imap', toggle:'disableimap', label:T('Inbound Email Commands (IMAP)'),
           icon:'download',
-          desc:'Allow genmon to receive and process commands via email.',
+          desc:T('Allow genmon to receive and process commands via email.'),
           fields:['imap_server','readonlyemailcommands','incoming_mail_folder','processed_mail_folder'] }
       ];
 
       /* Security sub-section definitions */
       var SEC_SUBS = [
-        { id:'sec-https',  parent:'usehttps', label:'HTTPS / SSL Encryption',
+        { id:'sec-https',  parent:'usehttps', label:T('HTTPS / SSL Encryption'),
           icon:'lock',
-          desc:'Encrypt all traffic between your browser and the server.',
+          desc:T('Encrypt all traffic between your browser and the server.'),
           fields:['cert_mode','certfile','keyfile'] },
-        { id:'sec-auth',   parent:'usehttps', label:'Password Authentication',
+        { id:'sec-auth',   parent:'usehttps', label:T('Password Authentication'),
           icon:'user',
-          desc:'Require a username and password to access the web interface. You can create a full-access admin account and an optional limited-rights account.',
+          desc:T('Require a username and password to access the web interface. You can create a full-access admin account and an optional limited-rights account.'),
           fields:['http_user','http_pass','http_user_ro','http_pass_ro'] },
-        { id:'sec-session', parent:'usehttps', label:'Session & Remember Me',
+        { id:'sec-session', parent:'usehttps', label:T('Session & Remember Me'),
           icon:'clock',
-          desc:'Set how many days the browser remembers your login. Set to 0 for a browser-session only \u2014 you\u2019ll be logged out when you close the browser.',
+          desc:T('Set how many days the browser remembers your login. Set to 0 for a browser-session only \u2014 you\u2019ll be logged out when you close the browser.'),
           fields:['remember_me_days'] },
-        { id:'sec-mfa',    parent:'usehttps', label:'Multi-Factor Authentication',
+        { id:'sec-mfa',    parent:'usehttps', label:T('Multi-Factor Authentication'),
           icon:'shield',
-          desc:'Add a second layer of security. After entering your password you\u2019ll need a code from an authenticator app (Google Authenticator, Authy, etc.). MFA applies to all accounts; passkeys and backup codes are admin-only.',
+          desc:T('Add a second layer of security. After entering your password you\u2019ll need a code from an authenticator app (Google Authenticator, Authy, etc.). MFA applies to all accounts; passkeys and backup codes are admin-only.'),
           fields:['usemfa','mfa_url','mfa_trust_extend','mfa_trust_days'] },
-        { id:'sec-passkey', parent:'usehttps', label:'Passkeys',
+        { id:'sec-passkey', parent:'usehttps', label:T('Passkeys'),
           icon:'lock',
-          desc:'Manage hardware security keys and biometric passkeys for passwordless login. Passkeys are only available for the admin account \u2014 the limited read-only account does not use MFA.',
+          desc:T('Manage hardware security keys and biometric passkeys for passwordless login. Passkeys are only available for the admin account \u2014 the limited read-only account does not use MFA.'),
           fields:[], custom: 'passkey' },
-        { id:'sec-backup',  parent:'usehttps', label:'Backup Codes',
+        { id:'sec-backup',  parent:'usehttps', label:T('Backup Codes'),
           icon:'archive',
-          desc:'Generate single-use recovery codes in case you lose access to your authenticator. Backup codes are only for the admin account.',
+          desc:T('Generate single-use recovery codes in case you lose access to your authenticator. Backup codes are only for the admin account.'),
           fields:[], custom: 'backup' }
       ];
 
@@ -4987,32 +4986,32 @@ var Pages = {
       var h = '<div class="set-toolbar">' +
         '<div class="set-search-wrap">' +
         btnIcon('search', 16) +
-        '<input class="set-search-input" id="set-search" type="search" aria-label="Search settings" placeholder="Search settings\u2026"></div>' +
+        '<input class="set-search-input" id="set-search" type="search" aria-label="'+esc(T('Search settings'))+'" placeholder="'+esc(T('Search settings\u2026'))+'"></div>' +
         '<button class="set-adv-btn'+(devMode?' set-adv-on':'')+' " id="set-adv-toggle">' +
-        btnIcon('advanced', 14) + ' Advanced</button></div>';
+        btnIcon('advanced', 14) + ' ' + esc(T('Advanced')) + '</button></div>';
 
       /* --- Category tabs (with icons) --- */
-      h += '<div class="set-cats" id="set-cats" role="tablist" aria-label="Settings sections">';
+      h += '<div class="set-cats" id="set-cats" role="tablist" aria-label="'+esc(T('Settings sections'))+'">';
       CATS.forEach(function(c, i) {
         var cnt = buckets[c.id] ? buckets[c.id].length : 0;
         var isActive = (i === 0);
         h += '<button class="set-cat'+(isActive?' active':'')+'" role="tab" id="'+_setTabId(c.id)+'" data-cat="'+c.id+'"' +
           ' aria-selected="'+(isActive?'true':'false')+'" aria-controls="'+_setPanelId(c.id)+'" tabindex="'+(isActive?'0':'-1')+'">' +
-          icon(c.icon) + '<span class="set-cat-label">'+esc(c.label)+'</span>' +
+          icon(c.icon) + '<span class="set-cat-label">'+esc(T(c.label))+'</span>' +
           '<span class="set-cat-count">'+cnt+'</span></button>';
         if (c.id === 'email') {
           h += '<button class="set-cat" role="tab" id="'+_setTabId('__notifications__')+'" data-cat="__notifications__"' +
             ' aria-selected="false" aria-controls="'+_setPanelId('__notifications__')+'" tabindex="-1">' +
-            icon('notifications') + '<span class="set-cat-label">Notifications</span></button>';
+            icon('notifications') + '<span class="set-cat-label">' + esc(T('Notifications')) + '</span></button>';
         }
       });
       /* Advanced & System Actions tabs (hidden unless dev mode) */
       h += '<button class="set-cat set-cat-adv'+(devMode?'':' hidden')+'" role="tab" id="'+_setTabId('__advanced__')+'" data-cat="__advanced__"' +
         ' aria-selected="false" aria-controls="'+_setPanelId('__advanced__')+'" tabindex="-1">' +
-        icon('advanced') + '<span class="set-cat-label">Advanced</span></button>';
+        icon('advanced') + '<span class="set-cat-label">' + esc(T('Advanced')) + '</span></button>';
       h += '<button class="set-cat set-cat-adv'+(devMode?'':' hidden')+'" role="tab" id="'+_setTabId('__sysactions__')+'" data-cat="__sysactions__"' +
         ' aria-selected="false" aria-controls="'+_setPanelId('__sysactions__')+'" tabindex="-1">' +
-        icon('power') + '<span class="set-cat-label">System Actions</span></button>';
+        icon('power') + '<span class="set-cat-label">' + esc(T('System Actions')) + '</span></button>';
       h += '</div>';
 
       /* --- Setting panels --- */
@@ -5023,8 +5022,8 @@ var Pages = {
           (isActive?'':' hidden')+' aria-labelledby="'+_setTabId(c.id)+'">';
         h += '<div class="set-panel-hdr">' +
           '<div class="set-panel-icon">'+icon(c.icon)+'</div>' +
-          '<div><h2 class="set-panel-title">'+esc(c.label)+'</h2>' +
-          '<div class="set-panel-sub">'+buckets[c.id].length+' settings</div></div></div>';
+          '<div><h2 class="set-panel-title">'+esc(T(c.label))+'</h2>' +
+          '<div class="set-panel-sub">'+esc(T({one: '{n} setting', other: '{n} settings'}, {n: buckets[c.id].length}))+'</div></div></div>';
         h += '<div class="set-panel-fields">';
         if (c.id === 'security') {
           /* --- Structured security panel --- */
@@ -5037,28 +5036,25 @@ var Pages = {
           /* Master toggle: usehttps */
           if (secMap['usehttps']) h += UI.formField('usehttps', secMap['usehttps'].def, secMap['usehttps'].def[3]);
           h += '<div class="set-url-warn" id="sec-url-warn" style="display:none">' +
-            '<strong>\u26A0 WARNING:</strong> After saving, your server address will change to:<br>' +
+            '<strong>\u26A0 '+esc(T('WARNING:'))+'</strong> '+esc(T('After saving, your server address will change to:'))+'<br>' +
             '<span id="sec-new-url"></span><br>' +
-            'The server will attempt to <strong>redirect you automatically</strong>. ' +
-            'If the certificate is not yet trusted, you may need to navigate to the new address manually.</div>';
+            esc(T('The server will attempt to redirect you automatically. If the certificate is not yet trusted, you may need to navigate to the new address manually.'))+'</div>';
           h += '<div class="set-sec-hint" id="sec-off-hint">' +
-            btnIcon('about',14) + ' Enable Webserver Security to configure HTTPS, password protection, and multi-factor authentication.</div>';
+            btnIcon('about',14) + ' ' + esc(T('Enable Webserver Security to configure HTTPS, password protection, and multi-factor authentication.')) + '</div>';
           /* Sub-sections */
           SEC_SUBS.forEach(function(sub) {
             h += '<div class="set-sec-group" id="'+sub.id+'">' +
               '<div class="set-sec-group-hdr">' + icon(sub.icon) +
               '<div><h3 class="set-sec-group-title">'+esc(sub.label)+'</h3>' +
-              '<div class="set-sec-group-desc">'+sub.desc+'</div></div></div>';
+              '<div class="set-sec-group-desc">'+esc(sub.desc)+'</div></div></div>';
             h += '<div class="set-sec-group-fields">';
             if (sub.id === 'sec-mfa') {
               h += '<div class="set-sec-hint mfa-pending-hint" id="mfa-pending-hint" style="display:none">' +
                 btnIcon('about',14) +
-                ' Save and restart with HTTPS enabled first. ' +
-                'You can configure MFA after the server is running securely.</div>';
+                ' ' + esc(T('Save and restart with HTTPS enabled first. You can configure MFA after the server is running securely.')) + '</div>';
               h += '<div class="set-sec-hint" id="mfa-auth-hint" style="display:none">' +
                 btnIcon('about',14) +
-                ' Set up a username and password first, save, and log in. ' +
-                'You can enable MFA after password authentication is active.</div>';
+                ' ' + esc(T('Set up a username and password first, save, and log in. You can enable MFA after password authentication is active.')) + '</div>';
             }
             sub.fields.forEach(function(fk) {
               if (!secMap[fk]) return;
@@ -5070,21 +5066,21 @@ var Pages = {
                 var certInfo = _certInfo;
 
                 var modes = [
-                  { val:'selfsigned', icon:'zap',    title:'Quick (Self-Signed)',
-                    desc:'Works immediately with no setup.',
-                    pro:'Zero config', con:'Browser warning on every visit' },
-                  { val:'localca',    icon:'shield', title:'Trusted Local CA',
-                    desc:'Generate a local CA you import into your browser once.',
-                    pro:'No browser warnings', con:'One-time import per device' },
-                  { val:'custom',     icon:'upload', title:'Your Own Certificate',
-                    desc:'Use a certificate you obtained elsewhere.',
-                    pro:'Full control', con:'Manual renewal required' }
+                  { val:'selfsigned', icon:'zap',    title:T('Quick (Self-Signed)'),
+                    desc:T('Works immediately with no setup.'),
+                    pro:T('Zero config'), con:T('Browser warning on every visit') },
+                  { val:'localca',    icon:'shield', title:T('Trusted Local CA'),
+                    desc:T('Generate a local CA you import into your browser once.'),
+                    pro:T('No browser warnings'), con:T('One-time import per device') },
+                  { val:'custom',     icon:'upload', title:T('Your Own Certificate'),
+                    desc:T('Use a certificate you obtained elsewhere.'),
+                    pro:T('Full control'), con:T('Manual renewal required') }
                 ];
                 if (!modes.some(function(m){ return m.val === curMode; })) curMode = 'selfsigned';
                 /* Real radio inputs (visually hidden) so the cards are keyboard
                    accessible: Tab into the group, arrow keys to change. */
                 h += '<div class="form-group setting-field cert-mode-wrap">' +
-                  '<div class="cert-mode-cards" id="f_cert_mode" role="radiogroup" aria-label="Certificate mode">';
+                  '<div class="cert-mode-cards" id="f_cert_mode" role="radiogroup" aria-label="'+esc(T('Certificate mode'))+'">';
                 modes.forEach(function(m) {
                   var isSel = m.val === curMode;
                   h += '<label class="cert-mode-card'+(isSel ? ' cert-mode-card-sel' : '')+'">' +
@@ -5103,20 +5099,20 @@ var Pages = {
                 /* Cert status info */
                 h += '<div class="cert-status" id="cert-status">';
                 if (curMode === 'selfsigned') {
-                  h += '<div class="cert-status-line">' + icon('about') + ' Ephemeral certificate \u2014 regenerated on each restart. Browsers will show a security warning.</div>';
+                  h += '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('Ephemeral certificate \u2014 regenerated on each restart. Browsers will show a security warning.')) + '</div>';
                 } else if (curMode === 'localca') {
                   if (certInfo.ca_created) {
-                    h += '<div class="cert-status-line">' + icon('check') + ' CA created: ' + esc(certInfo.ca_created) + '</div>';
+                    h += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('CA created: {date}', {date: certInfo.ca_created})) + '</div>';
                   }
                   if (certInfo.srv_expiry) {
-                    h += '<div class="cert-status-line">' + icon('check') + ' Server cert expires: ' + esc(certInfo.srv_expiry) + '</div>';
+                    h += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Server cert expires: {date}', {date: certInfo.srv_expiry})) + '</div>';
                   }
                   if (certInfo.san) {
                     h += '<div class="cert-status-line">' + icon('about') + ' SAN: ' + esc(certInfo.san) + '</div>';
                   }
                 } else if (curMode === 'custom') {
                   if (certInfo.expiry) {
-                    h += '<div class="cert-status-line">' + icon('check') + ' Certificate expires: ' + esc(certInfo.expiry) + '</div>';
+                    h += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Certificate expires: {date}', {date: certInfo.expiry})) + '</div>';
                   }
                 }
                 h += '</div>';
@@ -5205,63 +5201,63 @@ var Pages = {
                     '<div class="mfa-enrolled-header">' +
                     '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' +
                     '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>' +
-                    '<span>MFA is active</span></div>' +
-                    '<div class="mfa-enrolled-hint">Your authenticator app is configured. The QR code is hidden for security.</div>';
+                    '<span>' + esc(T('MFA is active')) + '</span></div>' +
+                    '<div class="mfa-enrolled-hint">' + esc(T('Your authenticator app is configured. The QR code is hidden for security.')) + '</div>';
 
                   /* Method status badges */
                   h += '<div class="mfa-methods">' +
                     '<div class="mfa-method mfa-method-ok">' +
                     '<span class="mfa-method-icon">\u2713</span>' +
-                    '<div><strong>Authenticator App</strong><span class="mfa-method-note">Required \u2014 always active</span></div></div>';
+                    '<div><strong>' + esc(T('Authenticator App')) + '</strong><span class="mfa-method-note">' + esc(T('Required \u2014 always active')) + '</span></div></div>';
 
                   h += '<div class="mfa-method ' + (emailOk ? 'mfa-method-ok' : 'mfa-method-off') + '">' +
                     '<span class="mfa-method-icon">' + (emailOk ? '\u2713' : '\u2014') + '</span>' +
-                    '<div><strong>Email One-Time Code</strong>' +
+                    '<div><strong>' + esc(T('Email One-Time Code')) + '</strong>' +
                     '<span class="mfa-method-note">' +
-                    (emailOk ? 'Available \u2014 send a code to your email at login'
-                             : 'Not configured \u2014 set up email in the Communication tab to enable') +
+                    esc(emailOk ? T('Available \u2014 send a code to your email at login')
+                                : T('Not configured \u2014 set up email in the Email tab to enable')) +
                     '</span></div></div>';
 
                   if (isSecure) {
                     h += '<div class="mfa-method mfa-method-opt" id="mfa-badge-passkey">' +
                       '<span class="mfa-method-icon">\u2022</span>' +
-                      '<div><strong>Passkeys</strong><span class="mfa-method-note">Available for admin account \u2014 manage in the Passkeys section below</span></div></div>' +
+                      '<div><strong>' + esc(T('Passkeys')) + '</strong><span class="mfa-method-note">' + esc(T('Available for admin account \u2014 manage in the Passkeys section below')) + '</span></div></div>' +
                       '<div class="mfa-method mfa-method-opt" id="mfa-badge-backup">' +
                       '<span class="mfa-method-icon">\u2022</span>' +
-                      '<div><strong>Backup Codes</strong><span class="mfa-method-note">Available for admin account \u2014 generate in the Backup Codes section below</span></div></div>';
+                      '<div><strong>' + esc(T('Backup Codes')) + '</strong><span class="mfa-method-note">' + esc(T('Available for admin account \u2014 generate in the Backup Codes section below')) + '</span></div></div>';
                   }
                   h += '</div>'; /* .mfa-methods */
 
                   h += '<div class="mfa-enrolled-reset-hint">' + icon('about') +
-                    ' To reset your authenticator, disable MFA, save, then re-enable it. A new QR code will be generated automatically.</div>' +
+                    ' ' + esc(T('To reset your authenticator, disable MFA, save, then re-enable it. A new QR code will be generated automatically.')) + '</div>' +
                     '</div>'; /* .mfa-enrolled-status */
 
                 } else if (url) {
                   /* ─── First-time setup / re-enrollment ─── */
                   h += '<div class="mfa-setup-intro">' +
-                    '<div class="mfa-setup-intro-title">' + icon('shield') + ' Setting up Multi-Factor Authentication</div>' +
-                    '<p>You\u2019ll need an authenticator app to get started. This is the only <strong>required</strong> step.</p>' +
+                    '<div class="mfa-setup-intro-title">' + icon('shield') + ' ' + esc(T('Setting up Multi-Factor Authentication')) + '</div>' +
+                    '<p>' + esc(T('You\u2019ll need an authenticator app to get started. This is the only required step.')) + '</p>' +
                     '<div class="mfa-methods mfa-methods-preview">' +
                     '<div class="mfa-method mfa-method-req">' +
                     '<span class="mfa-method-icon">\u2022</span>' +
-                    '<div><strong>Authenticator App</strong><span class="mfa-method-note">Required \u2014 Google Authenticator, Authy, Microsoft Authenticator, etc.</span></div></div>' +
+                    '<div><strong>' + esc(T('Authenticator App')) + '</strong><span class="mfa-method-note">' + esc(T('Required \u2014 Google Authenticator, Authy, Microsoft Authenticator, etc.')) + '</span></div></div>' +
                     '<div class="mfa-method ' + (emailOk ? 'mfa-method-opt' : 'mfa-method-off') + '">' +
                     '<span class="mfa-method-icon">\u2022</span>' +
-                    '<div><strong>Email One-Time Code</strong><span class="mfa-method-note">' +
-                    (emailOk ? 'Optional \u2014 email is configured, you can use it as a fallback at login'
-                             : 'Unavailable \u2014 configure email in the Communication tab first') +
+                    '<div><strong>' + esc(T('Email One-Time Code')) + '</strong><span class="mfa-method-note">' +
+                    esc(emailOk ? T('Optional \u2014 email is configured, you can use it as a fallback at login')
+                                : T('Unavailable \u2014 configure email in the Email tab first')) +
                     '</span></div></div>' +
                     '<div class="mfa-method ' + (isSecure ? 'mfa-method-opt' : 'mfa-method-off') + '">' +
                     '<span class="mfa-method-icon">\u2022</span>' +
-                    '<div><strong>Passkeys</strong><span class="mfa-method-note">' +
-                    (isSecure ? 'Optional \u2014 admin account only, configure after setup in the Passkeys section'
-                              : 'Requires HTTPS') +
+                    '<div><strong>' + esc(T('Passkeys')) + '</strong><span class="mfa-method-note">' +
+                    esc(isSecure ? T('Optional \u2014 admin account only, configure after setup in the Passkeys section')
+                                 : T('Requires HTTPS')) +
                     '</span></div></div>' +
                     '<div class="mfa-method ' + (isSecure ? 'mfa-method-opt' : 'mfa-method-off') + '">' +
                     '<span class="mfa-method-icon">\u2022</span>' +
-                    '<div><strong>Backup Codes</strong><span class="mfa-method-note">' +
-                    (isSecure ? 'Optional \u2014 admin account only, generate after setup in the Backup Codes section'
-                              : 'Requires HTTPS') +
+                    '<div><strong>' + esc(T('Backup Codes')) + '</strong><span class="mfa-method-note">' +
+                    esc(isSecure ? T('Optional \u2014 admin account only, generate after setup in the Backup Codes section')
+                                 : T('Requires HTTPS')) +
                     '</span></div></div>' +
                     '</div></div>';
 
@@ -5269,22 +5265,21 @@ var Pages = {
                     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                     '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>' +
                     '<rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>' +
-                    '<span>Step 1 \u2014 Scan with your authenticator app</span></div>' +
+                    '<span>' + esc(T('Step 1 \u2014 Scan with your authenticator app')) + '</span></div>' +
                     '<div class="mfa-qr-frame"><div id="mfa-qr-target" data-qr="'+esc(url)+'"></div></div>' +
-                    '<details class="mfa-qr-details"><summary>Can\u2019t scan? Copy the key</summary>' +
+                    '<details class="mfa-qr-details"><summary>' + esc(T('Can\u2019t scan? Copy the key')) + '</summary>' +
                     '<code class="mfa-qr-uri">'+esc(url)+'</code></details>' +
                     '<div class="mfa-verify-section">' +
-                    '<div class="mfa-verify-header">Step 2 \u2014 Enter the code from your app to verify</div>' +
+                    '<div class="mfa-verify-header">' + esc(T('Step 2 \u2014 Enter the code from your app to verify')) + '</div>' +
                     '<div class="mfa-verify-row">' +
                     '<input id="mfa-verify-code" type="text" maxlength="6" pattern="[0-9]*" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" class="mfa-verify-input">' +
-                    '<button type="button" id="mfa-verify-btn" class="mfa-verify-btn">Verify</button>' +
+                    '<button type="button" id="mfa-verify-btn" class="mfa-verify-btn">' + esc(T('Verify')) + '</button>' +
                     '</div>' +
                     '<div id="mfa-verify-status" class="mfa-verify-status"></div>' +
                     '</div>';
 
                 } else {
-                  h += '<div class="mfa-qr-hint">Enable HTTPS, save, and restart before configuring MFA. ' +
-                    'The authenticator secret cannot be displayed over an unencrypted connection.</div>';
+                  h += '<div class="mfa-qr-hint">' + esc(T('Enable HTTPS, save, and restart before configuring MFA. The authenticator secret cannot be displayed over an unencrypted connection.')) + '</div>';
                 }
                 h += '</div></div>';
               } else {
@@ -5294,18 +5289,18 @@ var Pages = {
             /* Custom UI for passkey management */
             if (sub.custom === 'passkey') {
               h += '<div id="passkey-manage">' +
-                '<div id="passkey-list" class="passkey-list"><em>Loading\u2026</em></div>' +
-                '<button type="button" class="btn btn-sm" id="passkey-register-btn">' + icon('plus') + ' Register New Passkey</button>' +
+                '<div id="passkey-list" class="passkey-list"><em>' + esc(T('Loading\u2026')) + '</em></div>' +
+                '<button type="button" class="btn btn-sm" id="passkey-register-btn">' + icon('plus') + ' ' + esc(T('Register New Passkey')) + '</button>' +
                 '</div>';
             }
             /* Custom UI for backup code management */
             if (sub.custom === 'backup') {
               h += '<div id="backup-manage">' +
-                '<div id="backup-status" class="backup-status"><em>Loading\u2026</em></div>' +
-                '<button type="button" class="btn btn-sm" id="backup-generate-btn">' + icon('refresh') + ' Generate New Codes</button>' +
+                '<div id="backup-status" class="backup-status"><em>' + esc(T('Loading\u2026')) + '</em></div>' +
+                '<button type="button" class="btn btn-sm" id="backup-generate-btn">' + icon('refresh') + ' ' + esc(T('Generate New Codes')) + '</button>' +
                 '<div id="backup-codes-display" style="display:none">' +
                 '<pre id="backup-codes-text" class="backup-codes-text"></pre>' +
-                '<button type="button" class="btn btn-sm" id="backup-print-btn">Print</button>' +
+                '<button type="button" class="btn btn-sm" id="backup-print-btn">' + esc(T('Print')) + '</button>' +
                 '</div>' +
                 '</div>';
             }
@@ -5321,7 +5316,7 @@ var Pages = {
             h += '<div class="set-sec-group" id="'+sub.id+'">' +
               '<div class="set-sec-group-hdr">' + icon(sub.icon) +
               '<div><h3 class="set-sec-group-title">'+esc(sub.label)+'</h3>' +
-              '<div class="set-sec-group-desc">'+sub.desc+'</div></div></div>';
+              '<div class="set-sec-group-desc">'+esc(sub.desc)+'</div></div></div>';
             h += '<div class="set-sec-group-fields">';
             sub.fields.forEach(function(fk) {
               if (!emlMap[fk]) return;
@@ -5331,7 +5326,7 @@ var Pages = {
             /* Test button for SMTP sub-section */
             if (sub.id === 'email-smtp') {
               h += '<button class="btn btn-outline btn-sm" id="test-email-btn" style="margin-top:10px">' +
-                btnIcon('mail') + ' Test Sending Email</button>';
+                btnIcon('mail') + ' ' + esc(T('Test Sending Email')) + '</button>';
             }
             h += '</div>';
           });
@@ -5349,7 +5344,7 @@ var Pages = {
             '<div class="form-hint">' + esc(T('Show the Modbus registers page in the navigation menu')) + '</div></div>';
         }
         /* Save bar at bottom of each category panel */
-        h += '<div class="set-save-bar"><button class="btn btn-success set-save-cat">'+btnIcon('save')+' Save Settings</button></div>';
+        h += '<div class="set-save-bar"><button class="btn btn-success set-save-cat">'+btnIcon('save')+' '+esc(T('Save Settings'))+'</button></div>';
         h += '</div></div>';
       });
 
@@ -5358,9 +5353,9 @@ var Pages = {
       h += '<div class="set-panel set-panel-adv'+(devMode?'':' hidden')+'" role="tabpanel" id="'+_setPanelId('__advanced__')+'" data-cat="__advanced__" hidden aria-labelledby="'+_setTabId('__advanced__')+'">';
       h += '<div class="set-panel-hdr">' +
         '<div class="set-panel-icon">'+icon('advanced')+'</div>' +
-        '<div><h2 class="set-panel-title">Advanced Settings</h2>' +
-        '<div class="set-panel-sub">For experienced users only</div></div></div>';
-      h += '<div class="badge badge-warning mb-2">'+btnIcon('warning',14)+' Changing these settings may break your system. Proceed with caution.</div>';
+        '<div><h2 class="set-panel-title">'+esc(T('Advanced Settings'))+'</h2>' +
+        '<div class="set-panel-sub">'+esc(T('For experienced users only'))+'</div></div></div>';
+      h += '<div class="badge badge-warning mb-2">'+btnIcon('warning',14)+' '+esc(T('Changing these settings may break your system. Proceed with caution.'))+'</div>';
       if (advData && typeof advData === 'object') {
         var advSorted = [];
         for (var ak in advData) { if (advData.hasOwnProperty(ak) && Array.isArray(advData[ak])) advSorted.push({key:ak, def:advData[ak], order:advData[ak][2]||0}); }
@@ -5368,9 +5363,9 @@ var Pages = {
         h += '<div class="set-panel-fields" id="adv-form">';
         advSorted.forEach(function(s){ h += UI.formField(s.key, s.def, s.def[3]); });
         h += '</div>';
-        h += '<div class="set-save-bar"><button class="btn btn-success" id="adv-save">'+btnIcon('save')+' Save Settings</button></div>';
+        h += '<div class="set-save-bar"><button class="btn btn-success" id="adv-save">'+btnIcon('save')+' '+esc(T('Save Settings'))+'</button></div>';
       } else {
-        h += '<div class="text-muted">No advanced settings available.</div>';
+        h += '<div class="text-muted">'+esc(T('No advanced settings available.'))+'</div>';
       }
       h += '</div>';
 
@@ -5378,31 +5373,31 @@ var Pages = {
       h += '<div class="set-panel set-panel-adv'+(devMode?'':' hidden')+'" role="tabpanel" id="'+_setPanelId('__sysactions__')+'" data-cat="__sysactions__" hidden aria-labelledby="'+_setTabId('__sysactions__')+'">';
       h += '<div class="set-panel-hdr">' +
         '<div class="set-panel-icon">'+icon('power')+'</div>' +
-        '<div><h2 class="set-panel-title">System Actions</h2>' +
-        '<div class="set-panel-sub">Control the running system</div></div></div>';
-      h += '<div class="badge badge-warning mb-2">'+btnIcon('warning',14)+' These actions affect the running system.</div>';
+        '<div><h2 class="set-panel-title">'+esc(T('System Actions'))+'</h2>' +
+        '<div class="set-panel-sub">'+esc(T('Control the running system'))+'</div></div></div>';
+      h += '<div class="badge badge-warning mb-2">'+btnIcon('warning',14)+' '+esc(T('These actions affect the running system.'))+'</div>';
       h += '<div class="btn-group flex-wrap" style="gap:8px;margin-top:12px">' +
-        '<button class="btn btn-outline btn-sm" data-sys="restart">'+btnIcon('refresh')+' Restart Service</button>' +
-        '<button class="btn btn-outline btn-sm" data-sys="stop">'+btnIcon('stop')+' Stop Service</button>' +
-        '<button class="btn btn-danger btn-sm" data-sys="reboot">'+btnIcon('power')+' Reboot System</button>' +
-        '<button class="btn btn-danger btn-sm" data-sys="shutdown">'+btnIcon('power')+' Shutdown System</button></div>';
+        '<button class="btn btn-outline btn-sm" data-sys="restart">'+btnIcon('refresh')+' '+esc(T('Restart Service'))+'</button>' +
+        '<button class="btn btn-outline btn-sm" data-sys="stop">'+btnIcon('stop')+' '+esc(T('Stop Service'))+'</button>' +
+        '<button class="btn btn-danger btn-sm" data-sys="reboot">'+btnIcon('power')+' '+esc(T('Reboot System'))+'</button>' +
+        '<button class="btn btn-danger btn-sm" data-sys="shutdown">'+btnIcon('power')+' '+esc(T('Shutdown System'))+'</button></div>';
       h += '</div>';
 
       /* --- Notifications panel --- */
       var NOTIF_CATS = ['outage','error','warn','info','software_update','fuel'];
-      var NOTIF_CAT_LABELS = {outage:'Outage',error:'Error',warn:'Warning',info:'Info',software_update:'Updates',fuel:'Fuel'};
+      var NOTIF_CAT_LABELS = {outage:T('Outage'),error:T('Error'),warn:T('Warning'),info:T('Info'),software_update:T('Updates'),fuel:T('Fuel')};
       var notifData = self._notifData;
 
       function _notifRecipientCard(r) {
         var c = '<div class="notif-card">' +
           '<div class="notif-card-top">' +
           '<input class="form-input n-email" type="email" name="notif_email" autocomplete="email" value="'+esc(r.email)+'" placeholder="email@example.com">' +
-          '<button class="btn btn-sm btn-danger n-del" title="Remove">&times;</button></div>' +
+          '<button class="btn btn-sm btn-danger n-del" title="'+esc(T('Remove'))+'" aria-label="'+esc(T('Remove'))+'">&times;</button></div>' +
           '<div class="notif-cats">';
         NOTIF_CATS.forEach(function(cat) {
           var checked = r.cats.indexOf(cat) >= 0 ? ' checked' : '';
           c += '<label class="notif-cat-label"><input type="checkbox" class="n-cat sr-only" data-cat="'+esc(cat)+'"'+checked+'>' +
-            '<span class="notif-cat-chip">'+(NOTIF_CAT_LABELS[cat]||cat)+'</span></label>';
+            '<span class="notif-cat-chip">'+esc(NOTIF_CAT_LABELS[cat]||cat)+'</span></label>';
         });
         c += '</div></div>';
         return c;
@@ -5411,9 +5406,9 @@ var Pages = {
       h += '<div class="set-panel" role="tabpanel" id="'+_setPanelId('__notifications__')+'" data-cat="__notifications__" hidden aria-labelledby="'+_setTabId('__notifications__')+'">';
       h += '<div class="set-panel-hdr">' +
         '<div class="set-panel-icon">'+icon('notifications')+'</div>' +
-        '<div><h2 class="set-panel-title">Notifications</h2>' +
-        '<div class="set-panel-sub">Email recipients &amp; categories</div></div></div>';
-      h += '<div class="card"><div class="card-header">' + icon('mail') + ' Email Recipients</div><div class="card-body">';
+        '<div><h2 class="set-panel-title">'+esc(T('Notifications'))+'</h2>' +
+        '<div class="set-panel-sub">'+esc(T('Email recipients & categories'))+'</div></div></div>';
+      h += '<div class="card"><div class="card-header">' + icon('mail') + ' ' + esc(T('Email Recipients')) + '</div><div class="card-body">';
       h += '<div id="notif-list" class="notif-list">';
       if (notifData) {
         var sorted = [];
@@ -5428,8 +5423,8 @@ var Pages = {
       }
       h += '</div>' +
         '<div class="form-actions" style="border:none;margin-top:12px">' +
-        '<button class="btn btn-sm btn-outline" id="n-add">'+btnIcon('plus')+' Add Recipient</button></div></div></div>';
-      h += '<div class="set-save-bar"><button class="btn btn-success" id="n-save">'+btnIcon('save')+' Save Settings</button></div>';
+        '<button class="btn btn-sm btn-outline" id="n-add">'+btnIcon('plus')+' '+esc(T('Add Recipient'))+'</button></div></div></div>';
+      h += '<div class="set-save-bar"><button class="btn btn-success" id="n-save">'+btnIcon('save')+' '+esc(T('Save Settings'))+'</button></div>';
       h += '</div>';
       h += '</div>'; /* close #set-panels */
 
@@ -5468,8 +5463,8 @@ var Pages = {
           _syncSetTabs(cat);
         }
         if (_isTabDirty(activeCat)) {
-          Modal.confirm('Unsaved Changes',
-            'You have unsaved changes. Leave without saving?',
+          Modal.confirm(T('Unsaved Changes'),
+            T('You have unsaved changes. Leave without saving?'),
             doSwitch);
           return;
         }
@@ -5548,9 +5543,10 @@ var Pages = {
           var $first = $('.set-cat:not(.set-cat-adv)').first();
           _syncSetTabs($first.data('cat'));
         } else {
-          Modal.confirm('Enable Advanced Settings',
-            Modal.html('<strong>'+btnIcon('warning',16)+' Warning:</strong> Advanced settings are intended for experienced users. ' +
-            'Incorrect changes can break your system.<br><br>Enable Advanced Settings?'),
+          Modal.confirm(T('Enable Advanced Settings'),
+            Modal.html('<strong>'+btnIcon('warning',16)+' '+esc(T('Warning:'))+'</strong> ' +
+            esc(T('Advanced settings are intended for experienced users. Incorrect changes can break your system.')) +
+            '<br><br>'+esc(T('Enable Advanced Settings?'))),
             function() {
               Store.set('devMode', true);
               Store._flush();
@@ -5636,21 +5632,21 @@ var Pages = {
           var ci = _certInfo || {};
           var sh = '';
           if (certMode === 'selfsigned') {
-            sh = '<div class="cert-status-line">' + icon('about') + ' Ephemeral certificate \u2014 regenerated on each restart. Browsers will show a security warning.</div>';
+            sh = '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('Ephemeral certificate \u2014 regenerated on each restart. Browsers will show a security warning.')) + '</div>';
           } else if (certMode === 'localca') {
             if (ci.mode === 'localca') {
-              if (ci.ca_created) sh += '<div class="cert-status-line">' + icon('check') + ' CA created: ' + esc(ci.ca_created) + '</div>';
-              if (ci.srv_expiry) sh += '<div class="cert-status-line">' + icon('check') + ' Server cert expires: ' + esc(ci.srv_expiry) + '</div>';
+              if (ci.ca_created) sh += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('CA created: {date}', {date: ci.ca_created})) + '</div>';
+              if (ci.srv_expiry) sh += '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Server cert expires: {date}', {date: ci.srv_expiry})) + '</div>';
               if (ci.san) sh += '<div class="cert-status-line">' + icon('about') + ' SAN: ' + esc(ci.san) + '</div>';
             }
             if (!sh && location.protocol === 'https:')
-              sh = '<div class="cert-status-line">' + icon('check') + ' Local CA is active. Download the certificate below to import it into your browser.</div>';
-            if (!sh) sh = '<div class="cert-status-line">' + icon('about') + ' Local CA will be generated when you save and restart.</div>';
+              sh = '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Local CA is active. Download the certificate below to import it into your browser.')) + '</div>';
+            if (!sh) sh = '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('Local CA will be generated when you save and restart.')) + '</div>';
           } else if (certMode === 'custom') {
             if (ci.mode === 'custom' && ci.expiry) {
-              sh = '<div class="cert-status-line">' + icon('check') + ' Certificate expires: ' + esc(ci.expiry) + '</div>';
+              sh = '<div class="cert-status-line">' + icon('check') + ' ' + esc(T('Certificate expires: {date}', {date: ci.expiry})) + '</div>';
             } else {
-              sh = '<div class="cert-status-line">' + icon('about') + ' Provide your certificate and key file paths below.</div>';
+              sh = '<div class="cert-status-line">' + icon('about') + ' ' + esc(T('Provide your certificate and key file paths below.')) + '</div>';
             }
           }
           $certStatus.html(sh);
@@ -5883,7 +5879,7 @@ var Pages = {
         var code = ($w.find('#mfa-verify-code').val() || '').replace(/\s/g, '');
         var $status = $w.find('#mfa-verify-status');
         if (code.length !== 6 || !/^\d{6}$/.test(code)) {
-          $status.html('<span class="mfa-verify-fail">\u2717 Enter a 6-digit code</span>');
+          $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(T('Enter a 6-digit code')) + '</span>');
           return;
         }
         var $btn = $w.find('#mfa-verify-btn').prop('disabled', true);
@@ -5893,12 +5889,12 @@ var Pages = {
           if (r.status === 'ok') {
             _mfaVerified = true;
             _mfaEnrolled = true;
-            $status.html('<span class="mfa-verify-ok">\u2713 Authenticator verified \u2014 you can now save.</span>');
+            $status.html('<span class="mfa-verify-ok">\u2713 ' + esc(T('Authenticator verified \u2014 you can now save.')) + '</span>');
           } else {
-            $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(r.msg || 'Verification failed') + '</span>');
+            $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(r.msg || T('Verification failed')) + '</span>');
           }
         }).fail(function() {
-          $status.html('<span class="mfa-verify-fail">\u2717 Server error during verification.</span>');
+          $status.html('<span class="mfa-verify-fail">\u2717 ' + esc(T('Server error during verification.')) + '</span>');
         }).always(function() { $btn.prop('disabled', false); });
       });
       /* Also verify on Enter key in the input */
@@ -5933,7 +5929,7 @@ var Pages = {
         if (!$list.length) return;
         $.getJSON('/passkey/list').done(function(d) {
           if (!d.passkeys || !d.passkeys.length) {
-            $list.html('<em>No passkeys registered.</em>');
+            $list.html('<em>' + esc(T('No passkeys registered.')) + '</em>');
             return;
           }
           var $badge = $w.find('#mfa-badge-passkey');
@@ -5942,17 +5938,17 @@ var Pages = {
           d.passkeys.forEach(function(pk) {
             html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:.35rem 0">' +
               '<span>' + esc(pk.name) + '</span>' +
-              '<button type="button" class="btn btn-sm btn-danger passkey-del" style="margin-left:1rem" data-id="' + esc(pk.credential_id) + '">Delete</button></div>';
+              '<button type="button" class="btn btn-sm btn-danger passkey-del" style="margin-left:1rem" data-id="' + esc(pk.credential_id) + '">' + esc(T('Delete')) + '</button></div>';
           });
           $list.html(html);
-        }).fail(function() { $list.html('<em>Could not load passkeys.</em>'); });
+        }).fail(function() { $list.html('<em>' + esc(T('Could not load passkeys.')) + '</em>'); });
       }
       if (_origMfa || _mfaEnrolled) { loadPasskeys(); }
       $w.on('click', '#passkey-register-btn', function() {
         var btn = this; btn.disabled = true;
         var h = location.hostname;
         if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.indexOf(':') !== -1) {
-          alert('Passkeys require a hostname (e.g. https://generac), not an IP address (' + h + '). Add a DNS or hosts entry for your generator.');
+          alert(T('Passkeys require a hostname (e.g. https://generac), not an IP address ({address}). Add a DNS or hosts entry for your generator.', {address: h}));
           btn.disabled = false; return;
         }
         $.post('/passkey/register/begin').done(function(opts) {
@@ -5974,14 +5970,14 @@ var Pages = {
             return $.ajax({url:'/passkey/register/complete', method:'POST', contentType:'application/json', data:body});
           }).then(function(d) {
             if (d.status === 'ok') { loadPasskeys(); }
-            else alert(d.error || 'Registration failed');
+            else alert(d.error || T('Registration failed'));
             btn.disabled = false;
           })['catch'](function(e) { console.error(e); btn.disabled = false; });
-        }).fail(function() { alert('Failed to start registration'); btn.disabled = false; });
+        }).fail(function() { alert(T('Failed to start registration')); btn.disabled = false; });
       });
       $w.on('click', '.passkey-del', function() {
         var credId = $(this).data('id');
-        Modal.confirm('Delete Passkey', 'Remove this passkey?', function() {
+        Modal.confirm(T('Delete Passkey'), T('Remove this passkey?'), function() {
           $.ajax({url:'/passkey/delete', method:'POST', contentType:'application/json',
             data: JSON.stringify({credential_id: credId})
           }).done(function() { loadPasskeys(); });
@@ -5996,20 +5992,20 @@ var Pages = {
         if (!$s.length) return;
         $.getJSON('/backup_codes/count').done(function(d) {
           if (d.count > 0) {
-            $s.html('You have <strong>' + d.count + '</strong> backup codes remaining.');
+            $s.html(esc(T({one: 'You have {n} backup code remaining.', other: 'You have {n} backup codes remaining.'}, {n: d.count})));
             var $badge = $w.find('#mfa-badge-backup');
             if ($badge.length) { $badge.removeClass('mfa-method-opt').addClass('mfa-method-ok').find('.mfa-method-icon').text('\u2713'); }
-          } else $s.html('<em>No backup codes generated yet.</em>');
-        }).fail(function() { $s.html('<em>Could not load backup code status.</em>'); });
+          } else $s.html('<em>' + esc(T('No backup codes generated yet.')) + '</em>');
+        }).fail(function() { $s.html('<em>' + esc(T('Could not load backup code status.')) + '</em>'); });
       }
       if (_origMfa || _mfaEnrolled) { loadBackupStatus(); }
       $w.on('click', '#backup-generate-btn', function() {
-        Modal.confirm('Generate Backup Codes', 'This will replace any existing codes. Continue?', function() {
+        Modal.confirm(T('Generate Backup Codes'), T('This will replace any existing codes. Continue?'), function() {
           $.post('/backup_codes/generate').done(function(d) {
             if (d.status === 'ok') {
-              var txt = 'Genmon Backup Codes\n' + '='.repeat(30) + '\n\n';
+              var txt = T('Genmon Backup Codes') + '\n' + '='.repeat(30) + '\n\n';
               d.codes.forEach(function(c, i) { txt += (i+1) + '. ' + c + '\n'; });
-              txt += '\nStore these codes in a safe place.\nEach code can only be used once.';
+              txt += '\n' + T('Store these codes in a safe place.') + '\n' + T('Each code can only be used once.');
               $w.find('#backup-codes-text').text(txt);
               $w.find('#backup-codes-display').slideDown(200);
               loadBackupStatus();
@@ -6020,7 +6016,7 @@ var Pages = {
       $w.on('click', '#backup-print-btn', function() {
         var txt = $w.find('#backup-codes-text').text();
         var win = window.open('', '_blank');
-        win.document.write('<html><head><title>Genmon Backup Codes</title></head><body><pre>' + esc(txt) + '</pre></body></html>');
+        win.document.write('<html><head><title>' + esc(T('Genmon Backup Codes')) + '</title></head><body><pre>' + esc(txt) + '</pre></body></html>');
         win.document.close();
         win.print();
       });
@@ -6042,7 +6038,7 @@ var Pages = {
       $w.on('click', '#test-email-btn', function(e) {
         e.preventDefault();
         var acct = $w.find('#f_email_account').val() || '';
-        Modal.prompt('Test Sending Email', 'Enter recipient email address:', acct, function(to) {
+        Modal.prompt(T('Test Sending Email'), T('Enter recipient email address:'), acct, function(to) {
           if (!to) return;
           var payload = JSON.stringify({
             smtp_server:     $w.find('#f_smtp_server').val(),
@@ -6060,22 +6056,24 @@ var Pages = {
           });
           API.set('test_email', payload, 15000, 'json')
             .done(function(r) {
-              if (r && r.error) Modal.alert('Test Email', r.error);
-              else Modal.alert('Test Email', (r && r.message) || 'Test email sent successfully.');
+              if (r && r.error) Modal.alert(T('Test Email'), r.error);
+              else Modal.alert(T('Test Email'), (r && r.message) || T('Test email sent successfully.'));
             })
-            .fail(function()  { Modal.alert('Test Email', 'Failed to send test email.'); });
+            .fail(function()  { Modal.alert(T('Test Email'), T('Failed to send test email.')); });
         });
       });
 
       /* --- System action buttons --- */
       $w.on('click', '[data-sys]', function() {
         var cmd = $(this).data('sys');
-        Modal.confirm('System', 'Execute: ' + cmd + '?', function() {
+        var SYS_LABELS = {restart: T('Restart Service'), stop: T('Stop Service'), reboot: T('Reboot System'), shutdown: T('Shutdown System')};
+        var sysLabel = SYS_LABELS[cmd] || cmd;
+        Modal.confirm(T('System'), T('Run "{action}"?', {action: sysLabel}), function() {
           API.set(cmd, '', 30000).done(function() {
             if (cmd === 'restart') {
-              Modal.restart('Service is restarting…');
+              Modal.restart(T('Service is restarting\u2026'));
             } else {
-              Modal.alert('OK', cmd + ' initiated.');
+              Modal.alert(T('OK'), T('"{action}" started.', {action: sysLabel}));
             }
           });
         });
@@ -6094,28 +6092,26 @@ var Pages = {
         var mfaOn = $w.find('#f_usemfa').is(':checked');
 
         if (user && !pass) {
-          Modal.alert('Password Required',
-            'You have a username set but no password. Please enter a password or clear the username.');
+          Modal.alert(T('Password Required'),
+            T('You have a username set but no password. Please enter a password or clear the username.'));
           return;
         }
         if (userRo && !passRo) {
-          Modal.alert('Password Required',
-            'The read-only account has a username but no password. Please enter a password or clear the username.');
+          Modal.alert(T('Password Required'),
+            T('The read-only account has a username but no password. Please enter a password or clear the username.'));
           return;
         }
         if (mfaOn && (!user || !pass)) {
-          Modal.alert('Password Required for MFA',
-            'Multi-factor authentication requires a username and password. ' +
-            'Please set up password authentication before enabling MFA.');
+          Modal.alert(T('Password Required for MFA'),
+            T('Multi-factor authentication requires a username and password. Please set up password authentication before enabling MFA.'));
           $w.find('#f_usemfa').prop('checked', false).trigger('change');
           return;
         }
 
         /* Block save if MFA is being newly enabled but not yet verified */
         if (mfaOn && !_mfaVerified) {
-          Modal.alert('MFA Not Verified',
-            'Please scan the QR code with your authenticator app and verify a code ' +
-            'before saving. This prevents being locked out of your server.');
+          Modal.alert(T('MFA Not Verified'),
+            T('Please scan the QR code with your authenticator app and verify a code before saving. This prevents being locked out of your server.'));
           return;
         }
         var val = UI.collectForm('#set-panels .set-panel:not([data-cat^="__"])');
@@ -6138,7 +6134,7 @@ var Pages = {
         var $lang = $('#f_language');
         var langChanged = $lang.length > 0 &&
           $lang.val() !== (document.documentElement.getAttribute('lang') || 'en');
-        Modal.restart('Settings saved. Service is restarting\u2026', newUrl, langChanged);
+        Modal.restart(T('Settings saved. Service is restarting\u2026'), newUrl, langChanged);
         $.ajax({ url: CFG.baseUrl + 'setsettings', method: 'POST',
           data: { setsettings: val },
           dataType:'text', timeout:12000, cache:false
@@ -6150,7 +6146,7 @@ var Pages = {
       /* --- Save advanced --- */
       $w.on('click', '#adv-save', function() {
         var val = UI.collectForm('#adv-form');
-        Modal.restart('Advanced settings saved. Service is restarting\u2026');
+        Modal.restart(T('Advanced settings saved. Service is restarting\u2026'));
         $.ajax({ url: CFG.baseUrl + 'set_advanced_settings', method: 'POST',
           data: { set_advanced_settings: val },
           dataType:'text', timeout:12000, cache:false
@@ -6207,7 +6203,7 @@ var Pages = {
           $(this).find('.n-cat:checked').each(function(){ cats.push($(this).data('cat')); });
           parts.push(em+'='+cats.join(','));
         });
-        Modal.restart('Notification settings saved. Service is restarting\u2026');
+        Modal.restart(T('Notification settings saved. Service is restarting\u2026'));
         $.ajax({ url: CFG.baseUrl + 'setnotifications', method: 'POST',
           data: { setnotifications: parts.join('&') } });
         _tabSnaps['__notifications__'] = _snapForTab('__notifications__');
