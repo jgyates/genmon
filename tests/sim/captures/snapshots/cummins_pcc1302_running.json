@@ -1,0 +1,193 @@
+{
+ "logs_json": {},
+ "maint_json": {
+  "Maintenance": [
+   {
+    "Model": "Cummins PCC1302"
+   },
+   {
+    "Controller Detected": "Cummins PCC1302"
+   },
+   {
+    "Nominal RPM": "1800"
+   },
+   {
+    "Rated kW": "36"
+   },
+   {
+    "Nominal Frequency": 60
+   },
+   {
+    "Phase": 3
+   },
+   {
+    "Fuel Type": "Natural Gas"
+   },
+   {
+    "Run Hours": "524.20 h"
+   },
+   {
+    "Total Starts": 810
+   },
+   {
+    "Controller Exercise Scheduler": "Inactive"
+   },
+   {
+    "Controller Type Code": 71
+   },
+   {
+    "Alternator Nominal Voltage": "208 V"
+   },
+   {
+    "Connection Type": "Wye"
+   }
+  ]
+ },
+ "outage_json": {
+  "Outage": [
+   {
+    "Status": "No outage has occurred since program launched."
+   },
+   {
+    "System In Outage": "No"
+   },
+   {
+    "Utility Voltage Minimum": "0 V"
+   },
+   {
+    "Utility Voltage Maximum": "0 V"
+   },
+   {
+    "Outage Log": ""
+   }
+  ]
+ },
+ "registers_json": {
+  "Registers": {
+   "Coils": {},
+   "Holding": {
+    "0008": "0047",
+    "0009": "0002",
+    "000a": "0003",
+    "000b": "0000",
+    "000c": "0000",
+    "000f": "3000",
+    "0010": "0000",
+    "0011": "0077",
+    "0012": "0077",
+    "0013": "0077",
+    "0015": "00ce",
+    "0016": "00ce",
+    "0017": "00ce",
+    "0018": "00cf",
+    "0019": "0001",
+    "001a": "0001",
+    "001b": "0001",
+    "001c": "0001",
+    "002a": "0000",
+    "002b": "0258",
+    "003c": "0092",
+    "003d": "02aa",
+    "003f": "02da",
+    "0043": "0707",
+    "0044": "032a",
+    "0045": "001ccadc",
+    "024a": "0000",
+    "0bb7": "00d0",
+    "0bb8": "0000",
+    "0bb9": "0001",
+    "0bba": "0001",
+    "0d0f": "0001",
+    "0d10": "0001",
+    "0d11": "0000",
+    "0d13": "0001",
+    "0d14": "0000",
+    "0d15": "0000"
+   },
+   "Inputs": {}
+  }
+ },
+ "status_json": {
+  "Status": [
+   {
+    "Switch State": "Manual"
+   },
+   {
+    "Engine State": "Running"
+   },
+   {
+    "Active Fault Code": 0
+   },
+   {
+    "Active Fault Type": "Normal"
+   },
+   {
+    "NFPA 110 Annunciation": "Not in Auto, Genset Running"
+   },
+   {
+    "Extended Annunciation": "None"
+   },
+   {
+    "Voltage L1-N": "119 V"
+   },
+   {
+    "Voltage L2-N": "119 V"
+   },
+   {
+    "Voltage L3-N": "119 V"
+   },
+   {
+    "Voltage L1-L2": "206 V"
+   },
+   {
+    "Voltage L2-L3": "206 V"
+   },
+   {
+    "Voltage L3-L1": "206 V"
+   },
+   {
+    "Current L1": "1 A"
+   },
+   {
+    "Current L2": "1 A"
+   },
+   {
+    "Current L3": "1 A"
+   },
+   {
+    "Average Current": "1 A"
+   },
+   {
+    "Power": "0.32 kW"
+   },
+   {
+    "Output": "0 kVA"
+   },
+   {
+    "Frequency": "60.00 Hz"
+   },
+   {
+    "Engine Speed": "1799 RPM"
+   },
+   {
+    "Battery Voltage": "14.60 V"
+   },
+   {
+    "Oil Pressure": "68.20 psi"
+   },
+   {
+    "Coolant Temperature": "163.40 F"
+   },
+   {
+    "Time": [
+     {
+      "Monitor Time": "<NOW>"
+     },
+     {
+      "Generator Time": "January 1, 2000 <TIME>"
+     }
+    ]
+   }
+  ]
+ }
+}
