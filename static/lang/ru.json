@@ -1492,6 +1492,14 @@
     "Round gauge": "Круглая шкала",
     "Half-round gauge": "Полукруглая шкала",
     "Bar gauge": "Линейная шкала",
-    "1 column": "1 колонка"
+    "1 column": "1 колонка",
+    "Narrower": "Уже",
+    "Wider": "Шире",
+    "Toggle coloured background": "Цветной фон: вкл/выкл",
+    "Signal bars": "Полосы сигнала",
+    "Scientific dBm dial": "Шкала в дБм",
+    "Bars": "Полосы",
+    "Dial": "Стрелка",
+    "Download failed. Please try again.": "Не удалось скачать. Попробуйте ещё раз."
   }
 }

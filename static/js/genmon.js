@@ -2516,8 +2516,8 @@ var Pages = {
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row">' +
         '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
-        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="down" title="Narrower" tabindex="-1">&minus;</button>' +
-        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="up" title="Wider" tabindex="-1">+</button>' +
+        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="down" title="' + esc(T('Narrower')) + '" tabindex="-1">&minus;</button>' +
+        '<button type="button" class="tile-size-btn ov-span-btn" data-dir="up" title="' + esc(T('Wider')) + '" tabindex="-1">+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
         '<span class="tile-ctrl-label">' + esc(T('Font')) + '</span>' +
@@ -2525,7 +2525,7 @@ var Pages = {
         '<button type="button" class="tile-font-btn ov-font-btn" data-dir="up" title="' + esc(T('Larger font')) + '" tabindex="-1">A+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
-        '<button type="button" class="tile-font-btn ov-reverse-btn" title="Toggle coloured background" tabindex="-1">' + (rev ? '\u25cb' : '\u25cf') + '</button>' +
+        '<button type="button" class="tile-font-btn ov-reverse-btn" title="' + esc(T('Toggle coloured background')) + '" tabindex="-1">' + (rev ? '\u25cb' : '\u25cf') + '</button>' +
         '</div>' +
         '</div>' +
         '<h2 class="sr-only">Overview</h2>' +
@@ -2670,8 +2670,8 @@ var Pages = {
       return '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row gauge-type-picker">' +
         '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>' +
-        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifibar' ? ' active' : '') + '" data-gtype="wifibar" title="Signal bars" tabindex="-1">Bars</button>' +
-        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifidial' ? ' active' : '') + '" data-gtype="wifidial" title="Scientific dBm dial" tabindex="-1">Dial</button>' +
+        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifibar' ? ' active' : '') + '" data-gtype="wifibar" title="' + esc(T('Signal bars')) + '" tabindex="-1">' + esc(T('Bars')) + '</button>' +
+        '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifidial' ? ' active' : '') + '" data-gtype="wifidial" title="' + esc(T('Scientific dBm dial')) + '" tabindex="-1">' + esc(T('Dial')) + '</button>' +
         '</div></div>';
     },
     _wifiTileHtml: function(idx, t, sub) {
@@ -2775,7 +2775,7 @@ var Pages = {
       switch (gtype) {
         case 'fuel':
           S.gauges[gaugeIdx] = new GenmonFuelGauge($w[0], {
-            min:gt.minimum||0, max:gt.maximum||100, title:gt.title||'', units:gt.units||'%'
+            min:gt.minimum||0, max:gt.maximum||100, title:gt.title ? T(gt.title, 'label') : '', units:gt.units||'%'
           });
           break;
         case 'hbar':
@@ -2795,7 +2795,7 @@ var Pages = {
             min:gt.minimum||0, max:gt.maximum||100,
             labels:labels, zones:zones,
             divisions:gt.divisions||10, subdivisions:gt.subdivisions||2,
-            title:gt.title||'', units:gt.units||''
+            title:gt.title ? T(gt.title, 'label') : '', units:gt.units||''
           });
           break;
       }
@@ -6926,7 +6926,7 @@ var Pages = {
         if (err && err.message === 'denied') {
           Modal.alert(T('Denied'), T('Write access required.'));
         } else {
-          Modal.alert('Error', 'Download failed. Please try again.');
+          Modal.alert(T('Error'), T('Download failed. Please try again.'));
         }
       });
     },
