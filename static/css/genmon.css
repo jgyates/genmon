@@ -1028,6 +1028,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .tile-edit-controls {
   position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
   display: none; gap: 6px; z-index: 2;
+  /* as wide as the controls, but wrap them inside a narrow tile (longer labels in other languages) */
+  width: max-content; max-width: calc(100% - 8px); flex-wrap: wrap; justify-content: center;
   background: var(--bg-2); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 3px 6px;
   box-shadow: var(--shadow);

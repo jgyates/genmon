@@ -503,7 +503,7 @@ var API = {
       dataType: dataType || 'text', timeout: timeout || CFG.ajaxTimeout * 3, cache: false
     }).done(function(resp, status, xhr) {
       if (API._writeDenied(xhr.responseText)) {
-        Modal.alert('Denied', 'Write access required.');
+        Modal.alert(T('Denied'), T('Write access required.'));
         return;
       }
       d.resolve(resp, status, xhr);
@@ -631,7 +631,7 @@ var Modal = {
       (new URL(newUrl)).protocol !== location.protocol;
     var body = '<div class="restart-modal">' +
       '<div class="restart-spinner"></div>' +
-      '<p class="restart-msg">' + esc(msg || 'Settings saved. Service is restarting…') + '</p>' +
+      '<p class="restart-msg">' + esc(msg || T('Settings saved. Service is restarting\u2026')) + '</p>' +
       (redirectMode
         ? '<p class="restart-countdown">' + T('Redirecting to {url} in {secs}s\u2026', {url: '<b>' + esc(newUrl) + '</b>', secs: '<span id="restart-secs">' + secs + '</span>'}) + '</p>'
         : '<p class="restart-countdown">' + T('Waiting {secs}s for service\u2026', {secs: '<span id="restart-secs">' + secs + '</span>'}) + '</p>') +
@@ -722,11 +722,11 @@ var Modal = {
             clearInterval(poller);
             $('.restart-spinner').hide();
             $('.restart-countdown').html(
-              'The server is running but your browser cannot reach it at the new address.<br>' +
-              'This usually means the certificate is not yet trusted.<br><br>' +
+              esc(T('The server is running but your browser cannot reach it at the new address.')) + '<br>' +
+              esc(T('This usually means the certificate is not yet trusted.')) + '<br><br>' +
               '<a href="' + esc(newUrl) + '" style="color:var(--accent);font-weight:600">' +
-              'Click here to open ' + esc(newUrl) + '</a><br>' +
-              '<span style="font-size:.85em;color:var(--text-muted)">If you see a certificate warning, accept it and import the CA certificate from Settings.</span>'
+              esc(T('Click here to open {url}', {url: newUrl})) + '</a><br>' +
+              '<span style="font-size:.85em;color:var(--text-muted)">' + esc(T('If you see a certificate warning, accept it and import the CA certificate from Settings.')) + '</span>'
             );
           }
           /* Non-redirect fallback is handled by tick() auto-reload at 40s */
@@ -992,8 +992,8 @@ var Router = {
     if (S.currentPage === page) return;
     if (S.dirty[S.currentPage]) {
       var prev = S.currentPage;
-      Modal.confirm('Unsaved Changes',
-        'You have unsaved changes. Discard them?',
+      Modal.confirm(T('Unsaved Changes'),
+        T('You have unsaved changes. Discard them?'),
         function() { delete S.dirty[prev]; Router._navigate(page); },
         function() { /* stay — restore hash */ window.location.hash = '#' + prev; }
       );
@@ -1068,7 +1068,7 @@ var Poll = {
         AlertBar.set('health', hl, d.SystemHealth);
       } else { AlertBar.clear('health'); }
       if (d.UnsentFeedback && d.UnsentFeedback.toLowerCase() === 'true') {
-        AlertBar.set('feedback', 'info', 'Unknown values detected. Enable Auto Feedback in Settings to help improve the software.');
+        AlertBar.set('feedback', 'info', T('Unknown values detected. Enable Auto Feedback in Settings to help improve the software.'));
       } else { AlertBar.clear('feedback'); }
       if (d.indicators) UI.indicators(d.indicators);
       else if (d.tiles || d.SystemHealth) {
@@ -1173,19 +1173,19 @@ var AlertBar = {
 var UI = {
   statusBadge: function(st) {
     $('#status-badge').attr('data-status', statusKey(st));
-    $('#status-text').text(st);
+    $('#status-text').text(T(st, 'value'));
   },
   connBadge: function() {
     var $f = $('#footer-connection');
     var $bar = $f.closest('.footer');
     if (S.connected) {
-      $f.removeClass('error').html('&#x2713; Connected');
+      $f.removeClass('error').text('\u2713 ' + T('Connected'));
       $bar.removeClass('footer-disconnected');
       AlertBar.clear('conn');
     } else {
-      $f.addClass('error').html('&#x2717; Disconnected');
+      $f.addClass('error').text('\u2717 ' + T('Disconnected'));
       $bar.addClass('footer-disconnected');
-      AlertBar.set('conn', 'error', 'Lost connection to server');
+      AlertBar.set('conn', 'error', T('Lost connection to server'));
     }
   },
 
@@ -1467,7 +1467,7 @@ var UI = {
       var zone = WifiSignal.zoneForDbm(-dbm);
       var wc = zone === 'good' ? 'ind-ok' : zone === 'fair' ? 'ind-warn' : 'ind-bad';
       parts.push(
-        '<div class="hdr-ind '+wc+'" title="WiFi: -'+dbm+' dBm ('+wPct+'%)">' +
+        '<div class="hdr-ind '+wc+'" title="'+esc(T('WiFi: {dbm} dBm ({pct}%)', {dbm: -dbm, pct: wPct}))+'">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
         /* Fan-shaped wifi arcs — dim the ones above the signal level */
         '<path d="M1.42 9a16.02 16.02 0 0121.16 0"' + (bars < 4 ? ' class="ind-dim"' : '') + '/>' +
@@ -1505,7 +1505,7 @@ var UI = {
       var tDeg = '\u00B0' + tUnit;
       var tc = t < warnAt ? 'ind-ok' : t < badAt ? 'ind-warn' : 'ind-bad';
       parts.push(
-        '<div class="hdr-ind '+tc+'" title="CPU: '+t+tDeg+'">' +
+        '<div class="hdr-ind '+tc+'" title="'+esc(T('CPU: {temp}', {temp: t + tDeg}))+'">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z"/>' +
         '<circle cx="11.5" cy="17.5" r="2" fill="currentColor" stroke="none" opacity=".5"/>' +
@@ -1518,7 +1518,7 @@ var UI = {
       var crc = ind.crcPct || 0;
       var pc = (pps > 0 && crc < 0.01) ? 'ind-ok' : (pps > 0 && crc < 0.05) ? 'ind-warn' : pps === 0 ? 'ind-warn' : 'ind-bad';
       parts.push(
-        '<div class="hdr-ind '+pc+'" title="Comm: '+pps+' pkt/s, CRC err: '+(crc*100).toFixed(1)+'%">' +
+        '<div class="hdr-ind '+pc+'" title="'+esc(T('Comm: {pps} pkt/s, CRC errors: {crc}%', {pps: pps, crc: (crc*100).toFixed(1)}))+'">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
         '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' +
         '</svg><span class="ind-val">'+pps+'</span></div>');
@@ -1528,8 +1528,8 @@ var UI = {
     if (ind.health) {
       var hc = ind.health === 'ok' ? 'ind-ok' : 'ind-bad';
       parts.push(
-        '<button type="button" class="hdr-ind '+hc+' hdr-ind-health" title="System: '+ind.health+'"' +
-        ' aria-label="System health: '+ind.health+'. Open Monitor">' +
+        '<button type="button" class="hdr-ind '+hc+' hdr-ind-health" title="'+esc(T('System: {state}', {state: T(ind.health, 'value')}))+'"' +
+        ' aria-label="'+esc(T('System health: {state}. Open Monitor', {state: T(ind.health, 'value')}))+'">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
         (ind.health === 'ok'
           ? '<path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'
@@ -1552,9 +1552,9 @@ var UI = {
       return;
     }
     if ($pill.length) return; /* already shown */
-    var html = '<button class="hdr-update-pill" id="update-pill" title="A software update is available">' +
+    var html = '<button class="hdr-update-pill" id="update-pill" title="' + esc(T('A software update is available')) + '">' +
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
-      '<span class="update-pill-text">Update Available</span></button>';
+      '<span class="update-pill-text">' + esc(T('Update Available')) + '</span></button>';
     var $badge = $('#status-badge');
     if ($badge.length) $badge.before(html);
     else $('#indicators').after(html);
@@ -1598,29 +1598,30 @@ var UI = {
    ============================================================ */
 var Tour = {
   _step: 0,
-  _steps: [
-    { title: 'Welcome to Genmon!',
-      body: 'This dashboard gives you a live overview of your generator. ' +
-            'Let\u2019s take a quick look at how to make it yours.',
-      target: null },
-    { title: 'Customize your dashboard',
-      body: 'Click the <b>Edit</b> button (pencil icon) in the header to enter edit mode. ' +
-            'Once in edit mode you can:<ul style="margin:.5em 0 0 1.2em;padding:0;font-size:.9em">' +
-            '<li><b>Drag &amp; drop</b> tiles to reorder them</li>' +
-            '<li><b>Resize</b> tiles (small / medium / large)</li>' +
-            '<li><b>Change the look</b> &ndash; pick a different gauge style per tile</li>' +
-            '<li><b>Hide</b> any tile you don&rsquo;t need (&times; button)</li></ul>',
-      target: '#customize-btn' },
-    { title: 'Detailed Status',
-      body: 'Below the tiles you\u2019ll find a collapsible <b>Detailed Status</b> panel with all generator data. ' +
-            'Click its header to expand it.',
-      target: '#status-panel-hdr' },
-    { title: 'Detail View mode',
-      body: 'Prefer raw data over gauges? Open the <b>Edit Dashboard</b> panel (pencil icon) and toggle ' +
-            '<b>Disable graphical Dashboard</b> to auto-expand the status panel and hide the tile grid. ' +
-            'This preference is saved.',
-      target: '#customize-btn' }
-  ],
+  /* a function, so that T() runs once the language is loaded */
+  _steps: function() {
+    var b = function(s) { return '<b>' + esc(s) + '</b>'; };
+    return [
+      { title: T('Welcome to Genmon!'),
+        body: esc(T('This dashboard gives you a live overview of your generator. Let\u2019s take a quick look at how to make it yours.')),
+        target: null },
+      { title: T('Customize your dashboard'),
+        body: TH('Click the {edit} button (pencil icon) in the header to enter edit mode. Once in edit mode you can:', {edit: b(T('Edit'))}) +
+              '<ul style="margin:.5em 0 0 1.2em;padding:0;font-size:.9em">' +
+              '<li>' + TH('{drag} tiles to reorder them', {drag: b(T('Drag & drop'))}) + '</li>' +
+              '<li>' + TH('{resize} tiles (small / medium / large)', {resize: b(T('Resize'))}) + '</li>' +
+              '<li>' + TH('{look} \u2013 pick a different gauge style per tile', {look: b(T('Change the look'))}) + '</li>' +
+              '<li>' + TH('{hide} any tile you don\u2019t need (\u00d7 button)', {hide: b(T('Hide'))}) + '</li></ul>',
+        target: '#customize-btn' },
+      { title: T('Detailed Status'),
+        body: TH('Below the tiles you\u2019ll find a collapsible {panel} panel with all generator data. Click its header to expand it.', {panel: b(T('Detailed Status'))}),
+        target: '#status-panel-hdr' },
+      { title: T('Detail View mode'),
+        body: TH('Prefer raw data over gauges? Open the {panel} panel (pencil icon) and toggle {option} to auto-expand the status panel and hide the tile grid. This preference is saved.',
+                 {panel: b(T('Edit Dashboard')), option: b(T('Disable graphical Dashboard'))}),
+        target: '#customize-btn' }
+    ];
+  },
 
   start: function() {
     this._step = 0;
@@ -1628,7 +1629,8 @@ var Tour = {
   },
 
   _render: function() {
-    var s = this._steps[this._step];
+    var steps = this._steps();
+    var s = steps[this._step];
     /* Remove previous */
     $('.tour-overlay, .tour-spotlight, .tour-tooltip').remove();
 
@@ -1652,15 +1654,15 @@ var Tour = {
     }
 
     /* Tooltip */
-    var isLast = this._step >= this._steps.length - 1;
+    var isLast = this._step >= steps.length - 1;
     var $tt = $('<div class="tour-tooltip">' +
       '<div class="tour-title">' + esc(s.title) + '</div>' +
       '<div class="tour-body">' + s.body + '</div>' +
       '<div class="tour-footer">' +
-        '<span class="tour-counter">' + (this._step+1) + ' / ' + this._steps.length + '</span>' +
+        '<span class="tour-counter">' + (this._step+1) + ' / ' + steps.length + '</span>' +
         '<div class="tour-btns">' +
-          '<button class="btn btn-sm btn-outline tour-skip">Skip</button>' +
-          '<button class="btn btn-sm btn-primary tour-next">' + (isLast ? 'Done' : 'Next') + '</button>' +
+          '<button class="btn btn-sm btn-outline tour-skip">' + esc(T('Skip')) + '</button>' +
+          '<button class="btn btn-sm btn-primary tour-next">' + esc(isLast ? T('Done') : T('Next')) + '</button>' +
         '</div>' +
       '</div></div>');
 
@@ -1717,7 +1719,7 @@ var Pages = {
       $c.scrollTop(0);
       Poll.fetchPage(page, true);
     } else {
-      $c.html('<div class="text-muted text-center mt-2">Page not found.</div>');
+      $c.html('<div class="text-muted text-center mt-2">' + esc(T('Page not found.')) + '</div>');
     }
   },
 
@@ -1877,13 +1879,13 @@ var Pages = {
       var detailView = !!Store.get('detailView');
       var alwaysDetail = !!Store.get('alwaysDetail');
       var h = '<div class="dash-header">' +
-        '<h1 class="page-title">' + icon('status') + ' Dashboard</h1>' +
+        '<h1 class="page-title">' + icon('status') + ' ' + esc(T('Dashboard')) + '</h1>' +
         '</div>';
 
       var self = Pages.status;
 
       /* --- Tile grid --- */
-      h += '<div id="tile-grid" class="tile-grid" role="list" aria-label="Dashboard tiles">';
+      h += '<div id="tile-grid" class="tile-grid" role="list" aria-label="' + esc(T('Dashboard tiles')) + '">';
       for (var oi = 0; oi < order.length; oi++) {
         var key = order[oi];
         if (Store.isTileHidden(key)) continue;
@@ -1920,28 +1922,28 @@ var Pages = {
 
       /* --- Hidden tile drawer (shown in edit mode) --- */
       h += '<div id="tile-drawer" class="tile-drawer" style="display:none">' +
-        '<div class="view-mode-label edit-detail-toggle" id="view-mode-toggle" title="Switch to a text-only status view">' +
+        '<div class="view-mode-label edit-detail-toggle" id="view-mode-toggle" title="' + esc(T('Switch to a text-only status view')) + '">' +
         '<label class="toggle"><input type="checkbox" id="detail-view-cb"' + (detailView ? ' checked' : '') + '>' +
         '<span class="toggle-slider"></span></label>' +
-        '<span>Disable graphical Dashboard</span></div>' +
-        '<div class="view-mode-label edit-detail-toggle" id="always-detail-toggle" title="Keep the Detailed Status section always visible">' +
+        '<span>' + esc(T('Disable graphical Dashboard')) + '</span></div>' +
+        '<div class="view-mode-label edit-detail-toggle" id="always-detail-toggle" title="' + esc(T('Keep the Detailed Status section always visible')) + '">' +
         '<label class="toggle"><input type="checkbox" id="always-detail-cb"' + (alwaysDetail ? ' checked' : '') + '>' +
         '<span class="toggle-slider"></span></label>' +
-        '<span>Always Show Detailed Status</span></div>' +
+        '<span>' + esc(T('Always Show Detailed Status')) + '</span></div>' +
         '<div class="tile-drawer-header">' + icon('status') +
-        ' <span>Hidden Tiles</span>' +
-        '<button class="btn btn-sm btn-outline" id="dash-reset">'+btnIcon('refresh')+' Reset Layout</button></div>' +
+        ' <span>' + esc(T('Hidden Tiles')) + '</span>' +
+        '<button class="btn btn-sm btn-outline" id="dash-reset">'+btnIcon('refresh')+' '+esc(T('Reset Layout'))+'</button></div>' +
         '<div id="tile-drawer-list" class="tile-drawer-list"></div></div>';
 
       /* --- Status text (collapsible, auto-expanded in detail view) --- */
       h += '<div class="card status-panel-card mt-2">' +
         '<h2 class="card-header status-panel-toggle" id="status-panel-hdr" style="cursor:pointer;user-select:none"' +
         ' role="button" tabindex="0" aria-expanded="' + (detailView || alwaysDetail ? 'true' : 'false') + '" aria-controls="status-panel">' +
-        icon('logs') + ' <span>Detailed Status</span>' +
+        icon('logs') + ' <span>' + esc(T('Detailed Status')) + '</span>' +
         '<svg class="status-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="margin-left:auto;transition:transform .2s"><polyline points="6 9 12 15 18 9"/></svg>' +
         '</h2>' +
         '<div id="status-panel" class="status-panel" role="region" aria-labelledby="status-panel-hdr" style="display:' + (detailView || alwaysDetail ? 'block' : 'none') + '">' +
-        '<div class="text-muted text-center">Loading status\u2026</div></div></div>';
+        '<div class="text-muted text-center">' + esc(T('Loading status\u2026')) + '</div></div></div>';
 
       $c.html(h);
 
@@ -2446,17 +2448,17 @@ var Pages = {
     _chartTileHtml: function() {
       var chartSize = Store.getChartSize() || 'xl';
       return '<div class="tile tile-chart tile-' + esc(chartSize) + '" role="listitem" data-tile="chart" data-size="' + esc(chartSize) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('monitor') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('monitor') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true"><div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Width</span>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='md'?' active':'') + '" data-csz="md" title="1 column" tabindex="-1">1</button>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='lg'?' active':'') + '" data-csz="lg" title="2 columns" tabindex="-1">2</button>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='xl'?' active':'') + '" data-csz="xl" title="3 columns" tabindex="-1">3</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Width')) + '</span>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='md'?' active':'') + '" data-csz="md" title="' + esc(T('1 column')) + '" tabindex="-1">1</button>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='lg'?' active':'') + '" data-csz="lg" title="' + esc(T('2 columns')) + '" tabindex="-1">2</button>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='xl'?' active':'') + '" data-csz="xl" title="' + esc(T('3 columns')) + '" tabindex="-1">3</button>' +
         '</div></div>' +
-        '<h2 class="tile-title">' + esc(S.chartTitle || 'Power Output') + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(S.chartTitle || 'Power Output', 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="pwr-chart"></canvas></div>' +
-        '<div class="chart-controls" aria-label="Chart time range">' +
+        '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
         '<button type="button" class="chart-btn" data-mins="60">1h</button>' +
         '<button type="button" class="chart-btn" data-mins="360">6h</button>' +
         '<button type="button" class="chart-btn" data-mins="1440">24h</button>' +
@@ -2469,34 +2471,34 @@ var Pages = {
       var savedSize = Store.getTileSize('clock') || 'sm';
       var clockMode = Store.get('clockMode', 'digital');
       return '<div class="tile tile-clock tile-' + esc(savedSize) + '" role="listitem" data-tile="clock" data-size="' + esc(savedSize) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('clock') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('clock') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true"><div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Size</span>' +
-        '<button type="button" class="tile-size-btn" data-dir="down" title="Smaller" tabindex="-1">&minus;</button>' +
-        '<button type="button" class="tile-size-btn" data-dir="up" title="Larger" tabindex="-1">+</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
+        '<button type="button" class="tile-size-btn" data-dir="down" title="' + esc(T('Smaller')) + '" tabindex="-1">&minus;</button>' +
+        '<button type="button" class="tile-size-btn" data-dir="up" title="' + esc(T('Larger')) + '" tabindex="-1">+</button>' +
         '</div><div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Style</span>' +
-        '<button type="button" class="clock-mode-btn' + (clockMode==='digital'?' active':'') + '" data-cmode="digital" title="Digital" tabindex="-1">D</button>' +
-        '<button type="button" class="clock-mode-btn' + (clockMode==='analog'?' active':'') + '" data-cmode="analog" title="Analog" tabindex="-1">A</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>' +
+        '<button type="button" class="clock-mode-btn' + (clockMode==='digital'?' active':'') + '" data-cmode="digital" title="' + esc(T('Digital', 'clock')) + '" tabindex="-1">D</button>' +
+        '<button type="button" class="clock-mode-btn' + (clockMode==='analog'?' active':'') + '" data-cmode="analog" title="' + esc(T('Analog', 'clock')) + '" tabindex="-1">A</button>' +
         '</div></div>' +
-        '<h2 class="tile-title">Clock</h2>' +
+        '<h2 class="tile-title">' + esc(T('Clock')) + '</h2>' +
         '<div id="clock-face"></div></div>';
     },
 
     _weatherTileHtml: function() {
       var savedSize = Store.getTileSize('weather') || 'md';
       return '<div class="tile tile-weather tile-' + esc(savedSize) + '" role="listitem" data-tile="weather" data-size="' + esc(savedSize) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('cloud') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('cloud') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true"><div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Size</span>' +
-        '<button type="button" class="tile-size-btn" data-dir="down" title="Smaller" tabindex="-1">&minus;</button>' +
-        '<button type="button" class="tile-size-btn" data-dir="up" title="Larger" tabindex="-1">+</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
+        '<button type="button" class="tile-size-btn" data-dir="down" title="' + esc(T('Smaller')) + '" tabindex="-1">&minus;</button>' +
+        '<button type="button" class="tile-size-btn" data-dir="up" title="' + esc(T('Larger')) + '" tabindex="-1">+</button>' +
         '</div></div>' +
-        '<h2 class="tile-title">Weather</h2>' +
+        '<h2 class="tile-title">' + esc(T('Weather')) + '</h2>' +
         '<div id="weather-tile-body" class="weather-body">' +
-        '<div class="text-muted" style="font-size:.8rem;text-align:center;padding:16px 0">No weather data</div>' +
+        '<div class="text-muted" style="font-size:.8rem;text-align:center;padding:16px 0">' + esc(T('No weather data')) + '</div>' +
         '</div></div>';
     },
 
@@ -2509,18 +2511,18 @@ var Pages = {
       var rev  = !!Store.get('ovReversed');
       return '<div class="tile tile-overview ov-span-' + span + ' ov-font-' + esc(font) + (rev ? ' ov-reversed' : '') + '" ' +
         'role="listitem" data-tile="overview" data-ov-span="' + span + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('status') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('status') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Size</span>' +
+        '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
         '<button type="button" class="tile-size-btn ov-span-btn" data-dir="down" title="Narrower" tabindex="-1">&minus;</button>' +
         '<button type="button" class="tile-size-btn ov-span-btn" data-dir="up" title="Wider" tabindex="-1">+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Font</span>' +
-        '<button type="button" class="tile-font-btn ov-font-btn" data-dir="down" title="Smaller font" tabindex="-1">A&minus;</button>' +
-        '<button type="button" class="tile-font-btn ov-font-btn" data-dir="up" title="Larger font" tabindex="-1">A+</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Font')) + '</span>' +
+        '<button type="button" class="tile-font-btn ov-font-btn" data-dir="down" title="' + esc(T('Smaller font')) + '" tabindex="-1">A&minus;</button>' +
+        '<button type="button" class="tile-font-btn ov-font-btn" data-dir="up" title="' + esc(T('Larger font')) + '" tabindex="-1">A+</button>' +
         '</div>' +
         '<div class="tile-ctrl-row">' +
         '<button type="button" class="tile-font-btn ov-reverse-btn" title="Toggle coloured background" tabindex="-1">' + (rev ? '\u25cb' : '\u25cf') + '</button>' +
@@ -2549,14 +2551,14 @@ var Pages = {
       var level = levelMap[bl] || 'ready';
 
       /* Build headline — omit base state when READY (already implied by green) */
-      var headline = 'Switch ' + sw + ' \u2013 Engine ' + eng;
-      if (bl !== 'READY') headline += ' \u2013 ' + base;
+      var headline = T('Switch {switch} \u2013 Engine {engine}', {switch: T(sw, 'value'), engine: T(eng, 'value')});
+      if (bl !== 'READY') headline += ' \u2013 ' + T(base, 'value');
       $hl.text(headline).attr('data-level', level);
       /* Mirror level onto tile for reversed-mode background */
       $hl.closest('.tile-overview').attr('data-ov-level', level);
 
       /* Sub-text: last outage info */
-      var sub = S._overviewOutageText || 'No outage information available.';
+      var sub = S._overviewOutageText || T('No outage information available.');
       $('#overview-sub').text(sub);
     },
 
@@ -2567,28 +2569,28 @@ var Pages = {
       if (info.isLogs) {
         return '<div class="tile tile-info tile-logs tile-' + esc(savedSize) + ' tile-font-' + esc(savedFont) + '" ' +
           'role="listitem" data-tile="' + idx + '" data-size="' + esc(savedSize) + '" data-fontsize="' + esc(savedFont) + '" draggable="false">' +
-          '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-          '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon(info.icon) + '</div>' +
+          '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+          '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon(info.icon) + '</div>' +
           Pages.status._editControlsHtml(true) +
-          '<h2 class="tile-title">' + esc(info.title) + '</h2>' +
+          '<h2 class="tile-title">' + esc(T(info.title, 'label')) + '</h2>' +
           '<div class="tile-logs-body" id="info-logs-body">'+
-          '<div class="text-muted" style="font-size:.75rem;text-align:center;padding:8px 0">No log data</div></div></div>';
+          '<div class="text-muted" style="font-size:.75rem;text-align:center;padding:8px 0">' + esc(T('No log data')) + '</div></div></div>';
       }
       var subsHtml = '';
       if (info.subs && info.subs.length) {
         subsHtml = '<ul class="tile-subs" id="info-subs-' + esc(info.id) + '">';
         for (var s = 0; s < info.subs.length; s++) {
-          subsHtml += '<li class="tile-sub"><span class="tile-sub-label">' + esc(info.subs[s].label) + ':</span>' +
+          subsHtml += '<li class="tile-sub"><span class="tile-sub-label">' + esc(T(info.subs[s].label, 'label')) + ':</span>' +
             '<span class="tile-sub-val" data-field="' + esc(info.subs[s].field) + '">--</span></li>';
         }
         subsHtml += '</ul>';
       }
       return '<div class="tile tile-info tile-' + esc(savedSize) + ' tile-font-' + esc(savedFont) + '" ' +
         'role="listitem" data-tile="' + idx + '" data-size="' + esc(savedSize) + '" data-fontsize="' + esc(savedFont) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon(info.icon) + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon(info.icon) + '</div>' +
         Pages.status._editControlsHtml(true) +
-        '<h2 class="tile-title">' + esc(info.title) + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(info.title, 'label')) + '</h2>' +
         '<div class="tile-info-value" id="info-val-' + esc(info.id) + '">--</div>' +
         subsHtml + '</div>';
     },
@@ -2609,10 +2611,10 @@ var Pages = {
       var savedFont = Store.getTileFontSize(idx) || 'md';
       return '<div class="tile tile-' + esc(savedSize) + ' tile-font-' + esc(savedFont) + '" ' +
         'role="listitem" data-tile="' + idx + '" data-size="' + esc(savedSize) + '" data-fontsize="' + esc(savedFont) + '" data-gtype="' + esc(gtype) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('status') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('status') + '</div>' +
         Pages.status._editControlsHtml(false, idx) +
-        '<h2 class="tile-title">' + esc(t.title) + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(t.title, 'label')) + '</h2>' +
         '<div class="tile-gauge" id="gw-' + idx + '" aria-hidden="true"></div>' +
         '<div class="tile-value" id="tile-val-' + idx + '">--</div></div>';
     },
@@ -2624,10 +2626,10 @@ var Pages = {
       var bp = 'M19,16 A11,11 0 0,1 41,16 L41,103.7 A18,18 0 1,1 19,103.7 Z';
       return '<div class="tile tile-md tile-thermo" role="listitem" data-tile="' + idx + '" data-size="md" data-gtype="thermo" ' +
         'data-min="' + min + '" data-max="' + max + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('status') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('status') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true"></div>' +
-        '<h2 class="tile-title">' + esc(t.title) + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(t.title, 'label')) + '</h2>' +
         '<div class="thermo-wrap" id="gw-' + idx + '" aria-hidden="true">' +
           '<svg class="thermo-svg" viewBox="0 0 70 140" focusable="false">' +
             '<defs>' +
@@ -2667,7 +2669,7 @@ var Pages = {
       var cur = Pages.status._wifiGtype(idx);
       return '<div class="tile-edit-controls" style="display:none" aria-hidden="true">' +
         '<div class="tile-ctrl-row gauge-type-picker">' +
-        '<span class="tile-ctrl-label">Style</span>' +
+        '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>' +
         '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifibar' ? ' active' : '') + '" data-gtype="wifibar" title="Signal bars" tabindex="-1">Bars</button>' +
         '<button type="button" class="gauge-pick-btn wide' + (cur === 'wifidial' ? ' active' : '') + '" data-gtype="wifidial" title="Scientific dBm dial" tabindex="-1">Dial</button>' +
         '</div></div>';
@@ -2677,10 +2679,10 @@ var Pages = {
       var gtype = Pages.status._wifiGtype(idx);
       return '<div class="tile tile-md tile-wifi" role="listitem" data-tile="' + idx + '" data-size="md" data-gtype="' + gtype + '" ' +
         'data-wifi-pct="' + (isPct ? '1' : '0') + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('status') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('status') + '</div>' +
         Pages.status._wifiPickerHtml(idx) +
-        '<h2 class="tile-title">' + esc(t.title) + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(t.title, 'label')) + '</h2>' +
         /* Bars view */
         '<div class="wifi-wrap wifi-view-bars" aria-hidden="true">' +
           '<svg class="wifi-svg" viewBox="0 0 24 24" focusable="false" aria-hidden="true">' +
@@ -2717,26 +2719,27 @@ var Pages = {
       var h = '<div class="tile-edit-controls" style="display:none" aria-hidden="true">';
       if (showSize) {
         h += '<div class="tile-ctrl-row">' +
-          '<span class="tile-ctrl-label">Size</span>' +
-          '<button type="button" class="tile-size-btn" data-dir="down" title="Smaller" tabindex="-1">&minus;</button>' +
-          '<button type="button" class="tile-size-btn" data-dir="up" title="Larger" tabindex="-1">+</button>' +
+          '<span class="tile-ctrl-label">' + esc(T('Size')) + '</span>' +
+          '<button type="button" class="tile-size-btn" data-dir="down" title="' + esc(T('Smaller')) + '" tabindex="-1">&minus;</button>' +
+          '<button type="button" class="tile-size-btn" data-dir="up" title="' + esc(T('Larger')) + '" tabindex="-1">+</button>' +
           '</div>';
       }
       if (showFontCtrl) {
         h += '<div class="tile-ctrl-row">' +
-          '<span class="tile-ctrl-label">Font</span>' +
-          '<button type="button" class="tile-font-btn" data-dir="down" title="Smaller font" tabindex="-1">A&minus;</button>' +
-          '<button type="button" class="tile-font-btn" data-dir="up" title="Larger font" tabindex="-1">A+</button>' +
+          '<span class="tile-ctrl-label">' + esc(T('Font')) + '</span>' +
+          '<button type="button" class="tile-font-btn" data-dir="down" title="' + esc(T('Smaller font')) + '" tabindex="-1">A&minus;</button>' +
+          '<button type="button" class="tile-font-btn" data-dir="up" title="' + esc(T('Larger font')) + '" tabindex="-1">A+</button>' +
           '</div>';
       }
       /* Gauge style picker — hide for fuel tiles (only radial/fuel work) */
       if (tileKey !== undefined && S.keyMap && S.keyMap.keyToGauge[tileKey] !== undefined && !isFuel) {
         var cur = gtype || 'radial';
         h += '<div class="tile-ctrl-row gauge-type-picker">' +
-          '<span class="tile-ctrl-label">Style</span>';
+          '<span class="tile-ctrl-label">' + esc(T('Style')) + '</span>';
+        var gtNames = {radial: T('Round gauge'), arc: T('Half-round gauge'), hbar: T('Bar gauge')};
         for (var g = 0; g < self.GAUGE_TYPES.length; g++) {
           var gt = self.GAUGE_TYPES[g];
-          h += '<button type="button" class="gauge-pick-btn' + (gt === cur ? ' active' : '') + '" data-gtype="' + gt + '" title="' + gt + '" tabindex="-1">' + self.GAUGE_TYPE_LABELS[gt] + '</button>';
+          h += '<button type="button" class="gauge-pick-btn' + (gt === cur ? ' active' : '') + '" data-gtype="' + gt + '" title="' + esc(gtNames[gt] || gt) + '" tabindex="-1">' + self.GAUGE_TYPE_LABELS[gt] + '</button>';
         }
         h += '</div>';
       }
@@ -2802,12 +2805,12 @@ var Pages = {
       var tiles = S.tileConfig || [], infoTiles = Pages.status.INFO_TILES, h = '';
       var km = S.keyMap;
       if (!km) return;
-      var specialTitles = {overview: 'Status Overview', chart: S.chartTitle || 'Power Output', clock: 'Clock', weather: 'Weather'};
+      var specialTitles = {overview: T('Status Overview'), chart: T(S.chartTitle || 'Power Output', 'label'), clock: T('Clock'), weather: T('Weather')};
       /* Add temp chart titles */
       if (S.sensors) {
         for (var tdi = 0; tdi < S.sensors.length; tdi++) {
           var tdKey = 'tempchart-' + Store.slugify(S.sensors[tdi]);
-          specialTitles[tdKey] = S.sensors[tdi] + ' Graph';
+          specialTitles[tdKey] = T('{sensor} Graph', {sensor: T(S.sensors[tdi], 'label')});
         }
       }
       for (var i = 0; i < km.allKeys.length; i++) {
@@ -2820,18 +2823,18 @@ var Pages = {
         if (specialTitles[key]) {
           title = specialTitles[key];
         } else if (km.keyToGauge[key] !== undefined) {
-          title = tiles[km.keyToGauge[key]] ? tiles[km.keyToGauge[key]].title : '?';
+          title = tiles[km.keyToGauge[key]] ? T(tiles[km.keyToGauge[key]].title, 'label') : '?';
         } else {
           /* Info tile */
           title = key;
-          for (var ii = 0; ii < infoTiles.length; ii++) { if (infoTiles[ii].id === key) { title = infoTiles[ii].title; break; } }
+          for (var ii = 0; ii < infoTiles.length; ii++) { if (infoTiles[ii].id === key) { title = T(infoTiles[ii].title, 'label'); break; } }
         }
         h += '<button type="button" class="drawer-tile" data-tile="' + esc(key) + '"' +
-          ' aria-label="Add ' + esc(title) + ' tile">' +
+          ' aria-label="' + esc(T('Add {tile} tile', {tile: title})) + '">' +
           '<span class="drawer-tile-icon" aria-hidden="true">+</span>' +
           '<span>' + esc(title) + '</span></button>';
       }
-      $('#tile-drawer-list').html(h || '<div class="text-muted">All tiles are visible.</div>');
+      $('#tile-drawer-list').html(h || '<div class="text-muted">' + esc(T('All tiles are visible.')) + '</div>');
     },
 
     _updateInfoTiles: function(d) {
@@ -2855,8 +2858,8 @@ var Pages = {
                 for (var k in obj) {
                   if (!obj.hasOwnProperty(k)) continue;
                   var val = Array.isArray(obj[k]) ? (obj[k][0] || '') : obj[k];
-                  html += '<div class="log-entry" role="group" aria-label="' + esc(k) + '">' +
-                    '<div class="log-label">' + esc(k) + '</div>' +
+                  html += '<div class="log-entry" role="group" aria-label="' + esc(T(k, 'label')) + '">' +
+                    '<div class="log-label">' + esc(T(k, 'label')) + '</div>' +
                     '<div class="log-text" title="' + esc(val) + '">' + esc(val) + '</div></div>';
                 }
               }
@@ -2865,13 +2868,13 @@ var Pages = {
                 if (!logs.hasOwnProperty(key)) continue;
                 var v = logs[key];
                 if (typeof v !== 'string') v = Array.isArray(v) ? (v[0] || '') : String(v);
-                html += '<div class="log-entry" role="group" aria-label="' + esc(key) + '">' +
-                  '<div class="log-label">' + esc(key) + '</div>' +
+                html += '<div class="log-entry" role="group" aria-label="' + esc(T(key, 'label')) + '">' +
+                  '<div class="log-label">' + esc(T(key, 'label')) + '</div>' +
                   '<div class="log-text" title="' + esc(v) + '">' + esc(v) + '</div></div>';
               }
             }
             if (html) { $lb.html(html); }
-            else { $lb.html('<div class="text-muted" style="font-size:.85rem;padding:6px 0">No recent log entries.</div>'); }
+            else { $lb.html('<div class="text-muted" style="font-size:.85rem;padding:6px 0">' + esc(T('No recent log entries.')) + '</div>'); }
           }
           continue;
         }
@@ -2893,7 +2896,7 @@ var Pages = {
               }
             }
           }
-          $el.text(val);
+          $el.text(T(val, 'value'));
         }
         /* Fallback: main value from outage data */
         if ($el.length && (val === '--' || val === '0V' || val === '0 V') && it.field === 'UtilityVoltage'
@@ -2926,7 +2929,7 @@ var Pages = {
               }
               /* Fallback: check outage data for utility fields */
               if (v === undefined && S._outageSubs && S._outageSubs[f] !== undefined) v = S._outageSubs[f];
-              if (v !== undefined) $(this).text(v);
+              if (v !== undefined) $(this).text(T(v, 'value'));
             }
           });
         }
@@ -2957,8 +2960,8 @@ var Pages = {
               var cnt = parseInt(obj[k], 10);
               if (!S._overviewOutageDate) {
                 S._overviewOutageText = (isNaN(cnt) || cnt === 0)
-                  ? 'No outage has occurred since program launched.'
-                  : cnt + ' outage' + (cnt > 1 ? 's' : '') + ' since program launched.';
+                  ? T('No outage has occurred since program launched.')
+                  : T({one: '{n} outage since program launched.', other: '{n} outages since program launched.'}, {n: cnt});
               }
             }
             if (/last\s*outage/i.test(k) && !/log/i.test(k)) {
@@ -2969,16 +2972,16 @@ var Pages = {
                 if (!isNaN(outDate.getTime())) {
                   var diffDays = Math.floor((new Date() - outDate) / 86400000);
                   S._overviewOutageText = diffDays > 30
-                    ? 'No outage in the last month. (Last: ' + raw + ')'
-                    : 'Last outage: ' + raw;
+                    ? T('No outage in the last month. (Last: {date})', {date: raw})
+                    : T('Last outage: {date}', {date: raw});
                 } else {
-                  S._overviewOutageText = 'Last outage: ' + raw;
+                  S._overviewOutageText = T('Last outage: {date}', {date: raw});
                 }
               }
             }
             if (kl === 'system in outage') {
               if (String(obj[k]).toLowerCase() === 'yes') {
-                S._overviewOutageText = 'System is currently in an outage!';
+                S._overviewOutageText = T('System is currently in an outage!');
               }
             }
           }
@@ -3098,7 +3101,7 @@ var Pages = {
       if (!$body.length) return;
       var w = S.weather;
       if (!w || !w.length) {
-        $body.html('<div class="text-muted" style="font-size:.8rem;text-align:center;padding:16px 0">No weather data</div>');
+        $body.html('<div class="text-muted" style="font-size:.8rem;text-align:center;padding:16px 0">' + esc(T('No weather data')) + '</div>');
         return;
       }
       /* Parse the array of {key: value} dicts into a flat map */
@@ -3295,17 +3298,17 @@ var Pages = {
       var key = 'tempchart-' + Store.slugify(sensorName);
       var chartSize = Store.getChartSize() || 'xl';
       return '<div class="tile tile-chart tile-' + esc(chartSize) + '" role="listitem" data-tile="' + esc(key) + '" data-size="' + esc(chartSize) + '" data-sensor="' + esc(sensorName) + '" draggable="false">' +
-        '<button type="button" class="tile-hide-btn" title="Hide tile" tabindex="-1" aria-hidden="true">&times;</button>' +
-        '<div class="tile-drag-handle" title="Drag to reorder" aria-hidden="true">' + icon('monitor') + '</div>' +
+        '<button type="button" class="tile-hide-btn" title="' + esc(T('Hide tile')) + '" tabindex="-1" aria-hidden="true">&times;</button>' +
+        '<div class="tile-drag-handle" title="' + esc(T('Drag to reorder')) + '" aria-hidden="true">' + icon('monitor') + '</div>' +
         '<div class="tile-edit-controls" style="display:none" aria-hidden="true"><div class="tile-ctrl-row">' +
-        '<span class="tile-ctrl-label">Width</span>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='md'?' active':'') + '" data-csz="md" title="1 column" tabindex="-1">1</button>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='lg'?' active':'') + '" data-csz="lg" title="2 columns" tabindex="-1">2</button>' +
-        '<button type="button" class="chart-size-btn' + (chartSize==='xl'?' active':'') + '" data-csz="xl" title="3 columns" tabindex="-1">3</button>' +
+        '<span class="tile-ctrl-label">' + esc(T('Width')) + '</span>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='md'?' active':'') + '" data-csz="md" title="' + esc(T('1 column')) + '" tabindex="-1">1</button>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='lg'?' active':'') + '" data-csz="lg" title="' + esc(T('2 columns')) + '" tabindex="-1">2</button>' +
+        '<button type="button" class="chart-size-btn' + (chartSize==='xl'?' active':'') + '" data-csz="xl" title="' + esc(T('3 columns')) + '" tabindex="-1">3</button>' +
         '</div></div>' +
-        '<h2 class="tile-title">' + esc(sensorName) + '</h2>' +
+        '<h2 class="tile-title">' + esc(T(sensorName, 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="temp-chart-' + esc(Store.slugify(sensorName)) + '"></canvas></div>' +
-        '<div class="chart-controls" aria-label="Chart time range">' +
+        '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
         '<button type="button" class="chart-btn" data-mins="60" data-sensor="' + esc(sensorName) + '">1h</button>' +
         '<button type="button" class="chart-btn" data-mins="360" data-sensor="' + esc(sensorName) + '">6h</button>' +
         '<button type="button" class="chart-btn active" data-mins="1440" data-sensor="' + esc(sensorName) + '">24h</button>' +
@@ -3585,9 +3588,9 @@ var Pages = {
       }
       $f.removeClass('clock-analog-wrap').html(
         '<div class="clock-digital clock-dual">' +
-          timeBlock(mSnap, 'Monitor', 'clk-mon') +
+          timeBlock(mSnap, T('Monitor'), 'clk-mon') +
           '<div class="clk-divider"></div>' +
-          timeBlock(gSnap, 'Generator', 'clk-gen') +
+          timeBlock(gSnap, T('Generator'), 'clk-gen') +
           (dateLine ? '<div class="clock-date">' + dateLine + '</div>' : '') +
         '</div>'
       );
@@ -3597,7 +3600,7 @@ var Pages = {
       var snap = mSnap || gSnap;
       if (!snap) {
         if (!$f.find('.analog-clock-svg').length)
-          $f.html('<div class="text-muted" style="font-size:.75rem;text-align:center;padding:12px">Waiting for time data\u2026</div>');
+          $f.html('<div class="text-muted" style="font-size:.75rem;text-align:center;padding:12px">' + esc(T('Waiting for time data\u2026')) + '</div>');
         return;
       }
       var now = snap.date;
@@ -3635,7 +3638,7 @@ var Pages = {
           '<line id="clk-s" x1="50" y1="56" x2="50" y2="12" stroke="var(--accent)" stroke-width=".6" stroke-linecap="round"/>' +
           '<circle cx="50" cy="50" r="2.5" fill="var(--clock-hub)" stroke="var(--clock-hub-ring)" stroke-width=".5"/>' +
           '<circle cx="50" cy="50" r="1.2" fill="var(--accent)"/>' +
-          '<text id="clk-lbl" x="50" y="66" text-anchor="middle" fill="var(--clock-tick-minor)" font-size="4" font-family="system-ui,sans-serif">Monitor</text>' +
+          '<text id="clk-lbl" x="50" y="66" text-anchor="middle" fill="var(--clock-tick-minor)" font-size="4" font-family="system-ui,sans-serif">' + esc(T('Monitor')) + '</text>' +
           '</svg>' +
           '<div id="clk-gen-line" class="clock-gen-line"></div>';
         $f.addClass('clock-analog-wrap').html(svg);
@@ -6921,7 +6924,7 @@ var Pages = {
         Modal.close();
       }).catch(function(err) {
         if (err && err.message === 'denied') {
-          Modal.alert('Denied', 'Write access required.');
+          Modal.alert(T('Denied'), T('Write access required.'));
         } else {
           Modal.alert('Error', 'Download failed. Please try again.');
         }
