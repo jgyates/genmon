@@ -80,7 +80,12 @@ function safeHtml(s) {
    and in Home Assistant, so the data stays in English.
    Context: the same English word may need another translation in another
    place (as a label or as a value: gender, case). T(s, ctx) first looks up
-   the key "ctx|s" (e.g. "value|Off"), then "s". Nothing passes a context yet.
+   the key "ctx|s" (e.g. "value|Open"), then "s". The status pages pass
+   "label" for the names and "value" for the values they show (kvRow,
+   renderJson); a language file adds "value|Open" only where the plain
+   "Open" does not fit both.
+   A key is a whole sentence or label, never a piece of one: a word or a
+   name inside a sentence goes in as {name} (with TH() when it is HTML).
    Spaces around the text are not part of the key: a value a controller pads
    ("Stopped             ") is translated as "Stopped".
    Values: T('Next service in {days} days', {days: 12}) puts the values into
@@ -1181,9 +1186,9 @@ var UI = {
   /** One accessible key/value row (definition term + description). */
   kvRow: function(key, val, valCls) {
     return '<div class="kv-row">' +
-      '<dt class="kv-key">' + esc(T(key)) + '</dt>' +
+      '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? T(val) : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? T(val, 'value') : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1208,7 +1213,7 @@ var UI = {
         h += '<ul class="status-list" role="list">';
         for (var i = 0; i < data.length; i++) {
           h += '<li class="kv-row" role="listitem"><span class="kv-val">' +
-            esc(data[i] != null ? T(data[i]) : '') + '</span></li>';
+            esc(data[i] != null ? T(data[i], 'value') : '') + '</span></li>';
         }
         return h + '</ul>';
       }
@@ -1217,7 +1222,7 @@ var UI = {
         if (item && typeof item === 'object') {
           h += UI.renderJson(item, depth);
         } else {
-          h += '<div class="kv-row"><span class="kv-val">' + esc(item != null ? T(item) : '') + '</span></div>';
+          h += '<div class="kv-row"><span class="kv-val">' + esc(item != null ? T(item, 'value') : '') + '</span></div>';
         }
       }
       return h;
@@ -1236,13 +1241,13 @@ var UI = {
         h += '<div class="status-section">' +
           '<h' + hl + ' class="status-section-hdr">' +
           '<button type="button" class="status-section-title open" aria-expanded="true">' +
-          esc(T(key)) + '</button></h' + hl + '>' +
+          esc(T(key, 'label')) + '</button></h' + hl + '>' +
           '<div class="status-kv">' +
           UI.renderJson(v, depth + 1) + '</div></div>';
       } else {
         pending += '<div class="kv-row">' +
-          '<dt class="kv-key">' + esc(T(key)) + '</dt>' +
-          '<dd class="kv-val">' + esc(v != null ? T(v) : '') + '</dd></div>';
+          '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
+          '<dd class="kv-val">' + esc(v != null ? T(v, 'value') : '') + '</dd></div>';
       }
     }
     flushScalars();
@@ -1318,22 +1323,22 @@ var UI = {
 
   /* ---- Bounds validation (non-blocking, advisory only) ---- */
   _VALIDATORS: {
-    required:  function(v)      { return v.trim().length > 0 ? '' : 'Required'; },
-    digits:    function(v)      { return v===''||/^\d+$/.test(v) ? '' : 'Must be digits only'; },
-    number:    function(v)      { return v===''||!isNaN(Number(v)) ? '' : 'Must be a number'; },
-    range:     function(v,a,b)  { var n=Number(v); return v===''||(!isNaN(n)&&n>=a&&n<=b) ? '' : 'Must be between '+a+' and '+b; },
-    min:       function(v,n)    { return v===''||v.length>=n ? '' : 'At least '+n+' characters'; },
-    max:       function(v,n)    { return v===''||v.length<=n ? '' : 'At most '+n+' characters'; },
-    minmax:    function(v,a,b)  { return v===''||(v.length>=a&&v.length<=b) ? '' : 'Must be '+a+'\u2013'+b+' characters'; },
-    email:     function(v)      { return v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : 'Invalid email address'; },
-    IPAddress: function(v)      { return v===''||/^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/.test(v) ? '' : 'Invalid IP address'; },
-    InternetAddress: function(v){ return v===''||/^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?(\.[a-zA-Z]{2,})?$/.test(v)||UI._VALIDATORS.IPAddress(v)==='' ? '' : 'Invalid address'; },
-    HTTPAddress:     function(v){ return v===''||/^https?:\/\/.+/.test(v) ? '' : 'Must be an http(s) URL'; },
-    UnixFile:   function(v)     { return v===''||/^\/[^\0]+$/.test(v) ? '' : 'Must be a Unix file path'; },
-    UnixDir:    function(v)     { return v===''||/^\/[^\0]+\/$/.test(v) ? '' : 'Must be a Unix directory path'; },
-    UnixDevice: function(v)     { return v===''||/^\/dev\/[^\0]+$/.test(v) ? '' : 'Must be a /dev/ device path'; },
-    InternationalPhone: function(v){ return v===''||/^\+?[\d\s\-().]{7,20}$/.test(v) ? '' : 'Invalid phone number'; },
-    username:  function(v)      { return v===''||/^[a-zA-Z0-9_\-@.]{3,50}$/.test(v) ? '' : 'Invalid username'; }
+    required:  function(v)      { return v.trim().length > 0 ? '' : T('Required'); },
+    digits:    function(v)      { return v===''||/^\d+$/.test(v) ? '' : T('Must be digits only'); },
+    number:    function(v)      { return v===''||!isNaN(Number(v)) ? '' : T('Must be a number'); },
+    range:     function(v,a,b)  { var n=Number(v); return v===''||(!isNaN(n)&&n>=a&&n<=b) ? '' : T('Must be between {min} and {max}', {min: a, max: b}); },
+    min:       function(v,n)    { return v===''||v.length>=n ? '' : T({one: 'At least {n} character', other: 'At least {n} characters'}, {n: n}); },
+    max:       function(v,n)    { return v===''||v.length<=n ? '' : T({one: 'At most {n} character', other: 'At most {n} characters'}, {n: n}); },
+    minmax:    function(v,a,b)  { return v===''||(v.length>=a&&v.length<=b) ? '' : T({one: 'Must be {min}\u2013{n} character', other: 'Must be {min}\u2013{n} characters'}, {min: a, n: b}); },
+    email:     function(v)      { return v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : T('Invalid email address'); },
+    IPAddress: function(v)      { return v===''||/^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/.test(v) ? '' : T('Invalid IP address'); },
+    InternetAddress: function(v){ return v===''||/^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?(\.[a-zA-Z]{2,})?$/.test(v)||UI._VALIDATORS.IPAddress(v)==='' ? '' : T('Invalid address'); },
+    HTTPAddress:     function(v){ return v===''||/^https?:\/\/.+/.test(v) ? '' : T('Must be an http(s) URL'); },
+    UnixFile:   function(v)     { return v===''||/^\/[^\0]+$/.test(v) ? '' : T('Must be a Unix file path'); },
+    UnixDir:    function(v)     { return v===''||/^\/[^\0]+\/$/.test(v) ? '' : T('Must be a Unix directory path'); },
+    UnixDevice: function(v)     { return v===''||/^\/dev\/[^\0]+$/.test(v) ? '' : T('Must be a /dev/ device path'); },
+    InternationalPhone: function(v){ return v===''||/^\+?[\d\s\-().]{7,20}$/.test(v) ? '' : T('Invalid phone number'); },
+    username:  function(v)      { return v===''||/^[a-zA-Z0-9_\-@.]{3,50}$/.test(v) ? '' : T('Invalid username'); }
   },
   /** Parse a bounds string like "required digits range:0:27" into callable checks */
   parseBounds: function(boundsStr) {
