@@ -1500,6 +1500,20 @@
     "Scientific dBm dial": "Шкала в дБм",
     "Bars": "Полосы",
     "Dial": "Стрелка",
-    "Download failed. Please try again.": "Не удалось скачать. Попробуйте ещё раз."
+    "Download failed. Please try again.": "Не удалось скачать. Попробуйте ещё раз.",
+    "unit|V": "В",
+    "unit|A": "А",
+    "unit|Hz": "Гц",
+    "unit|kW": "кВт",
+    "unit|kWh": "кВт·ч",
+    "unit|kVA": "кВА",
+    "unit|W": "Вт",
+    "unit|h": "ч",
+    "unit|s": "с",
+    "unit|dBm": "дБм",
+    "unit|L": "л",
+    "unit|RPM": "об/мин",
+    "unit|mA": "мА",
+    "unit|d": "дн"
   }
 }

@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -82,6 +82,18 @@ m.I18nDebug.debug(false);
 m.set('ru', { 'Click {button} <now>': 'Нажмите {button} <сейчас>' });
 eq(m.TH('Click {button} <now>', { button: '<b>OK</b>' }), 'Нажмите <b>OK</b> &lt;сейчас&gt;', 'TH ru');
 eq(m.TH('Other {x}', { x: '<i>y</i>' }), 'Other <i>y</i>', 'TH fallback');
+
+// TU() / TV(): units only through their own "unit|" key, the number stays
+m.set('ru', { 'unit|V': 'В', 'unit|kW': 'кВт', 'value|Stopped': 'Остановлен', 'A': 'А-плюс' });
+eq(m.TU('V'), 'В', 'TU');
+eq(m.TU('A'), 'A', 'TU ignores a plain key');
+eq(m.TV('13.00 V'), '13.00 В', 'TV number and unit');
+eq(m.TV('0 kW'), '0 кВт', 'TV integer');
+eq(m.TV('-5.5kW'), '-5.5 кВт', 'TV no space');
+eq(m.TV('12 A'), '12 A', 'TV unknown unit');
+eq(m.TV('Stopped'), 'Остановлен', 'TV value');
+eq(m.TV('Over 13 V'), 'Over 13 V', 'TV text with a number');
+eq(m.TV(5), 5, 'TV not a string');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);

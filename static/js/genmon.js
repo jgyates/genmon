@@ -156,6 +156,21 @@ function T(s, ctx, values) {
 /** T() for text with markup: the translation is escaped, then each {name}
     is filled with the given HTML (a button name in bold, a file name). */
 function TH(s, html) { return _i18nFill(esc(T(s)), html); }
+/** A unit of measure ("V", "kW", "Hz"): only its own "unit|" key, never a
+    plain key, so a short unit cannot pick up the translation of a word. */
+function TU(u) {
+  if (typeof u !== 'string') return u;
+  var k = 'unit|' + u.trim();
+  return _i18nHas(k) ? I18N[k] : u;
+}
+/** A value shown to the user. "13.00 V": the number stays, the unit goes
+    through TU(). Anything else is looked up with the "value" context. */
+function TV(v) {
+  if (typeof v !== 'string') return v;
+  var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s][^\s]*)\s*$/.exec(v);
+  if (m && _i18nHas('unit|' + m[2])) return m[1] + ' ' + TU(m[2]);
+  return T(v, 'value');
+}
 /** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
 var I18nDebug = {
   debug: function(on) {
@@ -203,7 +218,7 @@ function roundNum(v) {
 }
 function formatVal(v, u) {
   if (v == null || v === '') return '--';
-  return esc(roundNum(v)) + (u ? ' <span class="unit">' + esc(u) + '</span>' : '');
+  return esc(roundNum(v)) + (u ? ' <span class="unit">' + esc(TU(u)) + '</span>' : '');
 }
 function statusKey(bs) {
   if (!bs) return 'ready';
@@ -1194,7 +1209,7 @@ var UI = {
     return '<div class="kv-row">' +
       '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? T(val, 'value') : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? TV(val) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1253,7 +1268,7 @@ var UI = {
       } else {
         pending += '<div class="kv-row">' +
           '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
-          '<dd class="kv-val">' + esc(v != null ? T(v, 'value') : '') + '</dd></div>';
+          '<dd class="kv-val">' + esc(v != null ? TV(v) : '') + '</dd></div>';
       }
     }
     flushScalars();
@@ -1782,7 +1797,7 @@ var Pages = {
         g.set(tiles[i].value);
         var lbl = tiles[i].text ||
           (roundNum(tiles[i].value) + (S.tileConfig[i] ? ' ' + (S.tileConfig[i].units||'') : ''));
-        g.setLabel(lbl);
+        g.setLabel(TV(lbl));
       }
       var $tv = $('#tile-val-'+key);
       if ($tv.length) {
@@ -2459,11 +2474,11 @@ var Pages = {
         '<h2 class="tile-title">' + esc(T(S.chartTitle || 'Power Output', 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="pwr-chart"></canvas></div>' +
         '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
-        '<button type="button" class="chart-btn" data-mins="60">1h</button>' +
-        '<button type="button" class="chart-btn" data-mins="360">6h</button>' +
-        '<button type="button" class="chart-btn" data-mins="1440">24h</button>' +
-        '<button type="button" class="chart-btn" data-mins="10080">7d</button>' +
-        '<button type="button" class="chart-btn active" data-mins="43200">30d</button>' +
+        '<button type="button" class="chart-btn" data-mins="60">' + esc('1' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="360">' + esc('6' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="1440">' + esc('24' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="10080">' + esc('7' + TU('d')) + '</button>' +
+        '<button type="button" class="chart-btn active" data-mins="43200">' + esc('30' + TU('d')) + '</button>' +
         '</div></div>';
     },
 
@@ -2759,7 +2774,7 @@ var Pages = {
         S.gauges[gaugeIdx] = new GenmonGauge($w[0], {
           min: WifiSignal.DIAL_MIN, max: WifiSignal.DIAL_MAX,
           labels: WifiSignal.DIAL_LABELS, zones: WifiSignal.DIAL_ZONES,
-          divisions: 6, subdivisions: 2, title: '', units: 'dBm'
+          divisions: 6, subdivisions: 2, title: '', units: TU('dBm')
         });
         return;
       }
@@ -2775,19 +2790,19 @@ var Pages = {
       switch (gtype) {
         case 'fuel':
           S.gauges[gaugeIdx] = new GenmonFuelGauge($w[0], {
-            min:gt.minimum||0, max:gt.maximum||100, title:gt.title ? T(gt.title, 'label') : '', units:gt.units||'%'
+            min:gt.minimum||0, max:gt.maximum||100, title:gt.title ? T(gt.title, 'label') : '', units:TU(gt.units||'%')
           });
           break;
         case 'hbar':
           S.gauges[gaugeIdx] = new GenmonHBar($w[0], {
             min:gt.minimum||0, max:gt.maximum||100,
-            zones:zones, labels:labels, units:gt.units||''
+            zones:zones, labels:labels, units:TU(gt.units||'')
           });
           break;
         case 'arc':
           S.gauges[gaugeIdx] = new GenmonArc($w[0], {
             min:gt.minimum||0, max:gt.maximum||100,
-            zones:zones, units:gt.units||''
+            zones:zones, units:TU(gt.units||'')
           });
           break;
         default: /* radial */
@@ -2795,7 +2810,7 @@ var Pages = {
             min:gt.minimum||0, max:gt.maximum||100,
             labels:labels, zones:zones,
             divisions:gt.divisions||10, subdivisions:gt.subdivisions||2,
-            title:gt.title ? T(gt.title, 'label') : '', units:gt.units||''
+            title:gt.title ? T(gt.title, 'label') : '', units:TU(gt.units||'')
           });
           break;
       }
@@ -2896,12 +2911,12 @@ var Pages = {
               }
             }
           }
-          $el.text(T(val, 'value'));
+          $el.text(TV(val));
         }
         /* Fallback: main value from outage data */
         if ($el.length && (val === '--' || val === '0V' || val === '0 V') && it.field === 'UtilityVoltage'
             && S._outageSubs && S._outageSubs.UtilityVoltage !== undefined) {
-          $el.text(S._outageSubs.UtilityVoltage);
+          $el.text(TV(S._outageSubs.UtilityVoltage));
         }
         /* Update sub-values */
         if (it.subs) {
@@ -2929,7 +2944,7 @@ var Pages = {
               }
               /* Fallback: check outage data for utility fields */
               if (v === undefined && S._outageSubs && S._outageSubs[f] !== undefined) v = S._outageSubs[f];
-              if (v !== undefined) $(this).text(T(v, 'value'));
+              if (v !== undefined) $(this).text(TV(v));
             }
           });
         }
@@ -3309,11 +3324,11 @@ var Pages = {
         '<h2 class="tile-title">' + esc(T(sensorName, 'label')) + '</h2>' +
         '<div class="chart-wrap" aria-hidden="true"><canvas id="temp-chart-' + esc(Store.slugify(sensorName)) + '"></canvas></div>' +
         '<div class="chart-controls" aria-label="' + esc(T('Chart time range')) + '">' +
-        '<button type="button" class="chart-btn" data-mins="60" data-sensor="' + esc(sensorName) + '">1h</button>' +
-        '<button type="button" class="chart-btn" data-mins="360" data-sensor="' + esc(sensorName) + '">6h</button>' +
-        '<button type="button" class="chart-btn active" data-mins="1440" data-sensor="' + esc(sensorName) + '">24h</button>' +
-        '<button type="button" class="chart-btn" data-mins="10080" data-sensor="' + esc(sensorName) + '">7d</button>' +
-        '<button type="button" class="chart-btn" data-mins="43200" data-sensor="' + esc(sensorName) + '">30d</button>' +
+        '<button type="button" class="chart-btn" data-mins="60" data-sensor="' + esc(sensorName) + '">' + esc('1' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="360" data-sensor="' + esc(sensorName) + '">' + esc('6' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn active" data-mins="1440" data-sensor="' + esc(sensorName) + '">' + esc('24' + TU('h')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="10080" data-sensor="' + esc(sensorName) + '">' + esc('7' + TU('d')) + '</button>' +
+        '<button type="button" class="chart-btn" data-mins="43200" data-sensor="' + esc(sensorName) + '">' + esc('30' + TU('d')) + '</button>' +
         '</div></div>';
     },
 
