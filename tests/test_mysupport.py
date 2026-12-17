@@ -148,6 +148,13 @@ class ValueTests(SupportTestCase):
         self.assertEqual(self.s.GetNumBitsChanged("", "01"), (0, 0))
         self.assertEqual(self.s.SwapWords32(0x00010002), 0x00020001)
 
+    def test_date_to_iso(self):
+        # local time without an offset, for the web page
+        self.assertEqual(self.s.DateToISO(2026, 12, 17, 20, 10, 46), "2026-12-17T20:10:46")
+        self.assertEqual(self.s.DateToISO(2020, 7, 8, 13, 18), "2020-07-08T13:18")
+        self.assertEqual(self.s.DateToISO(2026, 2, 31, 0, 0), "")
+        self.assertEqual(self.s.DateToISO("x", 1, 1, 0, 0), "")
+
     def test_minutes(self):
         self.assertEqual(self.s.GetDeltaTimeMinutes(datetime.timedelta(hours=2, minutes=5)), 125)
 

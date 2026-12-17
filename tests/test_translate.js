@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -87,9 +87,9 @@ eq(m.TH('Other {x}', { x: '<i>y</i>' }), 'Other <i>y</i>', 'TH fallback');
 m.set('ru', { 'unit|V': 'В', 'unit|kW': 'кВт', 'value|Stopped': 'Остановлен', 'A': 'А-плюс' });
 eq(m.TU('V'), 'В', 'TU');
 eq(m.TU('A'), 'A', 'TU ignores a plain key');
-eq(m.TV('13.00 V'), '13.00 В', 'TV number and unit');
+eq(m.TV('13.00 V'), '13,00 В', 'TV number and unit');
 eq(m.TV('0 kW'), '0 кВт', 'TV integer');
-eq(m.TV('-5.5kW'), '-5.5 кВт', 'TV no space');
+eq(m.TV('-5.5kW'), '-5,5 кВт', 'TV no space');
 eq(m.TV('12 A'), '12 A', 'TV unknown unit');
 eq(m.TV('Stopped'), 'Остановлен', 'TV value');
 eq(m.TV('Over 13 V'), 'Over 13 V', 'TV text with a number');
@@ -106,6 +106,37 @@ m.set('ru', { 'Not receiving data.': 'Нет данных.', 'Error sending test
 eq(m.serverText('Not receiving data.'), 'Нет данных.', 'serverText whole');
 eq(m.serverText('Error sending test email : timed out'), 'Ошибка: timed out', 'serverText prefix');
 eq(m.serverText('Something else'), 'Something else', 'serverText unknown');
+
+// Dates and numbers through Intl: local time as given, no time zone shift
+eq(JSON.stringify(m.parseISOLocal('2026-12-17T20:10:46')), JSON.stringify({y: 2026, mo: 12, d: 17, h: 20, mi: 10, s: 46, hasSeconds: true}), 'parseISOLocal');
+eq(m.parseISOLocal('2020-07-08T13:18').hasSeconds, false, 'parseISOLocal no seconds');
+eq(m.parseISOLocal('2026-12-17T20:10:46+02:00'), null, 'parseISOLocal offset');
+eq(m.parseISOLocal(''), null, 'parseISOLocal empty');
+eq(m.parseEnglishDate('Wednesday July 8, 2020 13:18').mo, 7, 'parseEnglishDate');
+eq(m.parseEnglishDate('Thursday December 17, 2026 20:10:46').s, 46, 'parseEnglishDate seconds');
+eq(m.parseEnglishDate('07/08/20 13:18:46'), null, 'parseEnglishDate numeric date is not read');
+eq(m.parseEnglishDate('Mayday 3, 2026 10:00'), null, 'parseEnglishDate unknown month');
+const P = m.parseISOLocal('2026-12-17T20:10:46');
+m.set('en', {}); m.hour12(null);
+eq(m.fmtNum('13.00'), '13.00', 'fmtNum en');
+eq(m.TV('13.00 V'), '13.00 V', 'TV en unchanged');
+eq(m.TV('Thursday December 17, 2026 20:10:46'), 'Thursday December 17, 2026 20:10:46', 'TV en date unchanged');
+eq(m.monthName(1, 'short'), 'Jan', 'monthName en');
+eq(m.weekdayName(1, 'short'), 'Mon', 'weekdayName en');
+eq(m.dayPeriod(13), 'PM', 'dayPeriod en');
+eq(m.fmtDate(P, {weekday: 'long', month: 'short', day: 'numeric'}), 'Thursday, Dec 17', 'fmtDate en clock line');
+m.set('ru', { 'unit|V': 'В' }); m.hour12(false);
+eq(m.fmtNum('13.00'), '13,00', 'fmtNum ru');
+eq(m.fmtNum('3601'), '3601', 'fmtNum no grouping');
+eq(m.fmtNum('-0.5'), '-0,5', 'fmtNum negative');
+eq(m.TV('13.00 V'), '13,00 В', 'TV ru number and unit');
+eq(m.TV('100.00'), '100,00', 'TV ru number');
+eq(m.TV('Thursday December 17, 2026 20:10:46'), m.fmtDateLong(P), 'TV ru date');
+eq(/20:10:46/.test(m.fmtDateLong(P)), true, 'ru 24-hour time as given');
+eq(/декабря/.test(m.fmtDateLong(P)), true, 'ru month name');
+m.set('ru', {}); m.hour12(true);
+eq(/8:10/.test(m.fmtDate(P, {hour: '2-digit', minute: '2-digit'})), true, 'ru 12-hour when the setting is off');
+m.hour12(null);
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);

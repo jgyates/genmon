@@ -4570,6 +4570,7 @@ class Evolution(GeneratorController):
     # ------------ Evolution:GetDateTime ----------------------------------------
     def GetDateTime(self):
 
+        self.GeneratorTimeISO = ""
         # Generator Time Hi byte = hours, Lo byte = min
         Value = self.GetRegisterValueFromList("000e")
         if len(Value) != 4:
@@ -4610,6 +4611,10 @@ class Evolution(GeneratorController):
             " " + str(int(DayOfMonth, 16)) + ", " + "20" + str(int(Year, 16)) + " "
         )
         FullDate += "%02d:%02d" % (int(Hour, 16), int(Minute, 16))
+        # no seconds register: ISO without seconds
+        self.GeneratorTimeISO = self.DateToISO(
+            2000 + int(Year, 16), int(Month, 16), int(DayOfMonth, 16), int(Hour, 16), int(Minute, 16)
+        )
 
         return FullDate
 

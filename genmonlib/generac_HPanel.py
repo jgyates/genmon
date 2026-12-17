@@ -2086,6 +2086,7 @@ class HPanel(GeneratorController):
     # ------------ HPanel:GetDateTime -------------------------------------------
     def GetDateTime(self):
 
+        self.GeneratorTimeISO = ""
         ErrorReturn = "Unknown"
         try:
             Value = self.GetParameter(self.Reg.GEN_TIME_HR_MIN[REGISTER])
@@ -2147,6 +2148,7 @@ class HPanel(GeneratorController):
             )
             FullDate += " " + str(DayOfMonth) + ", " + "20" + str(Year) + " "
             FullDate += "%02d:%02d:%02d" % (Hour, Minute, Second)
+            self.GeneratorTimeISO = self.DateToISO(2000 + Year, Month, DayOfMonth, Hour, Minute, Second)
             return FullDate
 
         except Exception as e1:
