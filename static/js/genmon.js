@@ -231,12 +231,13 @@ function dayPeriod(h) {
   } catch (e) { /* old browser */ }
   return h >= 12 ? 'PM' : 'AM';
 }
-/** A number as text ("13.00") in the page language ("13,00"), with the same
-    number of decimals and no grouping. English and other text stay as they are. */
+/** A decimal number as text ("13.00") in the page language ("13,00"), with
+    the same number of decimals and no grouping. Whole numbers ("0012345678"),
+    English and other text stay as they are. */
 function fmtNum(s) {
   if (!I18N_LANG || I18N_LANG === 'en') return s;
   var m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s);
-  if (!m) return s;
+  if (!m || !m[3]) return s;
   var dec = m[3] ? m[3].length : 0;
   try {
     return new Intl.NumberFormat(I18N_LANG, {minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false})
@@ -256,7 +257,6 @@ function TV(v) {
   if (typeof v !== 'string') return v;
   var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s][^\s]*)\s*$/.exec(v);
   if (m && _i18nHas('unit|' + m[2])) return fmtNum(m[1]) + ' ' + TU(m[2]);
-  if (/^-?\d+(\.\d+)?$/.test(v)) return fmtNum(v);
   if (I18N_LANG && I18N_LANG !== 'en') {
     var dp = parseEnglishDate(v);
     var ds = dp && fmtDateLong(dp);
