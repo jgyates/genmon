@@ -357,12 +357,10 @@ class MyPlatform(MyCommon):
                 # /sys/class/hwmon/hwmonX/in0_lcrit_alarm
                 throttle_file = self.GetHwMonParamPath("in0_lcrit_alarm")
 
-                if throttle_file != None:
-                    file = open(throttle_file)
-                else:
+                if throttle_file == None:
                     # this method is deprecated
-                    file = open("/sys/devices/platform/soc/soc:firmware/get_throttled")
-                status = file.read()
+                    throttle_file = "/sys/devices/platform/soc/soc:firmware/get_throttled"
+                status = self.ReadSysFile(throttle_file)
                 return self.ParseThrottleStatus(int(status))
             except Exception:
                 return []
@@ -390,6 +388,14 @@ class MyPlatform(MyCommon):
         user, system, idle = float(fields[1]), float(fields[3]), float(fields[4])
         return round((user + system) * 100.0 / (user + system + idle), 2)
 
+    # ------------ MyPlatform::ReadSysFile --------------------------------------
+    @staticmethod
+    def ReadSysFile(path):
+        # the contents of a small /sys or /proc file, stripped; the file is closed
+        # at once (a bare open().read() leaves it to the garbage collector)
+        with open(path) as f:
+            return f.read().strip()
+
     # ------------ MyPlatform::GetActiveNetworkAdapter --------------------------
     @staticmethod
     def GetActiveNetworkAdapter(sysnet_base="/sys/class/net"):
@@ -401,7 +407,7 @@ class MyPlatform(MyCommon):
         try:
             ifaces = sorted(
                 os.listdir(sysnet_base),
-                key=lambda i: int(open(os.path.join(sysnet_base, i, "ifindex")).read()),
+                key=lambda i: int(MyPlatform.ReadSysFile(os.path.join(sysnet_base, i, "ifindex"))),
             )
         except OSError:
             return ""
@@ -409,10 +415,10 @@ class MyPlatform(MyCommon):
             if iface == "lo":
                 continue
             try:
-                flags = int(open(os.path.join(sysnet_base, iface, "flags")).read().strip(), 16)
+                flags = int(MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "flags")), 16)
                 if not (flags & IFF_BROADCAST):
                     continue
-                if open(os.path.join(sysnet_base, iface, "carrier")).read().strip() != "1":
+                if MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "carrier")) != "1":
                     continue  # LOWER_UP and not NO-CARRIER
             except OSError:
                 continue

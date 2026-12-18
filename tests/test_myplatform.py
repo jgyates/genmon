@@ -139,6 +139,15 @@ class RaspberryPiTests(PlatformTestCase):
         self.commands[("/opt/vc/bin/vcgencmd", "get_throttled")] = "throttled=0x50000\n"
         self.assertEqual(self.platform.GetThrottledStatus()[2], {"Pi Undervoltage": "Has occurred. "})
 
+    def test_throttling_without_vcgencmd(self):
+        # the hwmon file, else the older firmware file (both read and closed)
+        self.files["/sys/devices/platform/soc/soc:firmware/get_throttled"] = "4\n"
+        self.assertEqual(self.platform.GetThrottledStatus(), self.platform.ParseThrottleStatus(4))
+        self.files["/sys/class/hwmon/hwmon1/in0_lcrit_alarm"] = "1\n"
+        self.assertEqual(self.platform.GetThrottledStatus(), self.platform.ParseThrottleStatus(1))
+        self.files = {}
+        self.assertEqual(self.platform.GetThrottledStatus(), [])
+
     def test_pi_info(self):
         self.raspberry_pi()
         self.commands[("/opt/vc/bin/vcgencmd", "measure_temp")] = "temp=40.0'C\n"

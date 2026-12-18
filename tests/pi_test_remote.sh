@@ -20,7 +20,8 @@
 #          Settings (environment, the defaults are in the Pi user's home):
 #            GENMON_DIR   test copy of genmon         (~/genmon)
 #            CONF_DIR     its config folder           (~/genmonconfig)
-#            LOG_DIR      its log folder              (~/genmonlogs)
+#            LOG_DIR      its log folder, and unit_tests.out with the
+#                         whole unit test output      (~/genmonlogs)
 #            SIM_DIR      gensim's folder             (~/gensim)
 #            GENMON_PORT  genmon port                 (9182)
 #            WEB_PORT     web interface port          (8182)
@@ -95,11 +96,17 @@ fi
 if has_step unit; then
   echo "=== unit and simulator tests ($($PYTHON --version))"
   OUTPUT="$(GENMON_CAPTURES=tests/sim/captures "$PYTHON" -m unittest discover -s tests 2>&1)"
+  # the whole output, for the details of a failure (replaced on every run;
+  # not .log, so the live step's log check leaves it out)
+  UNIT_OUTPUT="$LOG_DIR/unit_tests.out"
+  mkdir -p "$LOG_DIR"
+  { echo "$(date) $(git log --oneline -1) $($PYTHON --version 2>&1)"; echo "$OUTPUT"; } > "$UNIT_OUTPUT"
   RESULT="$(echo "$OUTPUT" | grep -E "^Ran [0-9]+ tests")  $(echo "$OUTPUT" | tail -1)"
   if echo "$OUTPUT" | tail -1 | grep -q "^OK"; then
     note "OK    unit tests: $RESULT"
   else
     echo "$OUTPUT" | grep -E "^(FAIL|ERROR):" | head -20
+    echo "the whole output is in $UNIT_OUTPUT on the Pi"
     fail "unit tests: $RESULT"
   fi
 fi

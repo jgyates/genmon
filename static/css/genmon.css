@@ -925,6 +925,9 @@ input, select, textarea { font: inherit; color: inherit; }
 .tile-overview.ov-span-3 { grid-column: span 3; }
 .tile-overview.ov-span-4 { grid-column: span 4; }
 .tile-overview.ov-span-full { grid-column: 1 / -1; }
+/* the edit controls sit at the bottom of the tile: make room for them, or
+   they cover the line under the headline in this short tile */
+.tile-grid.editing .tile-overview { padding-bottom: 44px; }
 .overview-headline {
   font-size: 2rem;
   font-weight: 800;
