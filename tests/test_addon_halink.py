@@ -194,7 +194,8 @@ class LinkTests(object):
         fixture.state["answers"]["gui_status_json"] = json.dumps(
             {"tiles": [{"title": "CPU Temp", "text": "82.04 F"}]})
         self.addon._poll_genmon()
-        self.assertEqual(self.addon.LastValues["Tiles/CPU Temp/value"], "82.04 °F")
+        # converted: the entity's unit is always degrees C (issue genmon-ha#16)
+        self.assertEqual(self.addon.LastValues["Tiles/CPU Temp/value"], "27.80 °C")
 
     async def test_entities_wait_for_genmon(self):
         # while genmon is starting: 503, so Home Assistant keeps its entities
@@ -295,6 +296,17 @@ class LinkTests(object):
                          {"start", "stop", "start_transfer", "start_exercise", "set_generator_time"})
         # defined for Evolution, but this generator does not report it
         self.assertNotIn("power_leg1", entities["sensors"])
+
+    async def test_cpu_temperature_unit(self):
+        # always degrees C (genmon-ha issue #16). The unit is not taken from
+        # the last poll: one without the value (here gui_status failed) gave
+        # the default for temperatures, degrees F, for a value in degrees C
+        fixture = self.start()
+        self.addon._poll_genmon()
+        fixture.state["answers"]["gui_status_json"] = ""
+        self.addon._poll_genmon()
+        entities, result = await self.entities(await self.client())
+        self.assertEqual(entities["sensors"]["cpu_temp"]["unit"], "°C")
 
     async def test_entities_by_capability(self):
         self.start(start_info={"RemoteCommands": False, "RemoteTransfer": False,

@@ -816,6 +816,10 @@ class GenHALink(MySupport):
                         break
 
             if temp_str is not None:
+                # always Celsius: base.json gives the entity a fixed unit of
+                # degrees C (Home Assistant shows it in the user's unit), and
+                # the tile is in degrees F when Use Metric Units is off
+                temp_str = self._temp_str_to_celsius(temp_str)
                 node = state
                 parts = self.CPU_TEMP_PATH.split("/")
                 for part in parts[:-1]:
@@ -835,6 +839,19 @@ class GenHALink(MySupport):
             s = s[:-1] + "°C"
         elif s.endswith("F") and not s.endswith("°F"):
             s = s[:-1] + "°F"
+        return s
+
+    @staticmethod
+    def _temp_str_to_celsius(value):
+        """Convert a normalized "82.04 °F" to "27.80 °C"; anything else is
+        returned unchanged."""
+        s = str(value).strip()
+        if s.endswith("°F"):
+            try:
+                fahrenheit = float(s[:-2].strip())
+                return "%.2f °C" % ((fahrenheit - 32.0) * 5.0 / 9.0)
+            except ValueError:
+                pass
         return s
 
     def _inject_platform_resources(self, state):

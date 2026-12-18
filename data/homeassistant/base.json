@@ -284,6 +284,7 @@
       "entity_id": "cpu_temp",
       "name": "CPU Temperature",
       "path": "Tiles/CPU Temp/value",
+      "unit": "\u00b0C",
       "device_class": "temperature",
       "icon": "mdi:cpu-64-bit",
       "state_class": "measurement",
