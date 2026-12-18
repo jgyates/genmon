@@ -175,6 +175,75 @@ function serverText(m) {
   }
   return T(m);
 }
+/* ---- Dates and numbers in the page language (Intl) ---- */
+/** 12- or 24-hour times: null leaves it to the language; set from the
+    "Use 24 Hour Time" setting. */
+var I18N_HOUR12 = null;
+/** ISO 8601 local time from the server ("2026-12-17T20:10:46"; the seconds
+    may be missing) as numbers, or null. */
+function parseISOLocal(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s || '');
+  if (!m) return null;
+  return {y: +m[1], mo: +m[2], d: +m[3], h: +m[4], mi: +m[5], s: m[6] ? +m[6] : 0, hasSeconds: !!m[6]};
+}
+var _EN_MONTHS = {January: 1, February: 2, March: 3, April: 4, May: 5, June: 6, July: 7,
+                  August: 8, September: 9, October: 10, November: 11, December: 12};
+/** A date the server sends in English with the month name, so it cannot be
+    misread: "Thursday December 17, 2026 20:10:46", "Wednesday July 8, 2020 13:18".
+    The numbers, or null for any other text. */
+function parseEnglishDate(s) {
+  var m = /^\s*(?:[A-Za-z]+,?\s+)?([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(s || '');
+  if (!m || !_EN_MONTHS[m[1]]) return null;
+  return {y: +m[3], mo: _EN_MONTHS[m[1]], d: +m[2], h: +m[4], mi: +m[5], s: m[6] ? +m[6] : 0, hasSeconds: !!m[6]};
+}
+/** Date parts in the page language. The parts are the local time of the
+    monitor or the generator: they are formatted as UTC, so the time zone of
+    the browser changes nothing. null when the browser cannot format. */
+function fmtDate(p, opts) {
+  var o = {timeZone: 'UTC'};
+  for (var k in opts) if (opts.hasOwnProperty(k)) o[k] = opts[k];
+  if (o.hour && I18N_HOUR12 !== null) o.hour12 = I18N_HOUR12;
+  try {
+    return new Intl.DateTimeFormat(I18N_LANG || 'en', o)
+      .format(new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h || 0, p.mi || 0, p.s || 0)));
+  } catch (e) { return null; }
+}
+/** Date and time in full, as in Detailed Status. */
+function fmtDateLong(p) {
+  var o = {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'};
+  if (p.hasSeconds) o.second = '2-digit';
+  return fmtDate(p, o);
+}
+/** A month (1-12) or a weekday (0 = Sunday) name in the page language;
+    width "long" or "short". */
+function monthName(mo, width) {
+  return fmtDate({y: 2001, mo: mo, d: 1}, {month: width || 'long'}) || '';
+}
+function weekdayName(wd, width) {
+  return fmtDate({y: 2001, mo: 1, d: 7 + wd}, {weekday: width || 'long'}) || '';  /* 7 Jan 2001 was a Sunday */
+}
+/** "AM" or "PM" for an hour (0-23) in the page language. */
+function dayPeriod(h) {
+  try {
+    var parts = new Intl.DateTimeFormat(I18N_LANG || 'en', {hour: 'numeric', hour12: true, timeZone: 'UTC'})
+      .formatToParts(new Date(Date.UTC(2001, 0, 1, h)));
+    for (var i = 0; i < parts.length; i++) if (parts[i].type === 'dayPeriod') return parts[i].value;
+  } catch (e) { /* old browser */ }
+  return h >= 12 ? 'PM' : 'AM';
+}
+/** A decimal number as text ("13.00") in the page language ("13,00"), with
+    the same number of decimals and no grouping. Whole numbers ("0012345678"),
+    English and other text stay as they are. */
+function fmtNum(s) {
+  if (!I18N_LANG || I18N_LANG === 'en') return s;
+  var m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s);
+  if (!m || !m[3]) return s;
+  var dec = m[3] ? m[3].length : 0;
+  try {
+    return new Intl.NumberFormat(I18N_LANG, {minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false})
+      .format(parseFloat(s));
+  } catch (e) { return s; }
+}
 /** A number with a time unit ("hour", "day") in the page language: "24h",
     "24 ч". Falls back to the English short form in old browsers. */
 function fmtUnit(n, unit) {
@@ -187,7 +256,12 @@ function fmtUnit(n, unit) {
 function TV(v) {
   if (typeof v !== 'string') return v;
   var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s][^\s]*)\s*$/.exec(v);
-  if (m && _i18nHas('unit|' + m[2])) return m[1] + ' ' + TU(m[2]);
+  if (m && _i18nHas('unit|' + m[2])) return fmtNum(m[1]) + ' ' + TU(m[2]);
+  if (I18N_LANG && I18N_LANG !== 'en') {
+    var dp = parseEnglishDate(v);
+    var ds = dp && fmtDateLong(dp);
+    if (ds) return ds;
+  }
   return T(v, 'value');
 }
 /** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
@@ -938,6 +1012,7 @@ var TimeInput = {
   /* the setting comes in start_info_json (read at startup and after a restart) */
   useStartInfo: function(data) {
     S.use24Hour = !!data && (data.use24hourtime === true || data.use24hourtime === 'true');
+    I18N_HOUR12 = !S.use24Hour;
   },
   _options: function(count, selected) {
     var h = '';
@@ -1090,7 +1165,11 @@ var Poll = {
       S.updateAvailable = !!d.UpdateAvailable;
       if (d.Weather) S.weather = d.Weather;
       UI.statusBadge(S.baseStatus);
-      $('#monitor-time').text(d.MonitorTime || '');
+      var isoMon = d.DateISO ? parseISOLocal(d.DateISO.MonitorTime) : null;
+      $('#monitor-time').text((I18N_LANG !== 'en' && isoMon &&
+        fmtDate(isoMon, {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'})) ||
+        d.MonitorTime || '');
+      if (d.DateISO) Pages.status._setClockISO(d.DateISO);
       UI.updatePill();
       /* Fetch canonical base status for consistent color mapping */
       API.get('getbase').done(function(gb) {
@@ -3490,14 +3569,23 @@ var Pages = {
      * or "Saturday March 7, 2026 19:17" (no seconds). Returns epoch ms or null.
      */
     _parseTimeStr: function(s) {
-      if (!s) return null;
-      var m = s.match(/\w+\s+(\w+)\s+(\d+),?\s+(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-      if (!m) return null;
-      var months = {January:0,February:1,March:2,April:3,May:4,June:5,
-                    July:6,August:7,September:8,October:9,November:10,December:11};
-      var mon = months[m[1]];
-      if (mon === undefined) return null;
-      return { epoch: new Date(+m[3], mon, +m[2], +m[4], +m[5], m[6] ? +m[6] : 0).getTime(), hasSeconds: !!m[6] };
+      var p = parseEnglishDate(s);
+      if (!p) return null;
+      return { epoch: new Date(p.y, p.mo - 1, p.d, p.h, p.mi, p.s).getTime(), hasSeconds: p.hasSeconds };
+    },
+
+    /** Monitor and generator time from gui_status_json DateISO (local time,
+     *  ISO 8601). Once a time has come this way, the status_json strings are
+     *  no longer read for it; an empty value keeps the strings. */
+    _isoClock: {},
+    _setClockISO: function(iso) {
+      var self = Pages.status, now = Date.now();
+      [['MonitorTime', '_monitorSnap'], ['GeneratorTime', '_generatorSnap']].forEach(function(x) {
+        var p = parseISOLocal(iso[x[0]]);
+        self._isoClock[x[0]] = !!p;
+        if (p) self[x[1]] = {epoch: new Date(p.y, p.mo - 1, p.d, p.h, p.mi, p.s).getTime(),
+                             receivedAt: now, hasSeconds: p.hasSeconds};
+      });
     },
 
     /** Extract recent log entries from status_json "Last Log Entries" section.
@@ -3565,8 +3653,8 @@ var Pages = {
       var now = Date.now();
       for (var j = 0; j < timeArr.length; j++) {
         var e = timeArr[j];
-        if (e['Monitor Time'])   { var mt = self._parseTimeStr(e['Monitor Time']);   if (mt) self._monitorSnap   = {epoch:mt.epoch, receivedAt:now, hasSeconds:mt.hasSeconds}; }
-        if (e['Generator Time']) { var gt = self._parseTimeStr(e['Generator Time']); if (gt) self._generatorSnap = {epoch:gt.epoch, receivedAt:now, hasSeconds:gt.hasSeconds}; }
+        if (e['Monitor Time'] && !self._isoClock.MonitorTime)     { var mt = self._parseTimeStr(e['Monitor Time']);   if (mt) self._monitorSnap   = {epoch:mt.epoch, receivedAt:now, hasSeconds:mt.hasSeconds}; }
+        if (e['Generator Time'] && !self._isoClock.GeneratorTime) { var gt = self._parseTimeStr(e['Generator Time']); if (gt) self._generatorSnap = {epoch:gt.epoch, receivedAt:now, hasSeconds:gt.hasSeconds}; }
       }
     },
 
@@ -3605,7 +3693,7 @@ var Pages = {
           '<div class="clk-lbl">' + label + '</div>' +
           '<div class="clk-time"><span class="clk-digits">--:--</span></div></div>';
         var d = snap.date, h = d.getHours(), use24 = S.use24Hour;
-        var ampm = h >= 12 ? 'PM' : 'AM', hDisp = use24 ? h : (h % 12 || 12);
+        var ampm = dayPeriod(h), hDisp = use24 ? h : (h % 12 || 12);
         return '<div class="clk-block ' + cssClass + (snap.stale ? ' clock-stale' : '') + '">' +
           '<div class="clk-lbl">' + label + '</div>' +
           '<div class="clk-time">' +
@@ -3619,10 +3707,9 @@ var Pages = {
       };
       var dateLine = '';
       if (mSnap && mSnap.date) {
-        var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-        var mos  = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
         var d = mSnap.date;
-        dateLine = days[d.getDay()] + ', ' + mos[d.getMonth()] + ' ' + d.getDate();
+        dateLine = esc(fmtDate({y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate()},
+                               {weekday: 'long', month: 'short', day: 'numeric'}) || d.toDateString());
       }
       $f.removeClass('clock-analog-wrap').html(
         '<div class="clock-digital clock-dual">' +
@@ -3690,7 +3777,7 @@ var Pages = {
       var $gl = $f.find('#clk-gen-line');
       if (gSnap && gSnap.date) {
         var gd = gSnap.date, gh = gd.getHours(), use24 = S.use24Hour;
-        var gampm = gh >= 12 ? 'PM' : 'AM', ghDisp = use24 ? gh : (gh % 12 || 12);
+        var gampm = dayPeriod(gh), ghDisp = use24 ? gh : (gh % 12 || 12);
         var gTime = pad(ghDisp) + ':' + pad(gd.getMinutes()) + (gSnap.hasSeconds ? ':' + pad(gd.getSeconds()) : '');
         $gl.text(T('Gen {time}', {time: gTime + (use24 ? '' : ' ' + gampm)}))
            .toggleClass('clock-stale', !!gSnap.stale);
@@ -4293,7 +4380,8 @@ var Pages = {
          cells before the 1st stay at the old x-offset while cells from
          the 1st onward shift right by MONTH_GAP, visually splitting the
          straddling week column into two partial columns. */
-      var monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      var monthNames = [];
+      for (var mn = 1; mn <= 12; mn++) monthNames.push(monthName(mn, 'short'));
       var lastMonth = -1;
       var gapOffset = 0;
       var monthLabelPositions = [];
@@ -4343,7 +4431,7 @@ var Pages = {
                  '" width="100%" preserveAspectRatio="xMidYMin meet" focusable="false">';
 
       /* Day-of-week labels (left side) */
-      var dayLabels = ['','Mon','','Wed','','Fri','','Sun'];
+      var dayLabels = ['', weekdayName(1, 'short'), '', weekdayName(3, 'short'), '', weekdayName(5, 'short'), '', weekdayName(0, 'short')];
       for (var di = 0; di < 7; di++) {
         if (dayLabels[di]) {
           html += '<text x="' + (LEFT - 4) + '" y="' + (TOP + di * STEP + CELL - 1) +
@@ -6028,7 +6116,7 @@ var Pages = {
             else Modal.alert(T('Error'), d.error ? T(d.error) : T('Registration failed'));
             btn.disabled = false;
           })['catch'](function(e) { console.error(e); btn.disabled = false; });
-        }).fail(function() { alert(T('Failed to start registration')); btn.disabled = false; });
+        }).fail(function() { Modal.alert(T('Error'), T('Failed to start registration')); btn.disabled = false; });
       });
       $w.on('click', '.passkey-del', function() {
         var credId = $(this).data('id');

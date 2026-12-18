@@ -2085,6 +2085,15 @@ class HPanel(GeneratorController):
         
     # ------------ HPanel:GetDateTime -------------------------------------------
     def GetDateTime(self):
+        # GeneratorTimeISO is set once, at the end: the status_json thread and
+        # the web page poll both call GetDateTime()
+        out = {}
+        FullDate = self._GetDateTime(out)
+        self.GeneratorTimeISO = out.get("iso", "")
+        return FullDate
+
+    # ------------ HPanel::_GetDateTime---------------------------------------
+    def _GetDateTime(self, out):
 
         ErrorReturn = "Unknown"
         try:
@@ -2147,6 +2156,7 @@ class HPanel(GeneratorController):
             )
             FullDate += " " + str(DayOfMonth) + ", " + "20" + str(Year) + " "
             FullDate += "%02d:%02d:%02d" % (Hour, Minute, Second)
+            out["iso"] = self.DateToISO(2000 + Year, Month, DayOfMonth, Hour, Minute, Second)
             return FullDate
 
         except Exception as e1:

@@ -1304,7 +1304,20 @@ class Monitor(MySupport):
             if not WeatherData == None and len(WeatherData):
                 Status["Weather"] = WeatherData
             # Monitor Time
-            Status["MonitorTime"] = datetime.datetime.now().strftime("%m/%d/%Y %H:%M")
+            Now = datetime.datetime.now()
+            Status["MonitorTime"] = Now.strftime("%m/%d/%Y %H:%M")
+            # the same times as ISO 8601 local time, for the page to show in its
+            # language; "" when unknown (the page then shows the strings as before)
+            GeneratorTimeISO = ""
+            try:
+                self.Controller.GetDateTime()
+                GeneratorTimeISO = getattr(self.Controller, "GeneratorTimeISO", "")
+            except Exception:
+                pass
+            Status["DateISO"] = {
+                "MonitorTime": Now.isoformat(timespec="seconds"),
+                "GeneratorTime": GeneratorTimeISO,
+            }
             # Engine run hours
             Status["RunHours"] = self.Controller.GetRunHours()
             Status["AltDateformat"] = self.Controller.bAlternateDateFormat

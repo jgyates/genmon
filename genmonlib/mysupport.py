@@ -11,6 +11,7 @@
 
 import collections
 import csv
+import datetime
 import getopt
 import os
 import socket
@@ -97,6 +98,18 @@ class MySupport(MyCommon):
         # Mask and shift the lower 16 bits to the left, and upper 16 bits to the right
         # Little-Endian Word Swap
         return ((val & 0xFFFF) << 16) | ((val >> 16) & 0xFFFF)
+
+    # ------------ MySupport::DateToISO-----------------------------------------
+    # The local date and time for the web page, as ISO 8601 without a time
+    # zone offset ("2026-12-17T20:10:46"). second=None leaves the seconds out
+    # ("2026-12-17T20:10") for clocks that have none. "" for an invalid date.
+    def DateToISO(self, year, month, day, hour, minute, second=None):
+        try:
+            dt = datetime.datetime(int(year), int(month), int(day), int(hour), int(minute),
+                                   int(second) if second is not None else 0)
+            return dt.isoformat(timespec="seconds" if second is not None else "minutes")
+        except Exception:
+            return ""
 
     # ------------ MySupport::GetSiteName----------------------------------------
     def GetSiteName(self):

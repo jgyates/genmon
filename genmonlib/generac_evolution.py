@@ -4569,6 +4569,15 @@ class Evolution(GeneratorController):
 
     # ------------ Evolution:GetDateTime ----------------------------------------
     def GetDateTime(self):
+        # GeneratorTimeISO is set once, at the end: the status_json thread and
+        # the web page poll both call GetDateTime()
+        out = {}
+        FullDate = self._GetDateTime(out)
+        self.GeneratorTimeISO = out.get("iso", "")
+        return FullDate
+
+    # ------------ Evolution::_GetDateTime---------------------------------------
+    def _GetDateTime(self, out):
 
         # Generator Time Hi byte = hours, Lo byte = min
         Value = self.GetRegisterValueFromList("000e")
@@ -4610,6 +4619,10 @@ class Evolution(GeneratorController):
             " " + str(int(DayOfMonth, 16)) + ", " + "20" + str(int(Year, 16)) + " "
         )
         FullDate += "%02d:%02d" % (int(Hour, 16), int(Minute, 16))
+        # no seconds register: ISO without seconds
+        out["iso"] = self.DateToISO(
+            2000 + int(Year, 16), int(Month, 16), int(DayOfMonth, 16), int(Hour, 16), int(Minute, 16)
+        )
 
         return FullDate
 

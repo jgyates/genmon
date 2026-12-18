@@ -703,5 +703,32 @@ class PowerZoneTests(GeneracTestCase):
         self.assertEqual(self.message.types[count:], ["info", "warn"])
 
 
+# -------------------------------------------------------------------------------
+class GeneratorTimeISOTests(GeneracTestCase):
+
+    def test_iso_matches_the_string(self):
+        # GetDateTime() keeps the controller time as ISO for the web page
+        # (gui_status_json DateISO); the string it returns does not change
+        for name, seconds in [("evo_ac", False), ("evo_lc", False), ("h100", True), ("powerzone", True)]:
+            with self.subTest(capture=name):
+                c = self.controller(name)
+                text = c.GetDateTime()
+                iso = c.GeneratorTimeISO
+                self.assertTrue(iso, text)
+                dt = datetime.datetime.fromisoformat(iso)
+                expected = "%s %d, %d %02d:%02d" % (dt.strftime("%B"), dt.day, dt.year, dt.hour, dt.minute)
+                if seconds:
+                    expected += ":%02d" % dt.second
+                self.assertIn(expected, text)
+                self.assertEqual(len(iso), 19 if seconds else 16)
+
+    def test_invalid_time_has_no_iso(self):
+        c = self.controller("evo_ac")
+        c.GetDateTime()
+        self.set_registers(c, {"000f": "0000"})  # month 0
+        self.assertEqual(c.GetDateTime(), "")
+        self.assertEqual(c.GeneratorTimeISO, "")
+
+
 if __name__ == "__main__":
     unittest.main()
