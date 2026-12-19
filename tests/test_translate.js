@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -140,6 +140,17 @@ eq(/декабря/.test(m.fmtDateLong(P)), true, 'ru month name');
 m.set('ru', {}); m.hour12(true);
 eq(/8:10/.test(m.fmtDate(P, {hour: '2-digit', minute: '2-digit'})), true, 'ru 12-hour when the setting is off');
 m.hour12(null);
+
+// Numbers without a unit and chart dates
+const CD = new Date(2026, 10, 19, 8, 5);
+m.set('en', {});
+eq(m.fmtNumIn('119.84°F'), '119.84°F', 'fmtNumIn en');
+eq(m.chartDate(CD, '11/19'), '11/19', 'chartDate en keeps the chart text');
+m.set('ru', {});
+eq(m.fmtNumIn('119.84°F'), '119,84°F', 'fmtNumIn ru');
+eq(m.fmtNumIn('-3.5 °C'), '-3,5 °C', 'fmtNumIn ru negative');
+eq(m.fmtNumIn('Sunny'), 'Sunny', 'fmtNumIn text');
+eq(m.chartDate(CD, '11/19'), '19.11', 'chartDate ru');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
