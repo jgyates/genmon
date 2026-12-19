@@ -14,6 +14,8 @@
 
   /* ---- shared helpers ---- */
   function uid()  { return 'gg' + (++_uid); }
+  /* A scale number in the page language (Genmon.fmtNum from genmon.js: 2.6 -> 2,6 in ru) */
+  function gnum(v) { return window.Genmon && window.Genmon.fmtNum ? window.Genmon.fmtNum(String(v)) : String(v); }
   function svgEl(tag, a) {
     var el = document.createElementNS(SVG_NS, tag);
     if (a) for (var k in a) el.setAttribute(k, a[k]);
@@ -154,7 +156,7 @@
           'text-anchor':'middle', 'dominant-baseline':'middle',
           fill:'var(--gauge-label-fill)', 'font-size':'10', 'font-weight':'600',
           'font-family':'system-ui, sans-serif'});
-        lb.textContent = lv;
+        lb.textContent = gnum(lv);
         svg.appendChild(lb);
       }
     }
@@ -412,13 +414,13 @@
     var ml = svgEl('text', {x:'3', y:'37', 'text-anchor':'start',
       fill:'var(--gauge-label-fill)', 'font-size':'9.5',
       'font-family':'system-ui, sans-serif', 'font-weight':'400'});
-    ml.textContent = o.min;
+    ml.textContent = gnum(o.min);
     svg.appendChild(ml);
 
     var xl = svgEl('text', {x:'177', y:'37', 'text-anchor':'end',
       fill:'var(--gauge-label-fill)', 'font-size':'9.5',
       'font-family':'system-ui, sans-serif', 'font-weight':'400'});
-    xl.textContent = o.max + (o.units ? ' ' + o.units : '');
+    xl.textContent = gnum(o.max) + (o.units ? ' ' + o.units : '');
     svg.appendChild(xl);
 
     this._zones = o.zones;
@@ -529,7 +531,7 @@
           'text-anchor':'middle', 'dominant-baseline':'middle',
           fill:'var(--gauge-label-fill)', 'font-size':'10',
           'font-family':'system-ui, sans-serif', 'font-weight':'500'});
-        lt.textContent = Math.round(lv * 10) / 10;
+        lt.textContent = gnum(Math.round(lv * 10) / 10);
         svg.appendChild(lt);
       }
     }

@@ -244,6 +244,17 @@ function fmtNum(s) {
       .format(parseFloat(s));
   } catch (e) { return s; }
 }
+/** The number at the start of a text ("119.84°F") in the page language
+    ("119,84°F"); the rest stays as it is. */
+function fmtNumIn(s) {
+  return String(s).replace(/^-?\d+(?:\.\d+)?/, function(n) { return fmtNum(n); });
+}
+/** Day and month of a chart date (a browser-local Date) in the page language
+    ("19.11"); English keeps the chart's own "11/19". */
+function chartDate(d, en) {
+  if (!I18N_LANG || I18N_LANG === 'en') return en;
+  return fmtDate({y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate()}, {day: '2-digit', month: '2-digit'}) || en;
+}
 /** A number with a time unit ("hour", "day") in the page language: "24h",
     "24 ч". Falls back to the English short form in old browsers. */
 function fmtUnit(n, unit) {
@@ -1696,7 +1707,7 @@ var UI = {
     var ico = Pages.status._weatherConditionIcon(cond);
     var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond || T('Weather')) + '">' +
       '<span class="weather-pill-icon">' + ico + '</span>' +
-      '<span class="weather-pill-temp">' + esc(temp) + '</span></div>';
+      '<span class="weather-pill-temp">' + esc(fmtNumIn(temp)) + '</span></div>';
     if ($pill.length) {
       $pill.replaceWith(html);
     } else {
@@ -3046,7 +3057,7 @@ var Pages = {
               }
               /* Fallback: check outage data for utility fields */
               if (v === undefined && S._outageSubs && S._outageSubs[f] !== undefined) v = S._outageSubs[f];
-              if (v !== undefined) $(this).text(TV(v));
+              if (v !== undefined) $(this).text(f === 'RunHours' ? fmtNum(String(v).trim()) : TV(v));
             }
           });
         }
@@ -3120,7 +3131,7 @@ var Pages = {
       $('#thermo-fill-'+domIdx).attr('y', fillY.toFixed(1));
       /* Value text */
       var dispVal = Math.round(val * 10) / 10;
-      $('#thermo-cval-'+domIdx).text(dispVal + '\u00B0');
+      $('#thermo-cval-'+domIdx).text(fmtNum(String(dispVal)) + '\u00B0');
       /* Tick marks (generate once) */
       var $tg = $('#thermo-ticks-'+domIdx);
       if (!$tg.children().length) {
@@ -3302,9 +3313,9 @@ var Pages = {
                 var mi = String(d.getMinutes()).padStart(2,'0');
                 var span = this.max - this.min;
                 /* 7d+: date only */
-                if (span > 6 * 86400000) return mm+'/'+dd;
+                if (span > 6 * 86400000) return chartDate(d, mm+'/'+dd);
                 /* 24h-7d: date + time */
-                if (span > 86400000) return mm+'/'+dd+' '+hh+':'+mi;
+                if (span > 86400000) return chartDate(d, mm+'/'+dd)+' '+hh+':'+mi;
                 return hh+':'+mi;
               }
             },
@@ -3332,7 +3343,7 @@ var Pages = {
             var dd=String(d.getDate()).padStart(2,'0');
             var hh=String(d.getHours()).padStart(2,'0');
             var mi=String(d.getMinutes()).padStart(2,'0');
-            return mm+'/'+dd+' '+hh+':'+mi;
+            return chartDate(d, mm+'/'+dd)+' '+hh+':'+mi;
           }}}}, animation:{duration:400}
         }
       });
@@ -3460,8 +3471,8 @@ var Pages = {
                 var hh = String(d.getHours()).padStart(2,'0');
                 var mi = String(d.getMinutes()).padStart(2,'0');
                 var span = this.max - this.min;
-                if (span > 6 * 86400000) return mm+'/'+dd;
-                if (span > 86400000) return mm+'/'+dd+' '+hh+':'+mi;
+                if (span > 6 * 86400000) return chartDate(d, mm+'/'+dd);
+                if (span > 86400000) return chartDate(d, mm+'/'+dd)+' '+hh+':'+mi;
                 return hh+':'+mi;
               }
             },
@@ -3488,7 +3499,7 @@ var Pages = {
             var dd=String(d.getDate()).padStart(2,'0');
             var hh=String(d.getHours()).padStart(2,'0');
             var mi=String(d.getMinutes()).padStart(2,'0');
-            return mm+'/'+dd+' '+hh+':'+mi;
+            return chartDate(d, mm+'/'+dd)+' '+hh+':'+mi;
           }}}}, animation:{duration:400}
         }
       });
@@ -7390,7 +7401,8 @@ window.Genmon = {
   theme: Theme,
   state: S,
   pages: Pages,
-  i18n:  I18nDebug
+  i18n:  I18nDebug,
+  fmtNum: fmtNum  /* used by gauges.js for scale numbers */
 };
 
 })(jQuery, window);
