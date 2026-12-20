@@ -214,6 +214,10 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(binascii.unhexlify(saved["cloud_greeting"]), capture.greeting())
         self.assertEqual(binascii.unhexlify(saved["rdc_response"]), capture.response())
         self.assertEqual(binascii.unhexlify(saved["config"]), capture.config())
+        # the cloud name the controller reported is kept, and used after a restart
+        self.assertEqual(protocol.ReportedCloudHost, "devices.kohler.com")
+        self.assertEqual(saved["cloud_host"], "devices.kohler.com")
+        self.assertEqual(protocol.CloudHostNames()[0], "devices.kohler.com")
 
         # the handshake is never written to the log
         with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
@@ -313,6 +317,35 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
                 protocol.CloudReachable = "127.0.0.1" if reachable else None
                 protocol.Handshake = saved if handshake else None
                 self.assertEqual(protocol.ChooseMode(), expected)
+
+    def test_cloud_names(self):
+        protocol = self.start_protocol(handshake_file=None, kohler_rdc_cloud_address="")
+        resolved = {"devices.kohler.com": ["10.1.0.1", "10.1.0.2", "10.1.0.3", "10.1.0.4"],
+                    "devices.rehlko.com": ["10.2.0.1", "10.1.0.1", "127.0.0.1"]}
+        with mock.patch.object(protocol, "ResolveHost", lambda name: resolved.get(name, [])):
+            self.assertEqual(protocol.CloudHostNames(), ["devices.kohler.com", "devices.rehlko.com"])
+            # 3 a name, no repeats, not genmon's own addresses
+            self.assertEqual(protocol.CloudAddresses(),
+                             ["10.1.0.1", "10.1.0.2", "10.1.0.3", "10.2.0.1"])
+            # the controller reports the name it uses: that one first
+            protocol.CheckCloudHost(wire.Record(protocol_module.CLOUD_HOST_PARAM,
+                                                b"devices.rehlko.com"))
+            self.assertEqual(protocol.CloudHostNames(), ["devices.rehlko.com", "devices.kohler.com"])
+            self.assertEqual(protocol.CloudAddresses()[0], "10.2.0.1")
+            # not a name: ignored
+            protocol.CheckCloudHost(wire.Record(protocol_module.CLOUD_HOST_PARAM, b"x"))
+            self.assertEqual(protocol.ReportedCloudHost, "devices.rehlko.com")
+
+    def test_cloud_names_setting(self):
+        protocol = self.start_protocol(handshake_file=None,
+                                       kohler_rdc_cloud_host=" Devices.Example.com , not a name ")
+        self.assertEqual(protocol.CloudHosts, ["devices.example.com"])
+
+    def test_is_host_name(self):
+        for text in ["devices.kohler.com", "devices.rehlko.com", "a-b.example.org"]:
+            self.assertTrue(protocol_module.is_host_name(text), text)
+        for text in ["", "localhost", ".kohler.com", "-x.com", "dev ices.com", None, 5, "x" * 254 + ".com"]:
+            self.assertFalse(protocol_module.is_host_name(text), text)
 
     def test_bad_saved_handshake(self):
         path = os.path.join(tempfile.mkdtemp(prefix="kohler_rdc_"), protocol_module.HANDSHAKE_FILE)

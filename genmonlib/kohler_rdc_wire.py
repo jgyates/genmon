@@ -55,6 +55,9 @@ import struct
 
 RDC_PORT = 5253
 CLOUD_HOST = "devices.kohler.com"
+# the cloud names a controller may use (Kohler's generator business is now
+# Rehlko; newer firmware may use the second)
+CLOUD_HOSTS = (CLOUD_HOST, "devices.rehlko.com")
 
 HANDSHAKE_SIZE = 576  # greeting and response
 CONFIG_SIZE = 36

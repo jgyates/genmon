@@ -227,7 +227,8 @@ ADVANCED_SETTINGS = (
     Setting("ignore_alarms", "string", "Ignore Alarms", "", "", when="custom"),
     # Kohler RDC2 (genmonlib/kohler_rdc_protocol.py). Not shown, only for
     # unusual networks: kohler_rdc_listen_address (0.0.0.0),
-    # kohler_rdc_cloud_host (devices.kohler.com), kohler_rdc_cloud_port (5253),
+    # kohler_rdc_cloud_host (devices.kohler.com,devices.rehlko.com, comma
+    # separated, looked up in order), kohler_rdc_cloud_port (5253),
     # kohler_rdc_internet_stable_seconds (300)
     Setting("kohler_rdc_cloud_mode", "list", "Kohler Cloud Connection", "auto", "auto,proxy,local",
             when="kohler_rdc"),

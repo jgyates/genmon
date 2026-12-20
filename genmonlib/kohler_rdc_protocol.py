@@ -3,11 +3,13 @@
 #    FILE: kohler_rdc_protocol.py
 # PURPOSE: The communication with a Kohler (Rehlko) RDC2 residential
 #          controller. The controller does not answer requests: it connects to
-#          the Kohler cloud (devices.kohler.com, TCP port 5253) and streams its
-#          values. genmon takes the place of the cloud: the controller's
-#          connection is sent to genmon (a DNS entry that points
-#          devices.kohler.com at genmon, a firewall port forward, or a network
-#          bridge) and genmon reads the values from it.
+#          the Kohler cloud (devices.kohler.com, or devices.rehlko.com with
+#          newer firmware; TCP port 5253) and streams its values. genmon
+#          takes the place of the cloud: the controller's connection is sent
+#          to genmon (a DNS entry that points the cloud name at genmon, a
+#          firewall port forward, or a network bridge) and genmon reads the
+#          values from it. genmon looks up both cloud names; once the
+#          controller has reported the name it uses (0x2717), that one first.
 #
 #          The cloud setting (kohler_rdc_cloud_mode):
 #            auto   relay the session to the Kohler cloud while the internet
@@ -61,6 +63,8 @@ SO_ORIGINAL_DST = 80  # Linux: where a redirected connection was going
 HANDSHAKE_TIMEOUT = 30.0  # seconds for each step of the handshake
 SOCKET_TIMEOUT = 1.0
 HANDSHAKE_FILE = "kohler_rdc_handshake.json"
+CLOUD_HOST_PARAM = 0x2717  # the cloud name the controller is set up with
+ADDRESSES_PER_HOST = 3  # cloud addresses tried for each name
 CAPTURE_FOLDER = "kohler_rdc_captures"  # in the log folder
 
 
@@ -120,6 +124,13 @@ def parse_dns_reply(reply, query_id):
         return []
 
 
+# ---------- is_host_name --------------------------------------------------------
+def is_host_name(text):
+    if not isinstance(text, str) or not 3 <= len(text) <= 253 or "." not in text:
+        return False
+    return all(c.isalnum() or c in "-." for c in text) and not text.startswith(("-", "."))
+
+
 # ---------- recv_exactly --------------------------------------------------------
 # count bytes from sock (which has a timeout); None if the connection closed,
 # timeout seconds passed or stop() returned True
@@ -161,7 +172,10 @@ class KohlerRDCProtocol(ProtocolBase):
         self.ListenAddress = "0.0.0.0"
         self.Port = wire.RDC_PORT
         self.CloudMode = "auto"
-        self.CloudHost = wire.CLOUD_HOST
+        # the cloud names to look up, in order; the name the controller
+        # reports (ReportedCloudHost) is tried first
+        self.CloudHosts = list(wire.CLOUD_HOSTS)
+        self.ReportedCloudHost = None
         self.CloudAddress = None  # a fixed cloud address instead of a DNS look up
         self.CloudPort = wire.RDC_PORT
         self.DNSServer = "8.8.8.8"
@@ -174,7 +188,10 @@ class KohlerRDCProtocol(ProtocolBase):
             self.ListenAddress = config.ReadValue("kohler_rdc_listen_address", default="0.0.0.0")
             self.Port = config.ReadValue("kohler_rdc_port", return_type=int, default=wire.RDC_PORT)
             self.CloudMode = config.ReadValue("kohler_rdc_cloud_mode", default="auto").strip().lower()
-            self.CloudHost = config.ReadValue("kohler_rdc_cloud_host", default=wire.CLOUD_HOST).strip()
+            hosts = config.ReadValue("kohler_rdc_cloud_host", default=",".join(wire.CLOUD_HOSTS))
+            hosts = [h.strip().lower() for h in hosts.split(",") if is_host_name(h.strip())]
+            if hosts:
+                self.CloudHosts = hosts
             self.CloudAddress = config.ReadValue("kohler_rdc_cloud_address", default=None)
             self.CloudPort = config.ReadValue("kohler_rdc_cloud_port", return_type=int,
                                               default=wire.RDC_PORT)
@@ -262,6 +279,8 @@ class KohlerRDCProtocol(ProtocolBase):
                 return False
             self.Handshake = handshake
             self.HandshakeSaved = data.get("saved", "")
+            if is_host_name(data.get("cloud_host")):
+                self.ReportedCloudHost = data["cloud_host"]
             self.LogDebug("Handshake loaded from " + self.HandshakeFile)
             return True
         except Exception as e1:
@@ -278,21 +297,47 @@ class KohlerRDCProtocol(ProtocolBase):
                 return True
             self.Handshake = handshake
             self.HandshakeSaved = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            if self.HandshakeFile is None:
-                return True
-            data = {k: binascii.hexlify(v).decode() for k, v in handshake.items()}
+            if self.WriteHandshakeFile():
+                self.LogError("Kohler RDC handshake saved, genmon can now stand in for the Kohler cloud")
+            return True
+        except Exception as e1:
+            self.LogErrorLine("Error in SaveHandshake: " + str(e1))
+            return False
+
+    # ---------- KohlerRDCProtocol::WriteHandshakeFile---------------------------
+    # the handshake and the cloud name the controller uses
+    def WriteHandshakeFile(self):
+        try:
+            if self.HandshakeFile is None or self.Handshake is None:
+                return False
+            data = {k: binascii.hexlify(v).decode() for k, v in self.Handshake.items()}
             data["saved"] = self.HandshakeSaved
+            if self.ReportedCloudHost:
+                data["cloud_host"] = self.ReportedCloudHost
             temp = self.HandshakeFile + ".tmp"
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as f:
                 json.dump(data, f, indent=2)
             os.chmod(temp, 0o600)
             os.replace(temp, self.HandshakeFile)
-            self.LogError("Kohler RDC handshake saved, genmon can now stand in for the Kohler cloud")
             return True
         except Exception as e1:
-            self.LogErrorLine("Error in SaveHandshake: " + str(e1))
+            self.LogErrorLine("Error in WriteHandshakeFile: " + str(e1))
             return False
+
+    # ---------- KohlerRDCProtocol::CheckCloudHost-------------------------------
+    # the controller reports the cloud name it is set up with: look that one
+    # up first from now on
+    def CheckCloudHost(self, record):
+        host = record.value
+        if not is_host_name(host):
+            return
+        host = host.lower()
+        if host == self.ReportedCloudHost:
+            return
+        self.ReportedCloudHost = host
+        self.LogError("The controller uses the Kohler cloud name " + host)
+        self.WriteHandshakeFile()
 
     # ---------- KohlerRDCProtocol::ProcessRDCMessage----------------------------
     # a message from the controller: pass its values on
@@ -303,6 +348,8 @@ class KohlerRDCProtocol(ProtocolBase):
         if message.kind == wire.MSG_TELEMETRY:
             for record in message.records:
                 self.Count("Values")
+                if record.param_id == CLOUD_HOST_PARAM:
+                    self.CheckCloudHost(record)
                 if self.UpdateRegisterList is not None:
                     self.UpdateRegisterList("%04x" % record.param_id, wire.value_to_hex(record.raw))
         elif message.kind == wire.MSG_ACK:
@@ -350,27 +397,41 @@ class KohlerRDCProtocol(ProtocolBase):
         return (self.InternetUp and self.InternetUpSince is not None
                 and time.time() - self.InternetUpSince >= self.StableSeconds)
 
+    # ---------- KohlerRDCProtocol::CloudHostNames-------------------------------
+    def CloudHostNames(self):
+        names = []
+        for name in [self.ReportedCloudHost] + self.CloudHosts:
+            if name and name not in names:
+                names.append(name)
+        return names
+
+    # ---------- KohlerRDCProtocol::ResolveHost----------------------------------
+    def ResolveHost(self, name):
+        addresses = []
+        if self.DNSServer:
+            addresses = resolve_with_server(name, self.DNSServer)
+        if not addresses:
+            try:
+                results = socket.getaddrinfo(name, wire.RDC_PORT, socket.AF_INET, socket.SOCK_STREAM)
+                addresses = [r[4][0] for r in results]
+            except OSError:
+                addresses = []
+        return addresses
+
     # ---------- KohlerRDCProtocol::CloudAddresses-------------------------------
     # the addresses of the Kohler cloud, without genmon's own addresses (when
     # the local DNS points the cloud name at genmon)
     def CloudAddresses(self):
         if self.CloudAddress:
             return [self.CloudAddress.strip()]
-        addresses = []
-        if self.DNSServer:
-            addresses = resolve_with_server(self.CloudHost, self.DNSServer)
-        if not addresses:
-            try:
-                results = socket.getaddrinfo(self.CloudHost, wire.RDC_PORT, socket.AF_INET,
-                                             socket.SOCK_STREAM)
-                addresses = [r[4][0] for r in results]
-            except OSError:
-                addresses = []
         own = self.LocalAddresses()
         unique = []
-        for address in addresses:
-            if address not in own and address not in unique:
-                unique.append(address)
+        for name in self.CloudHostNames():
+            count = 0
+            for address in self.ResolveHost(name):
+                if address not in own and address not in unique and count < ADDRESSES_PER_HOST:
+                    unique.append(address)
+                    count += 1
         return unique
 
     # ---------- KohlerRDCProtocol::LocalAddresses-------------------------------
@@ -385,7 +446,7 @@ class KohlerRDCProtocol(ProtocolBase):
 
     # ---------- KohlerRDCProtocol::CheckCloudReachable--------------------------
     def CheckCloudReachable(self):
-        for address in self.CloudAddresses()[:3]:
+        for address in self.CloudAddresses():
             try:
                 socket.create_connection((address, self.CloudPort), timeout=5).close()
                 return address
@@ -546,7 +607,7 @@ class KohlerRDCProtocol(ProtocolBase):
         addresses = []
         if destination is not None:
             addresses.append(destination)
-        addresses += [(a, self.CloudPort) for a in self.CloudAddresses()[:3]]
+        addresses += [(a, self.CloudPort) for a in self.CloudAddresses()]
         cloud = None
         for address in addresses:
             try:
@@ -778,6 +839,7 @@ class KohlerRDCProtocol(ProtocolBase):
                     stats.append({"Error": self.LastError})
                 stats.append({"Controller Address": self.RDCAddress or "Unknown"})
                 stats.append({"Kohler Cloud": self.CloudConnectedTo or "Not Connected"})
+                stats.append({"Kohler Cloud Name": self.ReportedCloudHost or "Not Reported Yet"})
                 stats.append({"Internet": "Active" if self.InternetUp else "Not Active"})
                 stats.append({"Handshake Saved": self.HandshakeSaved if self.Handshake else "No"})
             with self.Lock:
