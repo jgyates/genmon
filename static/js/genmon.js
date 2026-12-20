@@ -275,6 +275,66 @@ function chartDate(d, en) {
   if (!I18N_LANG || I18N_LANG === 'en') return en;
   return fmtDate({y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate()}, {day: '2-digit', month: '2-digit'}) || en;
 }
+/** Date and time of a log line, "07/08/20 13:18:46" or "01-14-2020 13:18:46"
+    (month first, or day first with the "Alternate Date Format" setting; a
+    two-digit year is 20YY), as numbers, or null. */
+function parseLogDate(s) {
+  var m = /^\s*(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(s || '');
+  if (!m) return null;
+  var mo = I18N_ALTDATE ? +m[2] : +m[1], d = I18N_ALTDATE ? +m[1] : +m[2], y = +m[3];
+  if (y < 100) y += 2000;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return {y: y, mo: mo, d: d, h: +m[4], mi: +m[5], s: m[6] ? +m[6] : 0, hasSeconds: !!m[6]};
+}
+/** Date and time with numbers in the page language ("08.07.2020, 13:18:46");
+    p from parseLogDate() or parseISOLocal(). null when it can not format. */
+function fmtDateTimeNum(p) {
+  var o = {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'};
+  if (p.hasSeconds) o.second = '2-digit';
+  return fmtDate(p, o);
+}
+/** A log message in the page language. Messages are looked up whole; an
+    Evolution or Power Zone alarm ("Overcrank : Alarm Code: 1100") is the
+    alarm name and its code; "Running-Manual" and "Stopped Auto" are looked up
+    as "Running - Manual" and "Stopped - Auto". English stays as it is. */
+function logMsg(msg) {
+  msg = String(msg == null ? '' : msg).trim();
+  if (!I18N_LANG || I18N_LANG === 'en' || _i18nHas(msg)) return T(msg);
+  var a = /^(.*?)\s*:\s*Alarm Code:?\s*(\d+)$/.exec(msg);
+  if (a) {
+    var name = T(a[1].trim());
+    return a[2] === '0000' ? T('{alarm} — warning', {alarm: name})
+                           : T('{alarm} — alarm code {code}', {alarm: name, code: a[2]});
+  }
+  var r = /^(Running|Stopped)\s*-?\s*(\S.*)$/.exec(msg);
+  if (r && _i18nHas(r[1] + ' - ' + r[2])) return T(r[1] + ' - ' + r[2]);
+  return T(msg);
+}
+/** A log line "07/08/20 13:18:46 Overcrank : Alarm Code: 1100" as {time, msg}
+    in the page language; time is '' when the line has no date. */
+function logEntry(line) {
+  line = String(line == null ? '' : line);
+  var m = /^\s*(\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}\s+\d{1,2}:\d{2}:\d{2})\s+(.*)$/.exec(line);
+  if (!m) return {time: '', msg: logMsg(line)};
+  var p = I18N_LANG && I18N_LANG !== 'en' ? parseLogDate(m[1]) : null;
+  return {time: (p && fmtDateTimeNum(p)) || m[1], msg: logMsg(m[2])};
+}
+/** A line of the outage log, "12-21-2026 14:00:00, Duration: 0:05:02" with an
+    optional ", Estimated Fuel: 1.20 gal", in the page language. */
+function outageEntry(line) {
+  if (!I18N_LANG || I18N_LANG === 'en') return line;
+  var m = /^\s*(\d{1,2}-\d{1,2}-\d{4} \d{1,2}:\d{2}:\d{2}), Duration: ([^,]+?)(?:, Estimated Fuel: (.+?))?\s*$/.exec(line || '');
+  if (!m) return T(line);
+  var p = parseLogDate(m[1]);
+  var v = {date: (p && fmtDateTimeNum(p)) || m[1], duration: m[2].trim()};
+  if (m[3]) { v.fuel = TV(m[3]); return T('{date}, Duration: {duration}, Estimated Fuel: {fuel}', v); }
+  return T('{date}, Duration: {duration}', v);
+}
+/** "2026-12-21 14:00:00" (outage status) in the page language. */
+function fmtSpaceISO(s) {
+  var p = parseISOLocal(String(s).replace(' ', 'T'));
+  return (p && fmtDateTimeNum(p)) || s;
+}
 /** A number with a time unit ("hour", "day") in the page language: "24h",
     "24 ч". Falls back to the English short form in old browsers. */
 function fmtUnit(n, unit) {
@@ -292,6 +352,14 @@ function TV(v) {
     var sd = /^\s*(\d+) hrs or (\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(v);
     if (sd) return T('{hours} hrs or {date}', {hours: sd[1], date: fmtDateNum(sd[2])});
     if (parseNumericDate(v)) return fmtDateNum(v);
+    var os = /^System in outage since (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$/.exec(v);
+    if (os) return T('System in outage since {date}', {date: fmtSpaceISO(os[1])});
+    var lo = /^Last outage occurred at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) and lasted (.+)\.$/.exec(v);
+    if (lo) return T('Last outage occurred at {date} and lasted {duration}.', {date: fmtSpaceISO(lo[1]), duration: lo[2]});
+    if (/^\s*\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}\s+\d{1,2}:\d{2}:\d{2}\s+\S/.test(v)) {
+      var le = logEntry(v);
+      return le.time + ' ' + le.msg;
+    }
   }
   if (I18N_LANG && I18N_LANG !== 'en') {
     var dp = parseEnglishDate(v);
@@ -3015,7 +3083,7 @@ var Pages = {
                   var val = Array.isArray(obj[k]) ? (obj[k][0] || '') : obj[k];
                   html += '<div class="log-entry" role="group" aria-label="' + esc(T(k, 'label')) + '">' +
                     '<div class="log-label">' + esc(T(k, 'label')) + '</div>' +
-                    '<div class="log-text" title="' + esc(val) + '">' + esc(val) + '</div></div>';
+                    '<div class="log-text" title="' + esc(TV(val)) + '">' + esc(TV(val)) + '</div></div>';
                 }
               }
             } else {
@@ -3025,7 +3093,7 @@ var Pages = {
                 if (typeof v !== 'string') v = Array.isArray(v) ? (v[0] || '') : String(v);
                 html += '<div class="log-entry" role="group" aria-label="' + esc(T(key, 'label')) + '">' +
                   '<div class="log-label">' + esc(T(key, 'label')) + '</div>' +
-                  '<div class="log-text" title="' + esc(v) + '">' + esc(v) + '</div></div>';
+                  '<div class="log-text" title="' + esc(TV(v)) + '">' + esc(TV(v)) + '</div></div>';
               }
             }
             if (html) { $lb.html(html); }
@@ -4036,7 +4104,7 @@ var Pages = {
             if (c.bounds_regex) {
               try {
                 if (!new RegExp(c.bounds_regex).test(val)) {
-                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: esc(c.input_title)}));
+                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: c.input_title}));
                   valid = false;
                   return;
                 }
@@ -4049,15 +4117,15 @@ var Pages = {
             }
           });
           if (!valid) return;
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
             API.set('set_button_command', JSON.stringify([{onewordcommand: b.onewordcommand || b.title, command_sequence: seq}]))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); })
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); })
               .fail(function(){ Modal.alert(T('Error'), T('Failed to send command.')); });
           });
         } else {
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
             API.set('set_button_command', JSON.stringify(b.onewordcommand||b.title))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); });
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); });
           });
         }
       });
@@ -4162,8 +4230,8 @@ var Pages = {
   outage: {
     cmd: 'outage_json',
     render: function($c) {
-      $c.html('<div class="page-title">'+icon('outage')+' Outage Log</div>' +
-        '<div id="outage-data"><div class="text-muted text-center">Loading…</div></div>');
+      $c.html('<div class="page-title">'+icon('outage')+' '+esc(T('Outage Log'))+'</div>' +
+        '<div id="outage-data"><div class="text-muted text-center">'+esc(T('Loading…'))+'</div></div>');
     },
     update: function(d) {
       if (!d) return;
@@ -4192,7 +4260,7 @@ var Pages = {
       });
       var h = '';
       if (flat.length) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('outage') + ' Outage Status</div><div class="card-body">';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('outage') + ' ' + esc(T('Outage Status')) + '</div><div class="card-body">';
         var flatRows = '';
         flat.forEach(function(f) {
           var cls = '';
@@ -4223,14 +4291,14 @@ var Pages = {
           h += '<ul class="logs-list" role="list" aria-labelledby="' + secId + '">';
           strItems.forEach(function(line) {
             h += '<li class="logs-entry" role="listitem"><span class="logs-entry-msg">' +
-              esc(line) + '</span></li>';
+              esc(outageEntry(line)) + '</span></li>';
           });
           h += '</ul>';
         }
         h += UI.kvDl(kvRows);
         h += '</div></div>';
       });
-      $('#outage-data').html(h || '<div class="text-muted text-center">No outage data.</div>');
+      $('#outage-data').html(h || '<div class="text-muted text-center">' + esc(T('No outage data.')) + '</div>');
     }
   },
 
@@ -4240,10 +4308,10 @@ var Pages = {
     _entryDateRe: /^\s*(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})\s+(\d{1,2}:\d{2}:\d{2})\s+(.*)$/,
     render: function($c) {
       $c.html(
-        '<h1 class="page-title">' + icon('logs') + ' Logs</h1>' +
+        '<h1 class="page-title">' + icon('logs') + ' ' + esc(T('Logs')) + '</h1>' +
         /* Decorative day map — same data is in the lists below; hide from AT */
         '<div id="cal-heatmap" class="cal-heatmap-wrap" aria-hidden="true"></div>' +
-        '<div id="logs-data"><div class="text-muted text-center">Loading…</div></div>'
+        '<div id="logs-data"><div class="text-muted text-center">' + esc(T('Loading…')) + '</div></div>'
       );
     },
     update: function(d) {
@@ -4297,7 +4365,7 @@ var Pages = {
           /* role="list" restores list semantics when list-style is removed (WebKit) */
           h += '<ul class="logs-list" role="list" aria-labelledby="' + secId + '">';
           entries.forEach(function(e) {
-            var parts = Pages.logs._splitLogEntry(e);
+            var parts = I18N_LANG && I18N_LANG !== 'en' ? logEntry(e) : Pages.logs._splitLogEntry(e);
             /* Inner flex wrapper — display:flex on <li> can break list continuity in AT */
             h += '<li class="logs-entry" role="listitem"><div class="logs-entry-row">';
             if (parts.time) {
@@ -4307,11 +4375,11 @@ var Pages = {
           });
           h += '</ul>';
         } else {
-          h += '<div class="text-muted">No entries.</div>';
+          h += '<div class="text-muted">' + esc(T('No entries.')) + '</div>';
         }
         h += '</div></div>';
       }
-      $('#logs-data').html(h || '<div class="text-muted text-center">No log data.</div>');
+      $('#logs-data').html(h || '<div class="text-muted text-center">' + esc(T('No log data.')) + '</div>');
     },
 
     /* ---- Calendar heatmap (GitHub-style 1-year lookback) ---- */
@@ -4349,7 +4417,7 @@ var Pages = {
           var key = yr + '-' + ('0'+mm).slice(-2) + '-' + ('0'+dd).slice(-2);
           if (!buckets[key]) buckets[key] = {sev:0, events:[]};
           if (sev > buckets[key].sev) buckets[key].sev = sev;
-          buckets[key].events.push(m[5].trim());
+          buckets[key].events.push(logMsg(m[5]));
         }
       }
       return buckets;
@@ -4439,6 +4507,10 @@ var Pages = {
           if (cm !== lastMonth) {
             if (lastMonth !== -1) gapOffset += MONTH_GAP;
             var yr = cursor.getFullYear() % 100;
+            var lx = LEFT + wi * STEP + gapOffset, prevL = monthLabelPositions[monthLabelPositions.length - 1];
+            /* a partial month at the start leaves too little room for its label
+               (longer month names in some languages): drop it */
+            if (prevL && lx - prevL.x < prevL.label.length * 5) monthLabelPositions.pop();
             monthLabelPositions.push({
               x: LEFT + wi * STEP + gapOffset,
               label: monthNames[cm] + " \u2019" + ('0' + yr).slice(-2)
@@ -4451,11 +4523,13 @@ var Pages = {
           var b = buckets[ck];
           var lvl = b ? b.sev : 0;
           var cls = 'cal-cell cal-lv' + lvl;
-          var tip = ck;
+          var tip = I18N_LANG && I18N_LANG !== 'en'
+            ? (fmtDate({y: cursor.getFullYear(), mo: cm + 1, d: cursor.getDate()}, {year: 'numeric', month: '2-digit', day: '2-digit'}) || ck)
+            : ck;
           if (b && b.events.length) {
             tip += '\n' + b.events.join('\n');
           } else {
-            tip += '\nNo events';
+            tip += '\n' + T('No events');
           }
           cellsHtml += '<rect x="' + cellX + '" y="' + (TOP + dj * STEP) +
             '" width="' + CELL + '" height="' + CELL + '" rx="2" class="' + cls + '">' +
@@ -4494,18 +4568,18 @@ var Pages = {
       html += '<div class="cal-legend">';
       if (totalMonths < 12) {
         html += '<span class="cal-page-nav">' +
-          '<button type="button" class="cal-pg-btn" id="cal-pg-prev" tabindex="-1" title="Older"' + (page >= maxPages - 1 ? ' disabled' : '') + '>&lsaquo;</button>' +
-          '<button type="button" class="cal-pg-btn" id="cal-pg-next" tabindex="-1" title="Newer"' + (page <= 0 ? ' disabled' : '') + '>&rsaquo;</button></span>';
+          '<button type="button" class="cal-pg-btn" id="cal-pg-prev" tabindex="-1" title="' + esc(T('Older')) + '"' + (page >= maxPages - 1 ? ' disabled' : '') + '>&lsaquo;</button>' +
+          '<button type="button" class="cal-pg-btn" id="cal-pg-next" tabindex="-1" title="' + esc(T('Newer')) + '"' + (page <= 0 ? ' disabled' : '') + '>&rsaquo;</button></span>';
       }
-      html += '<span class="cal-legend-label">Less</span>' +
+      html += '<span class="cal-legend-label">' + esc(T('Less')) + '</span>' +
         '<span class="cal-cell-preview cal-lv0"></span>' +
         '<span class="cal-cell-preview cal-lv1"></span>' +
         '<span class="cal-cell-preview cal-lv2"></span>' +
         '<span class="cal-cell-preview cal-lv3"></span>' +
-        '<span class="cal-legend-label">More severe</span>' +
-        '<span class="cal-legend-key"><span class="cal-dot cal-lv1"></span>Run' +
-        '<span class="cal-dot cal-lv2"></span>Service' +
-        '<span class="cal-dot cal-lv3"></span>Alarm</span></div>';
+        '<span class="cal-legend-label">' + esc(T('More severe')) + '</span>' +
+        '<span class="cal-legend-key"><span class="cal-dot cal-lv1"></span>' + esc(T('Run')) +
+        '<span class="cal-dot cal-lv2"></span>' + esc(T('Service')) +
+        '<span class="cal-dot cal-lv3"></span>' + esc(T('Alarm')) + '</span></div>';
 
       $w.html(html);
 

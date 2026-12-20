@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -167,6 +167,33 @@ m.altDate(true);
 eq(m.TV('28/03/2021'), '28.03.2021', 'TV ru date day first (Alternate Date Format)');
 eq(m.TV('03/28/2021'), '03/28/2021', 'TV ru date that does not fit the setting stays');
 m.altDate(false);
+
+// Log lines and the outage log
+const LOGRU = { 'Overcrank': 'Не запустился (OVERCRANK)', 'Low Battery': 'Батарея разряжена', 'Running - Manual': 'Запущен вручную',
+  '{alarm} — warning': '{alarm} — предупреждение', '{alarm} — alarm code {code}': '{alarm} — авария, код {code}',
+  '{date}, Duration: {duration}': '{date}, длительность {duration}',
+  '{date}, Duration: {duration}, Estimated Fuel: {fuel}': '{date}, длительность {duration}, топлива ≈ {fuel}', 'unit|gal': 'гал.',
+  'System in outage since {date}': 'Отключение электросети с {date}' };
+m.set('en', {}); m.altDate(false); m.hour12(null);
+eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '07/08/20 13:18:46 Overcrank : Alarm Code: 1100', 'TV en log line unchanged');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02'), '12-21-2026 14:00:00, Duration: 0:05:02', 'outageEntry en unchanged');
+eq(m.logEntry('07/08/20 13:18:46 Overcrank').time, '07/08/20 13:18:46', 'logEntry en keeps the date');
+m.set('ru', LOGRU); m.hour12(false);
+eq(m.logMsg('Overcrank : Alarm Code: 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg alarm with code');
+eq(m.logMsg('Low Battery : Alarm Code: 0000'), 'Батарея разряжена — предупреждение', 'logMsg warning (code 0000)');
+eq(m.logMsg('Overcrank: Alarm Code 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg Power Zone form');
+eq(m.logMsg('Running-Manual'), 'Запущен вручную', 'logMsg Running-Manual');
+eq(m.logMsg('Running Manual'), 'Запущен вручную', 'logMsg Running Manual');
+eq(m.logMsg('Shutdown Overcrank(Low )'), 'Shutdown Overcrank(Low )', 'logMsg unknown stays');
+eq(m.logEntry('07/08/20 13:18:46 Overcrank').time, '08.07.2020, 13:18:46', 'logEntry ru date, two-digit year');
+eq(m.logEntry('01-14-2020 13:18:46 Overcrank').time, '14.01.2020, 13:18:46', 'logEntry ru date with dashes');
+eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '08.07.2020, 13:18:46 Не запустился (OVERCRANK) — авария, код 1100', 'TV ru log line');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02'), '21.12.2026, 14:00:00, длительность 0:05:02', 'outageEntry ru');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02, Estimated Fuel: 1.20 gal'), '21.12.2026, 14:00:00, длительность 0:05:02, топлива ≈ 1,20 гал.', 'outageEntry ru with fuel');
+eq(m.TV('System in outage since 2026-12-21 14:00:00'), 'Отключение электросети с 21.12.2026, 14:00:00', 'TV ru outage status');
+m.altDate(true);
+eq(m.logEntry('08/07/20 13:18:46 Overcrank').time, '08.07.2020, 13:18:46', 'logEntry ru day first');
+m.altDate(false); m.hour12(null);
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
