@@ -4104,7 +4104,7 @@ var Pages = {
             if (c.bounds_regex) {
               try {
                 if (!new RegExp(c.bounds_regex).test(val)) {
-                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: esc(c.input_title)}));
+                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: c.input_title}));
                   valid = false;
                   return;
                 }
@@ -4117,15 +4117,15 @@ var Pages = {
             }
           });
           if (!valid) return;
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
             API.set('set_button_command', JSON.stringify([{onewordcommand: b.onewordcommand || b.title, command_sequence: seq}]))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); })
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); })
               .fail(function(){ Modal.alert(T('Error'), T('Failed to send command.')); });
           });
         } else {
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
             API.set('set_button_command', JSON.stringify(b.onewordcommand||b.title))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); });
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); });
           });
         }
       });
