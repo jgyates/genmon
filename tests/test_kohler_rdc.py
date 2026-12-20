@@ -518,7 +518,10 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(info["Controller"], "Kohler RDC2")
         self.assertFalse(info["RemoteCommands"])
         self.assertFalse(info["PowerGraph"])
-        self.assertEqual(len(controller.TileList), 5)
+        # the gauges of the import file (genmon adds its own on Linux, e.g. CPU Temp)
+        titles = [tile.Title for tile in controller.TileList]
+        for title in ["Battery Voltage", "Utility Voltage", "Output Voltage", "Frequency", "RPM"]:
+            self.assertIn(title, titles)
 
 
 # -------------------------------------------------------------------------------
