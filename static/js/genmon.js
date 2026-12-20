@@ -1458,6 +1458,7 @@ var UI = {
     required:  function(v)      { return v.trim().length > 0 ? '' : T('Required'); },
     digits:    function(v)      { return v===''||/^\d+$/.test(v) ? '' : T('Must be digits only'); },
     number:    function(v)      { return v===''||!isNaN(Number(v)) ? '' : T('Must be a number'); },
+    integer:   function(v)      { return v===''||/^-?\d+$/.test(v) ? '' : T('Must be a whole number'); },
     range:     function(v,a,b)  { var n=Number(v); return v===''||(!isNaN(n)&&n>=a&&n<=b) ? '' : T('Must be between {min} and {max}', {min: a, max: b}); },
     min:       function(v,n)    { return v===''||v.length>=n ? '' : T({one: 'At least {n} character', other: 'At least {n} characters'}, {n: n}); },
     max:       function(v,n)    { return v===''||v.length<=n ? '' : T({one: 'At most {n} character', other: 'At most {n} characters'}, {n: n}); },

@@ -346,7 +346,7 @@
       "value": 0
      },
      "exercise_nth_day_of_month": {
-      "bounds": "required number range:-1:5",
+      "bounds": "required integer range:-1:5",
       "description": "For Monthly exercise on a day of the week instead of a day of the month: 1 - 5 for the 1st to 5th Exercise Day of the Week of the month, -1 for the last one (e.g. last Saturday). 0 uses Exercise Day of Month.",
       "display_name": "Exercise Week of Month",
       "type": "int",

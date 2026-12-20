@@ -48,6 +48,8 @@ from genmonlib.program_defaults import ProgramDefaults
 #   required: The field is required. Only works with text inputs.
 #   digits: Only digits.
 #   number: Must be a number.
+#   integer: A whole number, negative allowed (digits does not allow the
+#       minus sign).
 #   username: Must be between 4 and 32 characters long and start with a letter.
 #       You may use letters, numbers, underscores, and one dot.
 #   email: Must be a valid email.
@@ -933,7 +935,7 @@ ADDONS = (
                     "For Monthly exercise on a day of the week instead of a day of the "
                     "month: 1 - 5 for the 1st to 5th Exercise Day of the Week of the month, "
                     "-1 for the last one (e.g. last Saturday). 0 uses Exercise Day of Month.",
-                    0, "required number range:-1:5"),
+                    0, "required integer range:-1:5"),
               Param("exercise_day_of_week", "list", "Exercise Day of the Week",
                     "Exercise day of the week, if Weekly or Biweekly exercise frequency is "
                     "selected, or Monthly with Exercise Week of Month set.",

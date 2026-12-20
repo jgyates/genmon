@@ -897,6 +897,7 @@
     "Updates": "Обновления",
     "Must be a number": "Должно быть числом",
     "Must be digits only": "Только цифры",
+    "Must be a whole number": "Должно быть целым числом",
     "At least {n} characters": {
       "one": "Не меньше {n} символа",
       "few": "Не меньше {n} символов",
