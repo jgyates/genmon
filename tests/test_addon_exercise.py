@@ -119,6 +119,46 @@ class ScheduleTests(ExerciseTestCase):
         self.assertFalse(self.due(fixture, datetime.datetime(2026, 11, 3, 12, 0)))
         self.assertFalse(self.due(fixture, datetime.datetime(2026, 11, 17, 12, 0)))
 
+    def test_monthly_last_weekday(self):
+        # -1 = the last Saturday of the month: 4 Saturdays in December 2026
+        # (last the 26th), 5 in January 2027 (last the 30th), and a month
+        # that ends on a Saturday (February 2027 ends Sunday the 28th, so its
+        # last Saturday is the 27th)
+        fixture = self.start(exercise_frequency="Monthly", exercise_day_of_week="Saturday",
+                             exercise_nth_day_of_month="-1")
+        self.assertTrue(self.due(fixture, datetime.datetime(2026, 12, 26, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2026, 12, 19, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2026, 12, 27, 12, 0)))  # Sunday
+        self.assertTrue(self.due(fixture, datetime.datetime(2027, 1, 30, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2027, 1, 23, 12, 0)))  # 4th, not last
+        self.assertTrue(self.due(fixture, datetime.datetime(2027, 2, 27, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2026, 12, 26, 12, 1)))  # wrong minute
+
+    def test_monthly_last_weekday_on_the_last_day_of_the_month(self):
+        # October 2027 ends on a Sunday: its last Sunday is the 31st
+        fixture = self.start(exercise_frequency="Monthly", exercise_day_of_week="Sunday",
+                             exercise_nth_day_of_month="-1")
+        self.assertTrue(self.due(fixture, datetime.datetime(2027, 10, 31, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2027, 10, 24, 12, 0)))
+
+    def test_monthly_invalid_week_of_month_falls_back_to_day_of_month(self):
+        fixture = self.start(exercise_frequency="Monthly", exercise_day_of_month="15",
+                             exercise_day_of_week="Saturday", exercise_nth_day_of_month="-2")
+        self.assertEqual(fixture.addon.ExerciseNthDayOfMonth, 0)
+        self.assertTrue(self.due(fixture, datetime.datetime(2026, 11, 15, 12, 0)))
+        self.assertFalse(self.due(fixture, datetime.datetime(2026, 11, 28, 12, 0)))  # a Saturday
+
+    def test_last_exercise_is_saved_for_every_frequency(self):
+        # it used to be written for biweekly only, so a monthly or weekly
+        # cycle left last_exercise showing an old date
+        fixture = self.start(exercise_frequency="Monthly", exercise_day_of_week="Saturday",
+                             exercise_nth_day_of_month="-1",
+                             last_exercise="Sunday May 31, 2026 12:00:01")
+        self.now = datetime.datetime(2026, 12, 26, 12, 0)
+        fixture.addon.StartExercise()
+        self.assertEqual(fixture.addon.config.ReadValue("last_exercise"),
+                         "Saturday December 26, 2026 12:00:00")
+
     def test_biweekly(self):
         fixture = self.start(exercise_frequency="Biweekly",
                              last_exercise="Monday October 26, 2026 12:00:00")

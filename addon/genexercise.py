@@ -152,13 +152,15 @@ class GenExercise(MySupport):
             if self.MonitorAddress == None or not len(self.MonitorAddress):
                 self.MonitorAddress = ProgramDefaults.LocalHost
 
-            if self.ExerciseNthDayOfMonth > 5 or self.ExerciseNthDayOfMonth < 1:
+            # 1 - 5 = the 1st to 5th weekday of the month, -1 = the last
+            # weekday of the month, anything else = use exercise_day_of_month
+            if not self.ValidNthDayOfMonth(self.ExerciseNthDayOfMonth):
                 self.ExerciseNthDayOfMonth = 0
             if self.ExerciseFrequency.lower() == "monthly":
                 if self.ExerciseNthDayOfMonth == 0:
                     self.LogDebug("Monthly Day of Month option used")
                 else:
-                    self.LogDebug("Exercise monthly on the %d x %s" %(self.ExerciseNthDayOfMonth, self.ExerciseDayOfWeek))
+                    self.LogDebug("Exercise monthly on the %s %s" %(self.NthDayString(), self.ExerciseDayOfWeek))
         except Exception as e1:
             self.LogErrorLine(
                 "Error reading "
@@ -205,7 +207,7 @@ class GenExercise(MySupport):
                     if self.ExerciseNthDayOfMonth == 0:
                         DayStr = "Day " + str(self.ExerciseDayOfMonth)
                     else:
-                        DayStr = str(self.ExerciseDayOfWeek) + " X " + str(self.ExerciseNthDayOfMonth)
+                        DayStr = str(self.ExerciseDayOfWeek) + " X " + self.NthDayString()
                 else:
                     DayStr = str(self.ExerciseDayOfWeek)
                 if self.ExerciseFrequency.lower() in ["weekly","biweekly","monthly"]:
@@ -381,11 +383,13 @@ class GenExercise(MySupport):
 
         try:
             NowString = datetime.datetime.now().strftime("%A %B %d, %Y %H:%M:%S")
-            if self.ExerciseFrequency.lower() == "biweekly":
-                self.config.WriteValue("last_exercise", NowString)
-                # TimeForExercise uses this (it was set on self.config, so a
-                # biweekly exercise ran again a week later until a restart)
-                self.LastExerciseTime = NowString
+            # saved for every frequency, so last_exercise in genexercise.conf
+            # always shows the last cycle started (TimeForExercise only reads
+            # it for biweekly)
+            self.config.WriteValue("last_exercise", NowString)
+            # TimeForExercise uses this (it was set on self.config, so a
+            # biweekly exercise ran again a week later until a restart)
+            self.LastExerciseTime = NowString
             self.LogDebug("Last Exercise Cycle: " + NowString)
         except Exception as e1:
             self.LogErrorLine("Error in WriteLastExerciseTime: " + str(e1))
@@ -448,7 +452,7 @@ class GenExercise(MySupport):
             ):
                 return True
             elif (self.ExerciseFrequency.lower() == "monthly" 
-                  and self.ExerciseNthDayOfMonth <= 5 and self.ExerciseNthDayOfMonth >= 1
+                  and self.ValidNthDayOfMonth(self.ExerciseNthDayOfMonth)
                   and self.IsNthWeekDay(TimeNow, self.ExerciseNthDayOfMonth, weekDays.index(self.ExerciseDayOfWeek.capitalize()))
                   ):
                 return True
@@ -457,12 +461,31 @@ class GenExercise(MySupport):
         except Exception as e1:
             self.LogErrorLine("Error in TimeForExercise: " + str(e1))
         return False
+    # ---------- GenExercise::ValidNthDayOfMonth--------------------------------
+    @staticmethod
+    def ValidNthDayOfMonth(n):
+        # 1 - 5: the 1st to 5th weekday of the month, -1: the last one
+        return (1 <= n <= 5) or n == -1
+
+    # ---------- GenExercise::NthDayString--------------------------------------
+    def NthDayString(self):
+        if self.ExerciseNthDayOfMonth == -1:
+            return "Last"
+        return str(self.ExerciseNthDayOfMonth)
+
     # ---------- GenExercise::IsNthWeekDay--------------------------------------
     def IsNthWeekDay(self, current_time, n, weekday):
         try:
             import calendar
             # Note that weekday = 0 for monday, 6 for sunday
             daysInMonth = calendar.monthrange(current_time.year, current_time.month)[1]
+
+            if n == -1:
+                # the last such weekday: the same weekday a week later is in
+                # the next month (4 or 5 of them in a month, so "4" or "5"
+                # alone cannot say "last")
+                return (current_time.weekday() == weekday
+                        and current_time.day + 7 > daysInMonth)
 
             count = 0
             for day in range(daysInMonth):
