@@ -8,6 +8,7 @@
 #            - proxy: the session is relayed to the cloud, the values are
 #              read on the way, writes from the cloud reach the controller,
 #              the handshake is saved (only readable by its owner)
+#            - the session is recorded to a capture file when asked
 #            - local: genmon stands in for the cloud with the saved handshake
 #            - auto: relays while the cloud can be reached, else local
 #            - the cloud mode chosen for each state
@@ -28,6 +29,7 @@
 # -------------------------------------------------------------------------------
 
 import binascii
+import glob
 import json
 import logging
 import os
@@ -222,6 +224,24 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(stats["Connection Mode"], "proxy")
         self.assertEqual(stats["Kohler Cloud"], "127.0.0.1")
         self.assertIn("Packet Count", stats)
+
+    def test_proxy_recorded(self):
+        # the kohler_rdc_capture setting (see also test_kohler_rdc_capture.py)
+        capture, cloud = self.start_cloud()
+        protocol = self.start_protocol(cloud, kohler_rdc_cloud_mode="proxy", kohler_rdc_capture=True)
+        self.start_rdc(protocol)
+        sent = len(capture.telemetry())
+        self.assertTrue(wait_for(lambda: cloud.stats["received"] >= sent))
+        self.assertIsNotNone(protocol.Recorder)
+        self.assertTrue(wait_for(lambda: protocol.Recorder.messages >= sent))
+        stats = {k: v for entry in protocol.GetCommStats() for k, v in entry.items()}
+        self.assertIn("Capture", stats)
+        protocol.Close()
+        files = glob.glob(os.path.join(self.folder, protocol_module.CAPTURE_FOLDER, "kohler_rdc_*.json"))
+        self.assertEqual(len(files), 1)
+        recorded = rdcsim.Capture.load(files[0])
+        self.assertEqual(recorded.greeting(), capture.greeting())
+        self.assertEqual(len(recorded.telemetry()), sent)
 
     def test_local(self):
         protocol = self.start_protocol(saved_handshake=HANDSHAKE_CAPTURE,

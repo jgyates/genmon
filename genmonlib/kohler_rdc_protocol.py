@@ -45,6 +45,7 @@ import threading
 import time
 
 from genmonlib import kohler_rdc_wire as wire
+from genmonlib.kohler_rdc_capture import CaptureRecorder
 from genmonlib.mylog import SetupLogger
 from genmonlib.mythread import MyThread
 from genmonlib.program_defaults import ProgramDefaults
@@ -60,6 +61,7 @@ SO_ORIGINAL_DST = 80  # Linux: where a redirected connection was going
 HANDSHAKE_TIMEOUT = 30.0  # seconds for each step of the handshake
 SOCKET_TIMEOUT = 1.0
 HANDSHAKE_FILE = "kohler_rdc_handshake.json"
+CAPTURE_FOLDER = "kohler_rdc_captures"  # in the log folder
 
 
 # ---------- resolve_with_server -------------------------------------------------
@@ -165,6 +167,7 @@ class KohlerRDCProtocol(ProtocolBase):
         self.DNSServer = "8.8.8.8"
         self.StableSeconds = 300  # internet up this long before relaying again
         self.HandshakeFile = handshake_file
+        self.CaptureEnabled = False
         if config is not None:
             self.debug = config.ReadValue("debug", return_type=bool, default=False)
             self.loglocation = config.ReadValue("loglocation", default=ProgramDefaults.LogPath)
@@ -178,6 +181,7 @@ class KohlerRDCProtocol(ProtocolBase):
             self.DNSServer = config.ReadValue("kohler_rdc_dns_server", default="8.8.8.8").strip()
             self.StableSeconds = config.ReadValue(
                 "kohler_rdc_internet_stable_seconds", return_type=int, default=300)
+            self.CaptureEnabled = config.ReadValue("kohler_rdc_capture", return_type=bool, default=False)
         if self.CloudMode not in CLOUD_MODES:
             self.CloudMode = "auto"
         if self.CloudAddress is not None and not len(self.CloudAddress.strip()):
@@ -205,6 +209,19 @@ class KohlerRDCProtocol(ProtocolBase):
         self.LastError = None
 
         self.LoadHandshake()
+
+        # record the sessions to capture files (for the developers, private
+        # data replaced, see kohler_rdc_capture.py)
+        self.Recorder = None
+        if self.CaptureEnabled and self.InputFile is None:
+            try:
+                self.Recorder = CaptureRecorder(
+                    os.path.join(self.loglocation, CAPTURE_FOLDER),
+                    comment="genmon " + ProgramDefaults.GENMON_VERSION,
+                    log=self.LogError)
+                self.LogError("Recording Kohler RDC captures to " + self.Recorder.folder)
+            except Exception as e1:
+                self.LogErrorLine("Unable to record captures: " + str(e1))
 
         if self.InputFile is not None:
             self.Threads["KohlerRDCSimulationThread"] = MyThread(
@@ -568,7 +585,12 @@ class KohlerRDCProtocol(ProtocolBase):
             else:
                 self.LogError("Unexpected handshake from the Kohler cloud or the controller, not saved")
             self.LogDebug("Relaying the session to the Kohler cloud (%s)" % self.CloudConnectedTo)
-            self.Relay(conn, cloud)
+            capture = self.StartCapture({"cloud_greeting": greeting, "rdc_response": response,
+                                         "config": config}, "relayed to the Kohler cloud")
+            try:
+                self.Relay(conn, cloud)
+            finally:
+                self.EndCapture(capture)
             return True
         finally:
             self.CloseSocket(cloud)
@@ -597,10 +619,12 @@ class KohlerRDCProtocol(ProtocolBase):
                     return
                 if sock is conn:
                     for message in from_rdc.feed(data):
+                        self.Capture(wire.FROM_RDC, message)
                         self.ProcessRDCMessage(message)
                     self.UpdateSkipped(from_rdc)
                 else:
                     for message in from_cloud.feed(data):
+                        self.Capture(wire.FROM_CLOUD, message)
                         self.ProcessCloudMessage(message)
 
     # ---------- KohlerRDCProtocol::UpdateSkipped--------------------------------
@@ -625,6 +649,16 @@ class KohlerRDCProtocol(ProtocolBase):
             self.LogDebug("The controller's handshake response is not the saved one")
         conn.sendall(self.Handshake["config"])
         self.LogDebug("Standing in for the Kohler cloud")
+        capture = self.StartCapture({"cloud_greeting": self.Handshake["cloud_greeting"],
+                                     "rdc_response": response, "config": self.Handshake["config"]},
+                                    "genmon stood in for the Kohler cloud")
+        try:
+            self.ReadLocalSession(conn)
+        finally:
+            self.EndCapture(capture)
+
+    # ---------- KohlerRDCProtocol::ReadLocalSession-----------------------------
+    def ReadLocalSession(self, conn):
 
         reader = wire.MessageReader(wire.FROM_RDC)
         while not self.IsStopping:
@@ -638,6 +672,7 @@ class KohlerRDCProtocol(ProtocolBase):
                 if not data:
                     return
                 for message in reader.feed(data):
+                    self.Capture(wire.FROM_RDC, message)
                     self.ProcessRDCMessage(message)
                 self.UpdateSkipped(reader)
             if self.CloudMode == "auto" and self.InternetStable() and self.CloudReachable:
@@ -645,6 +680,38 @@ class KohlerRDCProtocol(ProtocolBase):
                 # session is relayed to the cloud
                 self.LogDebug("Internet is back, ending the local session to relay to the cloud")
                 return
+
+    # ---------- KohlerRDCProtocol::StartCapture---------------------------------
+    # returns the capture's session number for EndCapture (None if not recording)
+    def StartCapture(self, handshake, comment):
+        if self.Recorder is None:
+            return None
+        try:
+            return self.Recorder.start_session(handshake, comment)
+        except Exception as e1:
+            self.LogErrorLine("Error starting the capture, capture stopped: " + str(e1))
+            self.Recorder = None
+            return None
+
+    # ---------- KohlerRDCProtocol::Capture--------------------------------------
+    def Capture(self, direction, message):
+        if self.Recorder is None:
+            return
+        try:
+            self.Recorder.add(direction, message.raw, message)
+        except Exception as e1:
+            self.LogErrorLine("Error recording the capture, capture stopped: " + str(e1))
+            self.Recorder = None
+
+    # ---------- KohlerRDCProtocol::EndCapture-----------------------------------
+    # session: StartCapture's number, None to end any capture
+    def EndCapture(self, session=None, all_sessions=False):
+        if self.Recorder is None or (session is None and not all_sessions):
+            return
+        try:
+            self.Recorder.end_session(session)
+        except Exception as e1:
+            self.LogErrorLine("Error ending the capture: " + str(e1))
 
     # ---------- KohlerRDCProtocol::CloseSocket----------------------------------
     def CloseSocket(self, sock):
@@ -716,6 +783,10 @@ class KohlerRDCProtocol(ProtocolBase):
             with self.Lock:
                 for name, value in self.Stats.items():
                     stats.append({name: str(value)})
+            recorder = self.Recorder
+            if recorder is not None:
+                stats.append({"Capture": "%d messages, %d files (%s)"
+                              % (recorder.messages, recorder.files, recorder.folder)})
             if self.LastMessageTime is not None:
                 stats.append({"Last Message": self.LastMessageTime.strftime("%Y-%m-%d %H:%M:%S")})
         except Exception as e1:
@@ -733,6 +804,7 @@ class KohlerRDCProtocol(ProtocolBase):
     def Close(self):
         self.IsStopping = True
         self.CloseServer()
+        self.EndCapture(all_sessions=True)
         with self.Lock:
             sockets = list(self.Sockets)
         for sock in sockets:

@@ -236,6 +236,8 @@ ADVANCED_SETTINGS = (
             "InternetAddress", when="kohler_rdc"),
     Setting("kohler_rdc_cloud_address", "string", "Kohler Cloud Address", "",
             "InternetAddress", when="kohler_rdc"),
+    Setting("kohler_rdc_capture", "boolean", "Record Kohler RDC Captures", False,
+            when="kohler_rdc"),
     Setting("phase", "list", "Generator Phase", "1", "1,3"),
     Setting("threephaseutilitycompensation", "boolean", "Three Phase Utility Volts Compensation",
             False, when="evo_nexus"),

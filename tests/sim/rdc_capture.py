@@ -10,7 +10,8 @@
 #              are used once) and split into messages
 #            - the handshake (cloud greeting, RDC response, config message) is
 #              kept when the capture has it
-#            - private data is replaced with made up values of the same length,
+#            - private data is replaced with made up values of the same length
+#              (genmonlib/kohler_rdc_capture.py),
 #              everywhere it appears: the device token and credential (from
 #              the handshake) and the serial number, account id and controller
 #              id texts. Every other text value is listed, to check by hand
@@ -33,7 +34,6 @@
 
 import argparse
 import binascii
-import json
 import os
 import subprocess
 import sys
@@ -43,19 +43,20 @@ sys.path.insert(0, REPO_DIR)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from genmonlib import kohler_rdc_wire as wire  # noqa: E402
-from anonymize_capture import fake_text  # noqa: E402
-
-FORMAT = "kohler_rdc_capture"
-VERSION = 1
-
-# text values that identify the generator or its owner
-PRIVATE_TEXT_PARAMS = {
-    0x058D: "serial number",
-    0x05B1: "account id",
-    0x0597: "controller id",
-}
-FAKE_TOKEN = bytes(range(0x11, 0x11 + wire.TOKEN_SIZE))
-FAKE_CREDENTIAL = bytes(range(0x21, 0x21 + wire.CREDENTIAL_SIZE))
+# the format and the anonymizing are shared with genmon's recorder
+from genmonlib.kohler_rdc_capture import (  # noqa: E402,F401
+    FAKE_CREDENTIAL,
+    FAKE_TOKEN,
+    FORMAT,
+    PRIVATE_TEXT_PARAMS,
+    VERSION,
+    anonymize,
+    fake_text,
+    private_values,
+    readable_text,
+    to_json,
+    write_json,
+)
 
 
 # ---------- read_pcap -----------------------------------------------------------
@@ -179,80 +180,6 @@ def build_capture(segments, comment=""):
     }
 
 
-# ---------- private_values ------------------------------------------------------
-# the private byte strings in the capture: list of (original, fake, what)
-def private_values(capture):
-    found = []
-    handshake = capture.get("Handshake")
-    if handshake:
-        found.append((handshake["cloud_greeting"][:wire.TOKEN_SIZE], FAKE_TOKEN, "device token"))
-        response = handshake["rdc_response"]
-        found.append((response[:wire.TOKEN_SIZE], FAKE_TOKEN[::-1], "device token (response)"))
-        start = wire.CREDENTIAL_OFFSET
-        found.append((response[start:start + wire.CREDENTIAL_SIZE], FAKE_CREDENTIAL,
-                      "device credential"))
-    for _, direction, frame in capture["Messages"]:
-        if direction != wire.FROM_RDC:
-            continue
-        message = wire.decode_message(frame, direction)
-        for record in message.records:
-            if record.param_id in PRIVATE_TEXT_PARAMS and isinstance(record.value, str):
-                text = record.raw
-                fake = fake_text(text.decode("latin-1")).encode("latin-1")
-                found.append((text, fake, PRIVATE_TEXT_PARAMS[record.param_id]))
-    unique = []
-    for item in found:
-        if item[0] and item[0] not in [u[0] for u in unique]:
-            unique.append(item)
-    return unique
-
-
-# ---------- anonymize -----------------------------------------------------------
-# replace the private values in the capture (in place); returns what was replaced
-def anonymize(capture):
-    replacements = private_values(capture)
-
-    def replace(data):
-        for original, fake, _ in replacements:
-            data = data.replace(original, fake)
-        return data
-
-    if capture.get("Handshake"):
-        for key in capture["Handshake"]:
-            capture["Handshake"][key] = replace(capture["Handshake"][key])
-    capture["Messages"] = [[t, d, replace(frame)] for t, d, frame in capture["Messages"]]
-
-    # nothing private may be left
-    for original, _, what in replacements:
-        for _, _, frame in capture["Messages"]:
-            if original in frame:
-                raise RuntimeError("the %s is still in the capture" % what)
-    return replacements
-
-
-# ---------- readable_text -------------------------------------------------------
-# the text values left in the capture, to check by hand: {param id: set of texts}
-def readable_text(capture):
-    texts = {}
-    for _, direction, frame in capture["Messages"]:
-        message = wire.decode_message(frame, direction)
-        for record in message.records:
-            if isinstance(record.value, str):
-                texts.setdefault(record.param_id, set()).add(record.value)
-    return texts
-
-
-# ---------- to_json -------------------------------------------------------------
-def to_json(capture):
-    output = dict(capture)
-    if capture.get("Handshake"):
-        output["Handshake"] = {k: binascii.hexlify(v).decode()
-                               for k, v in capture["Handshake"].items()}
-    output["Messages"] = [[t, d, binascii.hexlify(frame).decode()]
-                          for t, d, frame in capture["Messages"]]
-    return output
-
-
 # ---------- main ----------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(description="Make a Kohler RDC capture file from a pcap file")
@@ -280,22 +207,6 @@ def main():
 
     write_json(capture, args.output)
     print("\nwrote " + args.output)
-
-
-# ---------- write_json ----------------------------------------------------------
-# one message a line
-def write_json(capture, path):
-    output = to_json(capture)
-    messages = output.pop("Messages")
-    lines = ["{"]
-    for key, value in output.items():
-        lines.append(" %s: %s," % (json.dumps(key), json.dumps(value)))
-    lines.append(' "Messages": [')
-    lines.append(",\n".join("  " + json.dumps(m) for m in messages))
-    lines.append(" ]")
-    lines.append("}")
-    with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

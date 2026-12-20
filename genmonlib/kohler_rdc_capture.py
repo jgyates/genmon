@@ -1,0 +1,363 @@
+#!/usr/bin/env python
+# -------------------------------------------------------------------------------
+#    FILE: kohler_rdc_capture.py
+# PURPOSE: Kohler RDC2 capture files: the messages between the controller and
+#          the Kohler cloud, with the private data replaced. Made by genmon
+#          (the kohler_rdc_capture setting, CaptureRecorder) or from a
+#          Wireshark capture (tests/sim/rdc_capture.py), and replayed by the
+#          simulator (tests/sim/rdcsim.py) and the tests.
+#
+#          The format (JSON, one message a line):
+#              {"Comment": "...", "Format": "kohler_rdc_capture", "Version": 1,
+#               "Handshake": {"cloud_greeting": hex, "rdc_response": hex,
+#                             "config": hex} or null,
+#               "Messages": [[seconds, "rdc" | "cloud", hex], ...]}
+#
+#          Private data is replaced with made up values of the same length,
+#          everywhere it appears: the device token and credential (from the
+#          handshake) and the serial number, account id and controller id
+#          texts. Other text values are kept: check a capture before posting
+#          it (readable_text lists them).
+#
+#  AUTHOR: Jason G Yates
+#    DATE: 20-Dec-2026
+#
+# MODIFICATIONS:
+# -------------------------------------------------------------------------------
+
+import binascii
+import datetime
+import json
+import os
+import threading
+import time
+
+from genmonlib import kohler_rdc_wire as wire
+
+FORMAT = "kohler_rdc_capture"
+VERSION = 1
+FILE_PREFIX = "kohler_rdc_"
+
+# text values that identify the generator or its owner
+PRIVATE_TEXT_PARAMS = {
+    0x058D: "serial number",
+    0x05B1: "account id",
+    0x0597: "controller id",
+}
+FAKE_TOKEN = bytes(range(0x11, 0x11 + wire.TOKEN_SIZE))
+FAKE_CREDENTIAL = bytes(range(0x21, 0x21 + wire.CREDENTIAL_SIZE))
+
+
+# ---------- fake_text -----------------------------------------------------------
+# a made up value of the same length and form: digits 1234567890..., letters
+# X, other characters (spaces, padding, dashes) kept
+def fake_text(text):
+    digits = "1234567890"
+    out, count = [], 0
+    for char in text:
+        if char.isdigit():
+            out.append(digits[count % len(digits)])
+            count += 1
+        elif char.isalpha():
+            out.append("X")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+# ---------- handshake_private_values --------------------------------------------
+# the private byte strings of a handshake (dict of bytes): list of
+# (original, fake, what)
+def handshake_private_values(handshake):
+    found = []
+    if handshake:
+        found.append((handshake["cloud_greeting"][:wire.TOKEN_SIZE], FAKE_TOKEN, "device token"))
+        response = handshake["rdc_response"]
+        found.append((response[:wire.TOKEN_SIZE], FAKE_TOKEN[::-1], "device token (response)"))
+        start = wire.CREDENTIAL_OFFSET
+        found.append((response[start:start + wire.CREDENTIAL_SIZE], FAKE_CREDENTIAL,
+                      "device credential"))
+    return found
+
+
+# ---------- message_private_values ----------------------------------------------
+# the private texts in a message from the controller: list of (original, fake, what)
+def message_private_values(message):
+    found = []
+    for record in message.records:
+        if record.param_id in PRIVATE_TEXT_PARAMS and isinstance(record.value, str):
+            text = bytes(record.raw)
+            fake = fake_text(text.decode("latin-1")).encode("latin-1")
+            found.append((text, fake, PRIVATE_TEXT_PARAMS[record.param_id]))
+    return found
+
+
+# ---------- add_unique ----------------------------------------------------------
+def add_unique(replacements, found):
+    for item in found:
+        if item[0] and item[0] != item[1] and item[0] not in [r[0] for r in replacements]:
+            replacements.append(item)
+    return replacements
+
+
+# ---------- private_values ------------------------------------------------------
+# the private byte strings in a capture (dict, frames as bytes): list of
+# (original, fake, what)
+def private_values(capture):
+    found = handshake_private_values(capture.get("Handshake"))
+    for _, direction, frame in capture["Messages"]:
+        if direction == wire.FROM_RDC:
+            found += message_private_values(wire.decode_message(frame, direction))
+    return add_unique([], found)
+
+
+# ---------- replace_private -----------------------------------------------------
+def replace_private(data, replacements):
+    for original, fake, _ in replacements:
+        data = data.replace(original, fake)
+    return data
+
+
+# ---------- anonymize -----------------------------------------------------------
+# replace the private values in the capture (in place); returns what was replaced
+def anonymize(capture):
+    replacements = private_values(capture)
+    if capture.get("Handshake"):
+        for key in capture["Handshake"]:
+            capture["Handshake"][key] = replace_private(capture["Handshake"][key], replacements)
+    capture["Messages"] = [[t, d, replace_private(frame, replacements)]
+                           for t, d, frame in capture["Messages"]]
+
+    # nothing private may be left
+    for original, _, what in replacements:
+        for _, _, frame in capture["Messages"]:
+            if original in frame:
+                raise RuntimeError("the %s is still in the capture" % what)
+    return replacements
+
+
+# ---------- readable_text -------------------------------------------------------
+# the text values left in the capture, to check by hand: {param id: set of texts}
+def readable_text(capture):
+    texts = {}
+    for _, direction, frame in capture["Messages"]:
+        message = wire.decode_message(frame, direction)
+        for record in message.records:
+            if isinstance(record.value, str):
+                texts.setdefault(record.param_id, set()).add(record.value)
+    return texts
+
+
+# ---------- to_json -------------------------------------------------------------
+def to_json(capture):
+    output = dict(capture)
+    if capture.get("Handshake"):
+        output["Handshake"] = {k: binascii.hexlify(v).decode()
+                               for k, v in capture["Handshake"].items()}
+    output["Messages"] = [[t, d, binascii.hexlify(frame).decode()]
+                          for t, d, frame in capture["Messages"]]
+    return output
+
+
+# ---------- header_lines --------------------------------------------------------
+# the start of a capture file, up to the first message
+def header_lines(comment, handshake):
+    output = {"Comment": comment, "Format": FORMAT, "Version": VERSION, "Handshake": None}
+    if handshake:
+        output["Handshake"] = {k: binascii.hexlify(v).decode() for k, v in handshake.items()}
+    lines = ["{"]
+    for key, value in output.items():
+        lines.append(" %s: %s," % (json.dumps(key), json.dumps(value)))
+    lines.append(' "Messages": [')
+    return lines
+
+
+FOOTER = "\n ]\n}\n"
+
+
+# ---------- message_line --------------------------------------------------------
+def message_line(seconds, direction, frame):
+    return "  " + json.dumps([round(seconds, 3), direction, binascii.hexlify(frame).decode()])
+
+
+# ---------- write_json ----------------------------------------------------------
+# a capture (frames as bytes) to a file, one message a line
+def write_json(capture, path):
+    lines = header_lines(capture.get("Comment", ""), capture.get("Handshake"))
+    messages = [message_line(t, d, frame) for t, d, frame in capture["Messages"]]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n" + ",\n".join(messages) + FOOTER)
+
+
+# ---------- CaptureRecorder class -----------------------------------------------
+# Records the sessions genmon serves to capture files in folder, private
+# data replaced as the messages arrive (the private texts are sent at the
+# start of a session, before they could appear anywhere else). A file is
+# written as it goes, so a capture survives a power failure; one left open is
+# completed the next time genmon starts. A new file is started for each
+# session and when a file reaches max_file_bytes; the oldest files are
+# removed past max_files.
+class CaptureRecorder(object):
+
+    def __init__(self, folder, max_file_bytes=5 * 1024 * 1024, max_files=40,
+                 flush_seconds=10, comment="", log=None):
+        self.folder = folder
+        self.max_file_bytes = max_file_bytes
+        self.max_files = max_files
+        self.flush_seconds = flush_seconds
+        self.comment = comment
+        self.log = log
+        self.lock = threading.Lock()
+        self.file = None
+        self.path = None
+        self.size = 0
+        self.count = 0  # messages in the file
+        self.start_time = None
+        self.last_flush = 0
+        self.replacements = []
+        self.session_comment = ""
+        self.messages = 0  # messages recorded since genmon started
+        self.files = 0  # files started since genmon started
+        self.session = 0  # the number of the session being recorded
+        os.makedirs(folder, exist_ok=True)
+        self.complete_open_files()
+
+    # ---------- CaptureRecorder::Log -------------------------------------------
+    def Log(self, text):
+        if self.log is not None:
+            self.log(text)
+
+    # ---------- CaptureRecorder::capture_files ---------------------------------
+    def capture_files(self):
+        names = [n for n in os.listdir(self.folder)
+                 if n.startswith(FILE_PREFIX) and n.endswith(".json")]
+        return sorted(os.path.join(self.folder, n) for n in names)
+
+    # ---------- CaptureRecorder::complete_open_files ---------------------------
+    # files left open (genmon stopped or the power failed while recording)
+    def complete_open_files(self):
+        for path in self.capture_files():
+            try:
+                with open(path, "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - len(FOOTER)))
+                    end = f.read()
+                if end.endswith(b"}\n"):
+                    continue
+                with open(path, "rb+") as f:
+                    data = f.read()
+                    # cut a message line left half written
+                    cut = data.rfind(b"]")
+                    header_end = data.find(b'"Messages": [')
+                    if cut <= header_end + len(b'"Messages": ['):
+                        cut = header_end + len(b'"Messages": [')
+                    else:
+                        cut += 1
+                    f.seek(cut)
+                    f.truncate()
+                    f.write(FOOTER.encode())
+                self.Log("Capture file completed: " + os.path.basename(path))
+            except Exception as e1:
+                self.Log("Error completing capture file %s: %s" % (path, str(e1)))
+
+    # ---------- CaptureRecorder::start_session ---------------------------------
+    # handshake: dict of bytes (cloud_greeting, rdc_response, config) or None.
+    # Returns the session's number, for end_session.
+    def start_session(self, handshake, comment=""):
+        with self.lock:
+            self.close_file()
+            self.session += 1
+            self.replacements = add_unique([], handshake_private_values(handshake))
+            self.session_comment = comment
+            safe = None
+            if handshake:
+                safe = {k: replace_private(v, self.replacements) for k, v in handshake.items()}
+            self.open_file(safe)
+            return self.session
+
+    # ---------- CaptureRecorder::add -------------------------------------------
+    # a message of the session; message: frame decoded (or None)
+    def add(self, direction, frame, message=None):
+        with self.lock:
+            if self.file is None:
+                return
+            if direction == wire.FROM_RDC:
+                if message is None:
+                    message = wire.decode_message(frame, direction)
+                add_unique(self.replacements, message_private_values(message))
+            frame = replace_private(bytes(frame), self.replacements)
+            for original, _, what in self.replacements:
+                if original in frame:
+                    # can not happen (replaced above); never write it
+                    self.Log("Capture: the %s is in a message, not recorded" % what)
+                    return
+            if self.size >= self.max_file_bytes:
+                self.close_file()
+                self.open_file(None)
+            line = message_line(time.time() - self.start_time, direction, frame)
+            self.file.write((",\n" if self.count else "\n") + line)
+            self.size += len(line) + 2
+            self.count += 1
+            self.messages += 1
+            if time.time() - self.last_flush >= self.flush_seconds:
+                self.file.flush()
+                self.last_flush = time.time()
+
+    # ---------- CaptureRecorder::end_session -----------------------------------
+    # session: the number start_session returned (a session that was replaced
+    # by a newer one does not close the newer one's file); None for any
+    def end_session(self, session=None):
+        with self.lock:
+            if session is None or session == self.session:
+                self.close_file()
+
+    # ---------- CaptureRecorder::open_file -------------------------------------
+    def open_file(self, handshake):
+        now = datetime.datetime.now()
+        name = FILE_PREFIX + now.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(self.folder, name + ".json")
+        number = 1
+        while os.path.exists(path):
+            number += 1
+            path = os.path.join(self.folder, "%s_%d.json" % (name, number))
+        comment = "Recorded by genmon %s" % now.strftime("%Y-%m-%d %H:%M:%S")
+        for text in (self.comment, self.session_comment):
+            if text:
+                comment += ", " + text
+        if handshake is None:
+            comment += ", continued (the handshake is in the file before)"
+        self.file = open(path, "w")
+        header = "\n".join(header_lines(comment, handshake))
+        self.file.write(header)
+        self.file.flush()
+        self.path = path
+        self.size = len(header)
+        self.count = 0
+        self.start_time = time.time()
+        self.last_flush = self.start_time
+        self.files += 1
+        self.remove_old_files()
+
+    # ---------- CaptureRecorder::close_file ------------------------------------
+    def close_file(self):
+        if self.file is None:
+            return
+        try:
+            self.file.write(FOOTER)
+            self.file.close()
+        except Exception as e1:
+            self.Log("Error closing capture file: " + str(e1))
+        self.file = None
+
+    # ---------- CaptureRecorder::remove_old_files ------------------------------
+    def remove_old_files(self):
+        files = self.capture_files()
+        for path in files[:max(0, len(files) - self.max_files)]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    # ---------- CaptureRecorder::close -----------------------------------------
+    def close(self):
+        self.end_session()
