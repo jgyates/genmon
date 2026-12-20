@@ -989,7 +989,7 @@ input, select, textarea { font: inherit; color: inherit; }
   flex: 1; display: flex; align-items: center; justify-content: center;
   width: 100%; padding: 0;
 }
-.thermo-svg { height: auto; max-height: 100px; width: auto; }
+.thermo-svg { width: 50px; height: 100px; flex: 0 0 auto; }
 .thermo-body { fill: var(--thermo-body); }
 .thermo-outline { fill: none; stroke: var(--thermo-border); stroke-width: 2.5; }
 .thermo-fill { transition: y .6s ease; }
