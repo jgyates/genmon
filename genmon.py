@@ -31,6 +31,7 @@ try:
     from genmonlib.generac_evolution import Evolution
     from genmonlib.generac_HPanel import HPanel
     from genmonlib.generac_powerzone_pro import PowerZonePro
+    from genmonlib.kohler_rdc import KohlerRDC
     from genmonlib.myconfig import MyConfig
     from genmonlib.mylog import CONSOLE_LOG_MAX_BYTES, SetupLogger, TrimConsoleLog
     from genmonlib.mymail import MyMail
@@ -264,6 +265,17 @@ class Monitor(MySupport):
                 )
             elif self.ControllerSelected.lower() == "custom":
                 self.Controller = CustomController(
+                    self.log,
+                    newinstall=self.NewInstall,
+                    simulation=self.Simulation,
+                    simulationfile=self.SimulationFile,
+                    message=self.MessagePipe,
+                    feedback=self.FeedbackPipe,
+                    config=self.config,
+                    ConfigFilePath=self.ConfigFilePath,
+                )
+            elif self.ControllerSelected.lower() == "kohler_rdc":
+                self.Controller = KohlerRDC(
                     self.log,
                     newinstall=self.NewInstall,
                     simulation=self.Simulation,
@@ -676,6 +688,7 @@ class Monitor(MySupport):
                 "mymail.log",
                 "myserial.log",
                 "mymodbus.log",
+                "kohler_rdc.log",
                 "gengpio.log",
                 "gengpioin.log",
                 "gensms.log",

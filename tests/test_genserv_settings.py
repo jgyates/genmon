@@ -356,7 +356,7 @@ class SettingsTableTests(SettingsTestCase):
 
     TYPES = ["string", "password", "int", "float", "boolean", "list", "qrcode"]
     # conditions genserv knows (GenServ.SettingShown); an unknown one is never shown
-    CONDITIONS = [None, "custom", "evo_nexus", "not_h100", "h100", "h100_pzp", "not_h100_pzp",
+    CONDITIONS = [None, "custom", "kohler_rdc", "evo_nexus", "not_h100", "h100", "h100_pzp", "not_h100_pzp",
                   "nexus", "evo_lc_diesel", "linux", "setgentime", "evo_nexus_name"]
 
     def check_table(self, table_name, command):

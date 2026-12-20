@@ -158,6 +158,26 @@ def decode_value(raw):
     return raw
 
 
+# ---------- value_to_hex --------------------------------------------------------
+# a value as genmon keeps register values (a hex string, most significant byte
+# first): 4 and 8 byte numbers in normal order ("00000086" for 134), anything
+# else (text, binary records) as the bytes were sent
+def value_to_hex(raw):
+    raw = bytes(raw)
+    if len(raw) in (4, 8):
+        raw = raw[::-1]
+    return "".join("%02x" % b for b in raw)
+
+
+# ---------- hex_to_value --------------------------------------------------------
+# the reverse of value_to_hex: the value bytes as sent
+def hex_to_value(text):
+    raw = bytes(bytearray.fromhex(text))
+    if len(raw) in (4, 8):
+        raw = raw[::-1]
+    return raw
+
+
 # ---------- encode_int32 / encode_int64 / encode_text ---------------------------
 def encode_int32(value):
     return struct.pack("<i", value)

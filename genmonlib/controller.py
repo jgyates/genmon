@@ -88,6 +88,7 @@ class GeneratorController(MySupport):
         # the data files are kept in the config folder (genmon.py -c <folder>)
         if ConfigFilePath is None:
             ConfigFilePath = ProgramDefaults.ConfPath
+        self.ConfigFilePath = ConfigFilePath
         self.MaintLogFileName = os.path.join(ConfigFilePath, "maintlog.json")
         self.MaintLogList = []
         self.MaintLock = threading.RLock()

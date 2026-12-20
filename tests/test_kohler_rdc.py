@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+# -------------------------------------------------------------------------------
+#    FILE: test_kohler_rdc.py
+# PURPOSE: Tests for the Kohler RDC2 controller support:
+#
+#          genmonlib/kohler_rdc_protocol.py, run on this computer with the
+#          controller and cloud simulators of tests/sim/rdcsim.py:
+#            - proxy: the session is relayed to the cloud, the values are
+#              read on the way, writes from the cloud reach the controller,
+#              the handshake is saved (only readable by its owner)
+#            - local: genmon stands in for the cloud with the saved handshake
+#            - auto: relays while the cloud can be reached, else local
+#            - the cloud mode chosen for each state
+#            - simulation from a register file and from a capture
+#            - the DNS reply parser
+#
+#          genmonlib/kohler_rdc.py with data/kohler_rdc/Kohler_RDC2.json:
+#            - the status, maintenance and outage pages and the base status
+#              from the values of a capture
+#            - the account id and large values are not kept
+#            - the import file: every value shown is listed
+#
+#   USAGE: from the root of the repository:
+#              python3 -m unittest discover -s tests
+#          or only these tests:
+#              python3 -m unittest tests.test_kohler_rdc
+#
+# -------------------------------------------------------------------------------
+
+import binascii
+import json
+import logging
+import os
+import shutil
+import socket
+import stat
+import struct
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_DIR = os.path.dirname(TESTS_DIR)
+sys.path.insert(0, REPO_DIR)
+sys.path.insert(0, TESTS_DIR)
+sys.path.insert(0, os.path.join(TESTS_DIR, "sim"))
+
+from addon_fixture import FakeThread  # noqa: E402
+
+import genmonlib.controller  # noqa: E402
+import genmonlib.kohler_rdc_protocol as protocol_module  # noqa: E402
+import rdcsim  # noqa: E402
+from genmonlib import kohler_rdc_wire as wire  # noqa: E402
+from genmonlib.kohler_rdc import KohlerRDC  # noqa: E402
+from genmonlib.kohler_rdc_protocol import KohlerRDCProtocol  # noqa: E402
+from genmonlib.myconfig import MyConfig  # noqa: E402
+
+CAPTURES = os.path.join(TESTS_DIR, "sim", "captures")
+HANDSHAKE_CAPTURE = os.path.join(CAPTURES, "kohler_rdc_handshake.json")
+STANDBY_CAPTURE = os.path.join(CAPTURES, "kohler_rdc_standby.json")
+IMPORT_FILE = os.path.join(REPO_DIR, "data", "kohler_rdc", "Kohler_RDC2.json")
+
+
+def wait_for(condition, timeout=10.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return condition()
+
+
+def quiet(text):
+    pass
+
+
+class Collect(logging.Handler):
+    def __init__(self):
+        super(Collect, self).__init__()
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def close_logs():
+    for name in ["kohler_rdc", "kohler_rdc_console"]:
+        logger = logging.getLogger(name)
+        for handler in list(logger.handlers):
+            handler.close()
+            logger.removeHandler(handler)
+
+
+def rdc_messages(path):
+    """The messages from the controller in a capture, decoded."""
+    with open(path) as f:
+        data = json.load(f)
+    return [wire.decode_message(binascii.unhexlify(h), wire.FROM_RDC)
+            for t, d, h in data["Messages"] if d == wire.FROM_RDC]
+
+
+class ConfigMixin(object):
+
+    def make_config(self, **settings):
+        self.folder = tempfile.mkdtemp(prefix="kohler_rdc_")
+        self.addCleanup(shutil.rmtree, self.folder)
+        shutil.copy(os.path.join(REPO_DIR, "conf", "genmon.conf"), self.folder)
+        config = MyConfig(filename=os.path.join(self.folder, "genmon.conf"), section="GenMon")
+        values = {"controllertype": "kohler_rdc", "loglocation": self.folder}
+        values.update(settings)
+        for key, value in values.items():
+            config.WriteValue(key, str(value))
+        self.addCleanup(close_logs)
+        return config
+
+
+# -------------------------------------------------------------------------------
+class ProtocolTests(ConfigMixin, unittest.TestCase):
+
+    def setUp(self):
+        # no internet checks from the tests: each test sets the state
+        self.internet = False
+        self.cloud_reachable = None
+        patches = [
+            mock.patch.object(KohlerRDCProtocol, "InternetActive", lambda s: self.internet),
+            mock.patch.object(KohlerRDCProtocol, "CheckCloudReachable", lambda s: self.cloud_reachable),
+            mock.patch.object(KohlerRDCProtocol, "InternetCheckSeconds", 0.1),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.values = {}
+
+    def update(self, register, value):
+        self.values[register] = value
+
+    def start_protocol(self, cloud=None, handshake_file=True, saved_handshake=None, **settings):
+        options = {"kohler_rdc_port": 0, "kohler_rdc_listen_address": "127.0.0.1",
+                   "kohler_rdc_cloud_address": "127.0.0.1", "kohler_rdc_dns_server": ""}
+        if cloud is not None:
+            options["kohler_rdc_cloud_port"] = cloud.port
+        options.update(settings)
+        config = self.make_config(**options)
+        if saved_handshake is not None:
+            self.save_handshake(saved_handshake)
+        if handshake_file is True:
+            handshake_file = os.path.join(self.folder, protocol_module.HANDSHAKE_FILE)
+        protocol = KohlerRDCProtocol(self.update, config=config, handshake_file=handshake_file)
+        self.addCleanup(protocol.Close)
+        self.assertTrue(wait_for(lambda: protocol.ServerSocket is not None))
+        return protocol
+
+    def start_cloud(self, capture_path=HANDSHAKE_CAPTURE, **options):
+        capture = rdcsim.Capture.load(capture_path)
+        cloud = rdcsim.CloudSimulator(capture, port=0, log=quiet, **options).start()
+        self.addCleanup(cloud.stop)
+        self.assertTrue(cloud.listening.wait(5))
+        return capture, cloud
+
+    def start_rdc(self, protocol, capture_path=HANDSHAKE_CAPTURE, **options):
+        capture = rdcsim.Capture.load(capture_path)
+        settings = {"speed": 0, "retry_delay": 0.2, "log": quiet}
+        settings.update(options)
+        rdc = rdcsim.RDCSimulator(capture, port=protocol.Port, **settings).start()
+        self.addCleanup(rdc.stop)
+        return rdc
+
+    def save_handshake(self, capture_path=HANDSHAKE_CAPTURE):
+        """A saved handshake, as an earlier proxy session leaves it."""
+        capture = rdcsim.Capture.load(capture_path)
+        path = os.path.join(self.folder, protocol_module.HANDSHAKE_FILE)
+        with open(path, "w") as f:
+            json.dump({"cloud_greeting": binascii.hexlify(capture.greeting()).decode(),
+                       "rdc_response": binascii.hexlify(capture.response()).decode(),
+                       "config": binascii.hexlify(capture.config()).decode(),
+                       "saved": "2026-12-20 12:00:00"}, f)
+        return capture
+
+    def test_proxy(self):
+        capture, cloud = self.start_cloud()
+        protocol = self.start_protocol(cloud, kohler_rdc_cloud_mode="proxy")
+        rdc = self.start_rdc(protocol)
+        sent = len(capture.telemetry())
+        self.assertTrue(wait_for(lambda: cloud.stats["received"] >= sent))
+        self.assertTrue(wait_for(lambda: protocol.RxPacketCount >= sent))
+        self.assertEqual(protocol.Mode, protocol_module.MODE_PROXY)
+        self.assertEqual(protocol.CloudConnectedTo, "127.0.0.1")
+        self.assertEqual(cloud.responses, [capture.response()])
+
+        # the values, as the controller class gets them
+        self.assertEqual(self.values["044c"], "00000000")
+        self.assertEqual(self.values["0453"], "%08x" % 133)
+        self.assertEqual(binascii.unhexlify(self.values["05ad"]), b"CH-1000")
+        self.assertEqual(protocol.Stats["Decode Errors"], 0)
+
+        # a write from the cloud reaches the controller, its ack the cloud
+        sequence = cloud.send_write([(0x0E11, wire.encode_int32(30))])
+        self.assertTrue(wait_for(lambda: sequence in cloud.acks))
+        self.assertTrue(wait_for(lambda: self.values.get("0e11") == "%08x" % 30))
+        self.assertEqual(rdc.values[0x0E11].value, 30)
+        self.assertEqual(protocol.Stats["Cloud Writes"], 1)
+
+        # the handshake is saved, only readable by genmon's user
+        path = os.path.join(self.folder, protocol_module.HANDSHAKE_FILE)
+        self.assertTrue(wait_for(lambda: os.path.isfile(path)))
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        with open(path) as f:
+            saved = json.load(f)
+        self.assertEqual(binascii.unhexlify(saved["cloud_greeting"]), capture.greeting())
+        self.assertEqual(binascii.unhexlify(saved["rdc_response"]), capture.response())
+        self.assertEqual(binascii.unhexlify(saved["config"]), capture.config())
+
+        # the handshake is never written to the log
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertNotIn(saved["rdc_response"][:40], log)
+
+        stats = {k: v for entry in protocol.GetCommStats() for k, v in entry.items()}
+        self.assertEqual(stats["Connection Mode"], "proxy")
+        self.assertEqual(stats["Kohler Cloud"], "127.0.0.1")
+        self.assertIn("Packet Count", stats)
+
+    def test_local(self):
+        protocol = self.start_protocol(saved_handshake=HANDSHAKE_CAPTURE,
+                                       kohler_rdc_cloud_mode="local", kohler_rdc_cloud_port=1)
+        self.assertIsNotNone(protocol.Handshake)
+        rdc = self.start_rdc(protocol, STANDBY_CAPTURE)
+        self.assertTrue(wait_for(lambda: rdc.replay_done.is_set()))
+        self.assertTrue(wait_for(lambda: "09e6" in self.values))
+        self.assertEqual(protocol.Mode, protocol_module.MODE_LOCAL)
+        self.assertIsNone(protocol.CloudConnectedTo)
+        # the clock keeps coming after the capture
+        clock = self.values["05dc"]
+        self.assertTrue(wait_for(lambda: self.values["05dc"] != clock, 5))
+        self.assertEqual(rdc.stats["errors"], 0)
+
+    def test_auto_without_internet_is_local(self):
+        protocol = self.start_protocol(saved_handshake=HANDSHAKE_CAPTURE,
+                                       kohler_rdc_cloud_mode="auto", kohler_rdc_cloud_port=1)
+        self.start_rdc(protocol, STANDBY_CAPTURE)
+        self.assertTrue(wait_for(lambda: "09e6" in self.values))
+        self.assertEqual(protocol.Mode, protocol_module.MODE_LOCAL)
+
+    def test_auto_goes_back_to_the_cloud(self):
+        capture, cloud = self.start_cloud(STANDBY_CAPTURE)
+        protocol = self.start_protocol(cloud, saved_handshake=STANDBY_CAPTURE,
+                                       kohler_rdc_cloud_mode="auto",
+                                       kohler_rdc_internet_stable_seconds=0)
+        self.start_rdc(protocol, STANDBY_CAPTURE, loop=True)
+        self.assertTrue(wait_for(lambda: protocol.Mode == protocol_module.MODE_LOCAL))
+        # the internet comes back: the local session is ended, the
+        # controller connects again and is relayed to the cloud
+        self.cloud_reachable = "127.0.0.1"
+        self.internet = True
+        self.assertTrue(wait_for(lambda: protocol.Mode == protocol_module.MODE_PROXY))
+        self.assertTrue(wait_for(lambda: cloud.stats["received"] > 0))
+        self.assertEqual(protocol.Stats["Sessions"], 2)
+
+    def test_proxy_cloud_unreachable(self):
+        # proxy mode and no cloud: the controller's connection is closed
+        protocol = self.start_protocol(kohler_rdc_cloud_mode="proxy", kohler_rdc_cloud_port=1)
+        connection = socket.create_connection(("127.0.0.1", protocol.Port), timeout=5)
+        self.addCleanup(connection.close)
+        self.assertEqual(connection.recv(100), b"")
+        self.assertIsNone(protocol.Handshake)
+
+    def test_choose_mode(self):
+        protocol = self.start_protocol(handshake_file=None)
+        saved = {"cloud_greeting": b"", "rdc_response": b"", "config": b""}
+        cases = [
+            # cloud mode, internet stable, cloud reachable, handshake saved -> mode
+            ("proxy", False, False, False, protocol_module.MODE_PROXY),
+            ("local", False, False, True, protocol_module.MODE_LOCAL),
+            ("local", True, True, True, protocol_module.MODE_LOCAL),
+            ("local", True, True, False, protocol_module.MODE_PROXY),  # to save the handshake
+            ("local", False, False, False, protocol_module.MODE_WAITING),
+            ("auto", True, True, True, protocol_module.MODE_PROXY),
+            ("auto", True, True, False, protocol_module.MODE_PROXY),
+            ("auto", False, True, True, protocol_module.MODE_LOCAL),
+            ("auto", True, False, True, protocol_module.MODE_LOCAL),
+            ("auto", False, False, False, protocol_module.MODE_WAITING),
+        ]
+        protocol.Threads["KohlerRDCInternetThread"].Stop()
+        self.assertTrue(wait_for(lambda: not protocol.Threads["KohlerRDCInternetThread"].IsAlive()))
+        for mode, stable, reachable, handshake, expected in cases:
+            with self.subTest(mode=mode, stable=stable, reachable=reachable, handshake=handshake):
+                protocol.CloudMode = mode
+                protocol.InternetUp = stable
+                protocol.InternetUpSince = 0 if stable else None
+                protocol.CloudReachable = "127.0.0.1" if reachable else None
+                protocol.Handshake = saved if handshake else None
+                self.assertEqual(protocol.ChooseMode(), expected)
+
+    def test_bad_saved_handshake(self):
+        path = os.path.join(tempfile.mkdtemp(prefix="kohler_rdc_"), protocol_module.HANDSHAKE_FILE)
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("not json")
+        protocol = self.start_protocol(handshake_file=path)
+        self.assertIsNone(protocol.Handshake)
+
+
+# -------------------------------------------------------------------------------
+class SimulationTests(ConfigMixin, unittest.TestCase):
+
+    def run_simulation(self, path):
+        values = {}
+        config = self.make_config()
+        protocol = KohlerRDCProtocol(lambda r, v: values.__setitem__(r, v), config=config,
+                                     inputfile=path)
+        self.addCleanup(protocol.Close)
+        return protocol, values
+
+    def test_register_file(self):
+        path = os.path.join(tempfile.mkdtemp(prefix="kohler_rdc_"), "registers.json")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        with open(path, "w") as f:
+            json.dump({"Holding": {"044C": "00000e10", "0453": "00000085"}}, f)
+        protocol, values = self.run_simulation(path)
+        self.assertTrue(wait_for(lambda: len(values) == 2))
+        self.assertEqual(values, {"044c": "00000e10", "0453": "00000085"})
+        self.assertEqual(protocol.Mode, "simulation")
+        self.assertGreater(protocol.RxPacketCount, 0)
+
+    def test_capture_file(self):
+        protocol, values = self.run_simulation(STANDBY_CAPTURE)
+        # replayed with its timing: the first messages come at once
+        self.assertTrue(wait_for(lambda: "09e6" in values))
+        self.assertEqual(protocol.Stats["Decode Errors"], 0)
+
+
+# -------------------------------------------------------------------------------
+class DNSTests(unittest.TestCase):
+
+    def reply(self, query_id=0x1234, flags=0x8180, answers=None):
+        answers = answers if answers is not None else [(1, b"\x0a\x00\x00\x05"), (1, b"\x0a\x00\x00\x06")]
+        name = b"\x07devices\x06kohler\x03com\x00"
+        data = struct.pack(">HHHHHH", query_id, flags, 1, len(answers), 0, 0) + name + struct.pack(">HH", 1, 1)
+        for rtype, rdata in answers:
+            # the name as a pointer to the question
+            data += b"\xc0\x0c" + struct.pack(">HHIH", rtype, 1, 60, len(rdata)) + rdata
+        return data
+
+    def test_addresses(self):
+        self.assertEqual(protocol_module.parse_dns_reply(self.reply(), 0x1234), ["10.0.0.5", "10.0.0.6"])
+
+    def test_cname_skipped(self):
+        reply = self.reply(answers=[(5, b"\x03foo\xc0\x0c"), (1, b"\x0a\x00\x00\x07")])
+        self.assertEqual(protocol_module.parse_dns_reply(reply, 0x1234), ["10.0.0.7"])
+
+    def test_wrong_reply(self):
+        self.assertEqual(protocol_module.parse_dns_reply(self.reply(), 0x9999), [])
+        self.assertEqual(protocol_module.parse_dns_reply(self.reply(flags=0x8183), 0x1234), [])  # NXDOMAIN
+        self.assertEqual(protocol_module.parse_dns_reply(self.reply()[:30], 0x1234), [])
+        self.assertEqual(protocol_module.parse_dns_reply(b"", 0x1234), [])
+
+
+# -------------------------------------------------------------------------------
+class ControllerTests(ConfigMixin, unittest.TestCase):
+
+    def controller(self, capture_path=HANDSHAKE_CAPTURE, **settings):
+        """A KohlerRDC controller with the values of a capture (genmon's
+        simulation mode; threads are not started)."""
+        config = self.make_config(**settings)
+        self.log = logging.getLogger("kohler_rdc_test")
+        self.log.handlers, self.log.propagate = [], False
+        self.errors = Collect()
+        self.log.addHandler(self.errors)
+        self.addCleanup(self.check_errors)
+        patches = [mock.patch.object(genmonlib.controller, "MyThread", FakeThread),
+                   mock.patch.object(protocol_module, "MyThread", FakeThread)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        controller = KohlerRDC(self.log, simulation=True, simulationfile=capture_path,
+                               config=config, ConfigFilePath=self.folder)
+        for message in rdc_messages(capture_path):
+            controller.Protocol.ProcessRDCMessage(message)
+        controller.InitDevice()
+        return controller
+
+    def check_errors(self):
+        # errors in the code (not a value that is not there yet)
+        errors = [m for m in self.errors.messages if m.startswith("Error in")]
+        self.assertEqual(errors, [])
+
+    @staticmethod
+    def flatten(entries, out=None):
+        out = {} if out is None else out
+        for entry in entries:
+            for key, value in entry.items():
+                if isinstance(value, list):
+                    ControllerTests.flatten(value, out)
+                else:
+                    out[key] = value
+        return out
+
+    def test_status(self):
+        controller = self.controller(UseMetric="False")
+        self.assertTrue(controller.ControllerDetected)
+        status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+        self.assertEqual(status["Engine State"], "Standby")
+        self.assertEqual(status["Generator Status"], "Normal")
+        self.assertEqual(status["Battery Voltage"], "13.30 V")
+        self.assertEqual(status["Utility Voltage"], "251.00 V")
+        self.assertEqual(status["Utility Frequency"], "60.00 Hz")
+        self.assertEqual(status["RPM"], 0)
+        self.assertEqual(status["HVAC A"], "Connected")
+        self.assertEqual(status["Generator Time"], "Friday February 07, 2025 22:57:08")
+        self.assertNotIn("Switch State", status)  # not known
+        self.assertNotIn("Engine Temperature", status)  # -20: engine stopped
+        self.assertEqual(controller.GetBaseStatus(), "READY")
+        self.assertEqual(controller.GetDateTime(), "Friday February 07, 2025 22:57:08")
+        self.assertFalse(controller.SystemInAlarm())
+
+    def test_maintenance(self):
+        controller = self.controller()
+        maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+        self.assertEqual(maintenance["Model"], "Kohler RDC2")
+        self.assertEqual(maintenance["Generator Model"], "CH-1000")
+        self.assertEqual(maintenance["Serial Number"], "123XXXXX4567")
+        self.assertEqual(maintenance["Exercise Frequency"], "Weekly")
+        self.assertEqual(maintenance["Exercise Duration"], "21 min")
+        self.assertEqual(maintenance["Next Exercise"], "February 12, 2025 11:00")
+        self.assertEqual(maintenance["Maintenance Period"], "365 days")
+        self.assertEqual(maintenance["Total Operation Hours"], "20050.60 h")
+
+    def test_base_status(self):
+        controller = self.controller()
+        for state, expected in [(0, "OFF"), (1, "RUNNING"), (4, "RUNNING"), (10, "EXERCISING"),
+                                (15, "READY"), (18, "EXERCISING")]:
+            with self.subTest(state=state):
+                controller.UpdateRegisterList("05bf", "%08x" % state)
+                self.assertEqual(controller.GetBaseStatus(), expected)
+
+    def test_outage(self):
+        controller = self.controller()
+        self.assertTrue(controller.OutageSupported())
+        outage = self.flatten(controller.DisplayOutage(DictOut=True)["Outage"])
+        self.assertEqual(outage["Utility Voltage"], "251.00 V")
+
+    def test_values_not_kept(self):
+        controller = self.controller()
+        self.assertNotIn("05b1", controller.Holding)  # the Kohler account
+        self.assertIn("058d", controller.Holding)
+        controller.UpdateRegisterList("2715", "00" * 1000)
+        self.assertNotIn("2715", controller.Holding)
+        self.assertFalse(controller.UpdateRegisterList("12345", "00"))
+
+    def test_read_registers(self):
+        controller = self.controller()
+        self.assertEqual(controller.ReadRegValue("readregvalue=0453"), "%08x" % 133)
+        self.assertEqual(controller.WriteRegValue("writeregvalue=0453,0"), "Not supported")
+        registers = controller.DisplayRegisters(DictOut=True)["Registers"]
+        self.assertGreater(len(registers["Holding"]), 400)
+        labels = json.loads(controller.GetRegisterLabels())["Holding"]
+        self.assertEqual(labels["044c"], "Engine Speed, RPM")
+
+    def test_start_info(self):
+        controller = self.controller()
+        info = controller.GetStartInfo()
+        self.assertEqual(info["Controller"], "Kohler RDC2")
+        self.assertFalse(info["RemoteCommands"])
+        self.assertFalse(info["PowerGraph"])
+        self.assertEqual(len(controller.TileList), 5)
+
+
+# -------------------------------------------------------------------------------
+class ImportFileTests(unittest.TestCase):
+
+    def test_every_value_is_listed(self):
+        with open(IMPORT_FILE) as f:
+            imported = json.load(f)
+        listed = set(imported["holding_registers"])
+
+        def regs(entry):
+            if isinstance(entry, list):
+                for item in entry:
+                    yield from regs(item)
+            elif isinstance(entry, dict):
+                if "reg" in entry:
+                    yield entry["reg"]
+                for value in entry.values():
+                    if isinstance(value, (list, dict)):
+                        yield from regs(value)
+
+        for key in ["status", "maintenance", "engine_state", "generator_status", "basestatus",
+                    "gauges", "datetime", "linevoltage", "outputvoltage", "run_hours", "switch_state"]:
+            for reg in regs(imported[key]):
+                with self.subTest(key=key, reg=reg):
+                    self.assertEqual(reg, reg.lower())
+                    self.assertIn(reg, listed)
+        # never shown: the Kohler account
+        self.assertNotIn("05b1", set(regs(imported)))
+
+
+if __name__ == "__main__":
+    unittest.main()

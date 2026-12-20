@@ -1,0 +1,686 @@
+{
+    "controller_name": "Kohler RDC2",
+    "information": "Kohler (Rehlko) RDC2 residential controller, read with the Kohler RDC protocol (genmonlib/kohler_rdc_protocol.py), not modbus. The parameter meanings are from the protocol research by Andrew Shayes (https://github.com/andrewroydshayes/rdc-protocol-research) and from captures; alarms and the event log are not decoded yet.",
+    "generator_phase": 1,
+    "rated_nominal_rpm": 3600,
+    "rated_max_output_power_kw": "Unknown",
+    "rated_nominal_voltage": 240,
+    "rated_nominal_freq": 60,
+    "nominal_battery_voltage": 12,
+    "holding_registers": {
+        "comment": "The parameter ids the controller sends, as 4 hex digits. The controller sends many more; those not listed here are kept and shown on the register display without a name. The lengths are in bytes, for information only. 4 and 8 byte numbers are stored most significant byte first.",
+        "044c": {
+            "length": 4,
+            "text": "Engine Speed, RPM"
+        },
+        "044d": {
+            "length": 4,
+            "text": "Engine Speed (mirror), RPM"
+        },
+        "0453": {
+            "length": 4,
+            "text": "Battery Voltage, V x 10"
+        },
+        "045b": {
+            "length": 4,
+            "text": "Lube Oil Temperature, C"
+        },
+        "045d": {
+            "length": 4,
+            "text": "Controller Temperature, C"
+        },
+        "0536": {
+            "length": 4,
+            "text": "Generator Voltage, V x 10"
+        },
+        "053c": {
+            "length": 4,
+            "text": "Generator Voltage (secondary), V x 10"
+        },
+        "054e": {
+            "length": 4,
+            "text": "Generator Frequency, Hz x 10"
+        },
+        "058d": {
+            "length": 12,
+            "text": "Serial Number"
+        },
+        "0597": {
+            "length": 10,
+            "text": "Controller ID"
+        },
+        "05a3": {
+            "length": 14,
+            "text": "Model Code"
+        },
+        "05ad": {
+            "length": 7,
+            "text": "Model"
+        },
+        "05bf": {
+            "length": 4,
+            "text": "Engine State"
+        },
+        "05dc": {
+            "length": 8,
+            "text": "Controller Clock, .NET ticks"
+        },
+        "05e0": {
+            "length": 4,
+            "text": "Total Operation Hours, h x 10"
+        },
+        "05e2": {
+            "length": 4,
+            "text": "Run Hours Since Maintenance, h x 10"
+        },
+        "05ec": {
+            "length": 8,
+            "text": "Last Maintenance, .NET ticks"
+        },
+        "05f4": {
+            "length": 4,
+            "text": "Total Operation Hours (secondary), h x 10"
+        },
+        "05f6": {
+            "length": 4,
+            "text": "Total Run Hours, h x 10"
+        },
+        "0602": {
+            "length": 8,
+            "text": "Next Maintenance, .NET ticks"
+        },
+        "0606": {
+            "length": 4,
+            "text": "Maintenance Period, days"
+        },
+        "0656": {
+            "length": 4,
+            "text": "Engine Temperature, F (-20 when stopped)"
+        },
+        "0657": {
+            "length": 4,
+            "text": "Unknown, always -1"
+        },
+        "0661": {
+            "length": 4,
+            "text": "Engine Governor, % x 100"
+        },
+        "0663": {
+            "length": 4,
+            "text": "Engine Speed (secondary), RPM"
+        },
+        "0960": {
+            "length": 4,
+            "text": "Engine Running (1 standby, 2 running)"
+        },
+        "0961": {
+            "length": 4,
+            "text": "Engine Mode"
+        },
+        "09e6": {
+            "length": 4,
+            "text": "Utility Voltage, V x 10"
+        },
+        "09ec": {
+            "length": 4,
+            "text": "Utility Voltage (phase B), V x 10"
+        },
+        "09fe": {
+            "length": 4,
+            "text": "Utility Frequency, Hz x 10"
+        },
+        "0a4a": {
+            "length": 4,
+            "text": "Generator Voltage (alternate), V x 10"
+        },
+        "0a50": {
+            "length": 4,
+            "text": "Generator Voltage (alternate, secondary), V x 10"
+        },
+        "0a62": {
+            "length": 4,
+            "text": "Generator Frequency (secondary), Hz x 10"
+        },
+        "0a92": {
+            "length": 4,
+            "text": "Engine Running (mirror)"
+        },
+        "0e10": {
+            "length": 4,
+            "text": "Exercise Frequency"
+        },
+        "0e11": {
+            "length": 4,
+            "text": "Exercise Duration, minutes"
+        },
+        "0e12": {
+            "length": 4,
+            "text": "Exercise Mode"
+        },
+        "0e13": {
+            "length": 4,
+            "text": "Unknown, always 1"
+        },
+        "0e14": {
+            "length": 8,
+            "text": "Next Exercise, .NET ticks"
+        },
+        "1006": {
+            "length": 4,
+            "text": "Unknown Temperature, C x 10"
+        },
+        "2717": {
+            "length": 18,
+            "text": "Cloud Host Name"
+        },
+        "3750": {
+            "length": 4,
+            "text": "Engine Running Flag"
+        },
+        "378c": {
+            "length": 4,
+            "text": "Load Shed HVAC A"
+        },
+        "3796": {
+            "length": 4,
+            "text": "Load Shed HVAC B"
+        },
+        "37a0": {
+            "length": 4,
+            "text": "Load Shed Load A"
+        },
+        "37aa": {
+            "length": 4,
+            "text": "Load Shed Load B"
+        },
+        "37b4": {
+            "length": 4,
+            "text": "Load Shed Load C"
+        },
+        "37be": {
+            "length": 4,
+            "text": "Load Shed Load D"
+        }
+    },
+    "switch_state": [
+        {
+            "comment": "The controller's Off / Auto / Run state has not been found in the data yet",
+            "reg": "05dc",
+            "type": "default",
+            "title": "Switch State",
+            "text": "Unknown"
+        }
+    ],
+    "engine_state": [
+        {
+            "reg": "05bf",
+            "mask": "ffffffff",
+            "type": "object_int_index",
+            "title": "Engine State",
+            "default": "Unknown",
+            "object": {
+                "0": "Off",
+                "1": "Cranking",
+                "4": "Running",
+                "5": "Running, Stopping",
+                "6": "Stopping",
+                "7": "Crank On",
+                "10": "Exercising (Variable Speed)",
+                "15": "Standby",
+                "18": "Exercising (Full Speed)"
+            }
+        }
+    ],
+    "generator_status": [
+        {
+            "reg": "0961",
+            "mask": "ffffffff",
+            "type": "object_int_index",
+            "title": "Generator Status",
+            "object": {
+                "0": "Starting",
+                "1": "Normal",
+                "2": "Running Under Load",
+                "3": "Full Speed Diagnostics"
+            }
+        }
+    ],
+    "basestatus": [
+        {
+            "reg": "05bf",
+            "mask": "ffffffff",
+            "type": "object_int_index",
+            "title": "Base Status",
+            "object": {
+                "0": "OFF",
+                "1": "RUNNING",
+                "4": "RUNNING",
+                "5": "RUNNING",
+                "6": "RUNNING",
+                "7": "RUNNING",
+                "10": "EXERCISING",
+                "15": "READY",
+                "18": "EXERCISING"
+            }
+        }
+    ],
+    "alarm_conditions": [],
+    "status": [
+        {
+            "title": "Engine",
+            "container": true,
+            "value": [
+                {
+                    "reg": "044c",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "RPM"
+                },
+                {
+                    "reg": "0453",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Battery Voltage",
+                    "units": "V",
+                    "round": 1
+                },
+                {
+                    "reg": "045b",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Lube Oil Temperature",
+                    "units": "C",
+                    "temperature": "celsius"
+                },
+                {
+                    "reg": "0656",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Engine Temperature",
+                    "units": "F",
+                    "temperature": "fahrenheit",
+                    "signed32": true,
+                    "bounds_regex": "^(?!-20$)-?[0-9]+$"
+                },
+                {
+                    "reg": "0661",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.01,
+                    "title": "Governor",
+                    "units": "%",
+                    "round": 2
+                },
+                {
+                    "reg": "3750",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Engine Running",
+                    "object": {
+                        "0": "Off",
+                        "1": "On"
+                    }
+                }
+            ]
+        },
+        {
+            "title": "Generator",
+            "container": true,
+            "value": [
+                {
+                    "reg": "0536",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Output Voltage",
+                    "units": "V",
+                    "round": 1
+                },
+                {
+                    "reg": "054e",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Frequency",
+                    "units": "Hz",
+                    "round": 1
+                }
+            ]
+        },
+        {
+            "title": "Line",
+            "container": true,
+            "value": [
+                {
+                    "reg": "09e6",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Utility Voltage",
+                    "units": "V",
+                    "round": 1
+                },
+                {
+                    "reg": "09ec",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Utility Voltage (Phase B)",
+                    "units": "V",
+                    "round": 1
+                },
+                {
+                    "reg": "09fe",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Utility Frequency",
+                    "units": "Hz",
+                    "round": 1
+                }
+            ]
+        },
+        {
+            "title": "Load Shed",
+            "container": true,
+            "value": [
+                {
+                    "reg": "378c",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "HVAC A",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                },
+                {
+                    "reg": "3796",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "HVAC B",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                },
+                {
+                    "reg": "37a0",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Load A",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                },
+                {
+                    "reg": "37aa",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Load B",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                },
+                {
+                    "reg": "37b4",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Load C",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                },
+                {
+                    "reg": "37be",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Load D",
+                    "object": {
+                        "0": "Connected",
+                        "1": "Shed"
+                    }
+                }
+            ]
+        },
+        {
+            "title": "Controller",
+            "container": true,
+            "value": [
+                {
+                    "reg": "045d",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Controller Temperature",
+                    "units": "C",
+                    "temperature": "celsius"
+                }
+            ]
+        }
+    ],
+    "maintenance": [
+        {
+            "reg": "05ad",
+            "type": "ascii",
+            "title": "Generator Model"
+        },
+        {
+            "reg": "05a3",
+            "type": "ascii",
+            "title": "Model Code"
+        },
+        {
+            "reg": "058d",
+            "type": "ascii",
+            "title": "Serial Number"
+        },
+        {
+            "reg": "0597",
+            "type": "ascii",
+            "title": "Controller ID"
+        },
+        {
+            "title": "Exercise",
+            "container": true,
+            "value": [
+                {
+                    "reg": "0e12",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Exercise Mode",
+                    "comment": "from the protocol research, not all values confirmed",
+                    "object": {
+                        "0": "Disabled",
+                        "1": "Unloaded Full Speed",
+                        "2": "Unloaded",
+                        "3": "Loaded Full Speed"
+                    }
+                },
+                {
+                    "reg": "0e10",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Exercise Frequency",
+                    "comment": "5 and 6 seen; others not confirmed",
+                    "object": {
+                        "5": "Weekly",
+                        "6": "Every Two Weeks"
+                    }
+                },
+                {
+                    "reg": "0e11",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Exercise Duration",
+                    "units": "min"
+                },
+                {
+                    "reg": "0e14",
+                    "mask": "ffffffffffffffff",
+                    "type": "int",
+                    "title": "Next Exercise",
+                    "bounds_regex": "^[1-9][0-9]*$",
+                    "exec": "exec_out = (datetime.datetime(1, 1, 1) + datetime.timedelta(microseconds={} // 10)).strftime('%B %d, %Y %H:%M')"
+                }
+            ]
+        },
+        {
+            "title": "Service",
+            "container": true,
+            "value": [
+                {
+                    "reg": "05ec",
+                    "mask": "ffffffffffffffff",
+                    "type": "int",
+                    "title": "Last Maintenance",
+                    "bounds_regex": "^[1-9][0-9]*$",
+                    "exec": "exec_out = (datetime.datetime(1, 1, 1) + datetime.timedelta(microseconds={} // 10)).strftime('%B %d, %Y %H:%M')"
+                },
+                {
+                    "reg": "0602",
+                    "mask": "ffffffffffffffff",
+                    "type": "int",
+                    "title": "Next Maintenance",
+                    "bounds_regex": "^[1-9][0-9]*$",
+                    "exec": "exec_out = (datetime.datetime(1, 1, 1) + datetime.timedelta(microseconds={} // 10)).strftime('%B %d, %Y %H:%M')"
+                },
+                {
+                    "reg": "0606",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Maintenance Period",
+                    "units": "days"
+                },
+                {
+                    "reg": "05e2",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Run Hours Since Maintenance",
+                    "units": "h",
+                    "round": 1
+                }
+            ]
+        },
+        {
+            "title": "Hours",
+            "container": true,
+            "value": [
+                {
+                    "reg": "05f6",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Total Run Hours",
+                    "units": "h",
+                    "round": 1
+                },
+                {
+                    "reg": "05e0",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "title": "Total Operation Hours",
+                    "units": "h",
+                    "round": 1
+                }
+            ]
+        }
+    ],
+    "datetime": {
+        "reg": "05dc",
+        "mask": "ffffffffffffffff",
+        "type": "int",
+        "title": "Generator Time",
+        "bounds_regex": "^[1-9][0-9]*$",
+        "exec": "exec_out = (datetime.datetime(1, 1, 1) + datetime.timedelta(microseconds={} // 10)).strftime('%A %B %d, %Y %H:%M:%S')"
+    },
+    "linevoltage": {
+        "reg": "09e6",
+        "mask": "ffffffff",
+        "type": "float",
+        "multiplier": 0.1,
+        "title": "Utility Voltage",
+        "units": "V",
+        "round": 0
+    },
+    "thresholdvoltage": 0,
+    "pickupvoltage": 0,
+    "outputvoltage": {
+        "reg": "0536",
+        "mask": "ffffffff",
+        "type": "float",
+        "multiplier": 0.1,
+        "title": "Output Voltage",
+        "units": "V",
+        "round": 0
+    },
+    "run_hours": {
+        "reg": "05f6",
+        "mask": "ffffffff",
+        "type": "float",
+        "multiplier": 0.1,
+        "title": "Run Hours",
+        "units": "h",
+        "round": 1
+    },
+    "gauges": [
+        {
+            "reg": "0453",
+            "mask": "ffffffff",
+            "type": "float",
+            "multiplier": 0.1,
+            "title": "Battery Voltage",
+            "units": "V",
+            "round": 1,
+            "sensor": "batteryvolts",
+            "nominal": "Unknown"
+        },
+        {
+            "reg": "09e6",
+            "mask": "ffffffff",
+            "type": "float",
+            "multiplier": 0.1,
+            "title": "Utility Voltage",
+            "units": "V",
+            "round": 0,
+            "sensor": "linevolts",
+            "nominal": "Unknown"
+        },
+        {
+            "reg": "0536",
+            "mask": "ffffffff",
+            "type": "float",
+            "multiplier": 0.1,
+            "title": "Output Voltage",
+            "units": "V",
+            "round": 0,
+            "sensor": "linevolts",
+            "nominal": "Unknown"
+        },
+        {
+            "reg": "054e",
+            "mask": "ffffffff",
+            "type": "float",
+            "multiplier": 0.1,
+            "title": "Frequency",
+            "units": "Hz",
+            "round": 1,
+            "sensor": "frequency",
+            "nominal": "Unknown"
+        },
+        {
+            "reg": "044c",
+            "mask": "ffffffff",
+            "type": "int",
+            "title": "RPM",
+            "units": null,
+            "sensor": "rpm",
+            "nominal": "Unknown"
+        }
+    ]
+}

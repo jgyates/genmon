@@ -1,0 +1,744 @@
+#!/usr/bin/env python
+# -------------------------------------------------------------------------------
+#    FILE: kohler_rdc_protocol.py
+# PURPOSE: The communication with a Kohler (Rehlko) RDC2 residential
+#          controller. The controller does not answer requests: it connects to
+#          the Kohler cloud (devices.kohler.com, TCP port 5253) and streams its
+#          values. genmon takes the place of the cloud: the controller's
+#          connection is sent to genmon (a DNS entry that points
+#          devices.kohler.com at genmon, a firewall port forward, or a network
+#          bridge) and genmon reads the values from it.
+#
+#          The cloud setting (kohler_rdc_cloud_mode):
+#            auto   relay the session to the Kohler cloud while the internet
+#                   works (the Kohler app keeps working); without internet,
+#                   stand in for the cloud with the handshake saved from an
+#                   earlier session
+#            proxy  always relay to the cloud
+#            local  stand in for the cloud, once a handshake has been saved
+#                   (the first session is relayed to save it)
+#
+#          Each value the controller sends is passed to the controller class as
+#          a register: the parameter id as 4 hex digits ("044c"), the value as
+#          hex (see kohler_rdc_wire.value_to_hex).
+#
+#          Based on the protocol research by Andrew Shayes
+#          (https://github.com/andrewroydshayes/rdc-protocol-research,
+#          https://github.com/andrewroydshayes/rdc-proxy).
+#
+#  AUTHOR: Jason G Yates
+#    DATE: 20-Dec-2026
+#
+# MODIFICATIONS:
+# -------------------------------------------------------------------------------
+
+import binascii
+import collections
+import datetime
+import json
+import os
+import random
+import select
+import socket
+import struct
+import threading
+import time
+
+from genmonlib import kohler_rdc_wire as wire
+from genmonlib.mylog import SetupLogger
+from genmonlib.mythread import MyThread
+from genmonlib.program_defaults import ProgramDefaults
+from genmonlib.protocolbase import ProtocolBase
+
+MODE_PROXY = "proxy"
+MODE_LOCAL = "local"
+MODE_WAITING = "waiting"
+MODE_NONE = "not connected"
+CLOUD_MODES = ["auto", "proxy", "local"]
+
+SO_ORIGINAL_DST = 80  # Linux: where a redirected connection was going
+HANDSHAKE_TIMEOUT = 30.0  # seconds for each step of the handshake
+SOCKET_TIMEOUT = 1.0
+HANDSHAKE_FILE = "kohler_rdc_handshake.json"
+
+
+# ---------- resolve_with_server -------------------------------------------------
+# the IPv4 addresses of name from the DNS server at server (UDP port 53). Used
+# when devices.kohler.com is pointed at genmon in the local DNS: genmon then
+# asks another server for the real address. Returns a list (empty on failure).
+def resolve_with_server(name, server, timeout=3.0):
+    query_id = random.randint(0, 0xFFFF)
+    query = struct.pack(">HHHHHH", query_id, 0x0100, 1, 0, 0, 0)
+    for label in name.strip(".").split("."):
+        query += struct.pack("B", len(label)) + label.encode("ascii")
+    query += b"\x00" + struct.pack(">HH", 1, 1)  # type A, class IN
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(timeout)
+        sock.sendto(query, (server, 53))
+        reply, _ = sock.recvfrom(2048)
+    except (OSError, socket.timeout):
+        return []
+    finally:
+        sock.close()
+    return parse_dns_reply(reply, query_id)
+
+
+# ---------- parse_dns_reply -----------------------------------------------------
+def parse_dns_reply(reply, query_id):
+
+    def skip_name(offset):
+        while offset < len(reply):
+            length = reply[offset]
+            if length == 0:
+                return offset + 1
+            if length & 0xC0 == 0xC0:  # compressed: a pointer ends the name
+                return offset + 2
+            offset += length + 1
+        raise ValueError("name past the end")
+
+    try:
+        reply_id, flags, questions, answers = struct.unpack_from(">HHHH", reply, 0)
+        if reply_id != query_id or flags & 0x000F:  # wrong reply or an error
+            return []
+        offset = 12
+        for _ in range(questions):
+            offset = skip_name(offset) + 4
+        addresses = []
+        for _ in range(answers):
+            offset = skip_name(offset)
+            rtype, rclass, _, length = struct.unpack_from(">HHIH", reply, offset)
+            offset += 10
+            if rtype == 1 and rclass == 1 and length == 4:
+                addresses.append(socket.inet_ntoa(reply[offset:offset + 4]))
+            offset += length
+        return addresses
+    except (struct.error, ValueError, IndexError):
+        return []
+
+
+# ---------- recv_exactly --------------------------------------------------------
+# count bytes from sock (which has a timeout); None if the connection closed,
+# timeout seconds passed or stop() returned True
+def recv_exactly(sock, count, timeout, stop=None):
+    data = bytearray()
+    end = time.time() + timeout
+    while len(data) < count:
+        if (stop is not None and stop()) or time.time() > end:
+            return None
+        try:
+            chunk = sock.recv(count - len(data))
+        except socket.timeout:
+            continue
+        except OSError:
+            return None
+        if not chunk:
+            return None
+        data += chunk
+    return bytes(data)
+
+
+# ------------ KohlerRDCProtocol class ------------------------------------------
+class KohlerRDCProtocol(ProtocolBase):
+
+    InternetCheckSeconds = 30  # seconds between internet and cloud checks
+
+    # -------------------------__init__------------------------------------------
+    # updatecallback(register, value) is called for each value received.
+    # handshake_file: where the handshake is saved. inputfile: simulation, the
+    # values come from a file (a genmon register file or a capture made with
+    # tests/sim/rdc_capture.py) instead of the network.
+    def __init__(self, updatecallback, config=None, handshake_file=None, inputfile=None):
+
+        super(KohlerRDCProtocol, self).__init__(config=config)
+        self.UpdateRegisterList = updatecallback
+        self.InputFile = inputfile
+        self.debug = False
+        self.loglocation = ProgramDefaults.LogPath
+        self.ListenAddress = "0.0.0.0"
+        self.Port = wire.RDC_PORT
+        self.CloudMode = "auto"
+        self.CloudHost = wire.CLOUD_HOST
+        self.CloudAddress = None  # a fixed cloud address instead of a DNS look up
+        self.CloudPort = wire.RDC_PORT
+        self.DNSServer = "8.8.8.8"
+        self.StableSeconds = 300  # internet up this long before relaying again
+        self.HandshakeFile = handshake_file
+        if config is not None:
+            self.debug = config.ReadValue("debug", return_type=bool, default=False)
+            self.loglocation = config.ReadValue("loglocation", default=ProgramDefaults.LogPath)
+            self.ListenAddress = config.ReadValue("kohler_rdc_listen_address", default="0.0.0.0")
+            self.Port = config.ReadValue("kohler_rdc_port", return_type=int, default=wire.RDC_PORT)
+            self.CloudMode = config.ReadValue("kohler_rdc_cloud_mode", default="auto").strip().lower()
+            self.CloudHost = config.ReadValue("kohler_rdc_cloud_host", default=wire.CLOUD_HOST).strip()
+            self.CloudAddress = config.ReadValue("kohler_rdc_cloud_address", default=None)
+            self.CloudPort = config.ReadValue("kohler_rdc_cloud_port", return_type=int,
+                                              default=wire.RDC_PORT)
+            self.DNSServer = config.ReadValue("kohler_rdc_dns_server", default="8.8.8.8").strip()
+            self.StableSeconds = config.ReadValue(
+                "kohler_rdc_internet_stable_seconds", return_type=int, default=300)
+        if self.CloudMode not in CLOUD_MODES:
+            self.CloudMode = "auto"
+        if self.CloudAddress is not None and not len(self.CloudAddress.strip()):
+            self.CloudAddress = None
+
+        self.log = SetupLogger("kohler_rdc", os.path.join(self.loglocation, "kohler_rdc.log"))
+        self.console = SetupLogger("kohler_rdc_console", log_file="", stream=True)
+
+        self.Lock = threading.RLock()
+        self.Handshake = None  # {"cloud_greeting", "rdc_response", "config"}: bytes
+        self.HandshakeSaved = None  # when it was saved (text)
+        self.ServerSocket = None
+        self.Sockets = set()  # open connections, closed by Close
+        self.Session = None  # the connection being served
+        self.Mode = MODE_NONE
+        self.RDCAddress = None
+        self.CloudConnectedTo = None
+        self.InternetUp = False
+        self.InternetUpSince = None
+        self.CloudReachable = None  # address of the cloud, if it answered
+        self.LastMessageTime = None
+        self.Stats = collections.OrderedDict(
+            [("Sessions", 0), ("Messages", 0), ("Values", 0), ("Cloud Writes", 0),
+             ("Acks", 0), ("Decode Errors", 0), ("Bytes Skipped", 0)])
+        self.LastError = None
+
+        self.LoadHandshake()
+
+        if self.InputFile is not None:
+            self.Threads["KohlerRDCSimulationThread"] = MyThread(
+                self.SimulationThread, Name="KohlerRDCSimulationThread", start=False)
+            self.Threads["KohlerRDCSimulationThread"].Start()
+        else:
+            self.Threads["KohlerRDCServerThread"] = MyThread(
+                self.ServerThread, Name="KohlerRDCServerThread", start=False)
+            self.Threads["KohlerRDCServerThread"].Start()
+            self.Threads["KohlerRDCInternetThread"] = MyThread(
+                self.InternetThread, Name="KohlerRDCInternetThread", start=False)
+            self.Threads["KohlerRDCInternetThread"].Start()
+        self.InitComplete = True
+
+    # ---------- KohlerRDCProtocol::GetWatchdogPollTime--------------------------
+    # the controller sends its clock every second; allow for a few missing
+    def GetWatchdogPollTime(self):
+        return 10.0
+
+    # ---------- KohlerRDCProtocol::Count-----------------------------------------
+    def Count(self, name, amount=1):
+        with self.Lock:
+            self.Stats[name] += amount
+
+    # ---------- KohlerRDCProtocol::LoadHandshake--------------------------------
+    def LoadHandshake(self):
+        try:
+            if self.HandshakeFile is None or not os.path.isfile(self.HandshakeFile):
+                return False
+            with open(self.HandshakeFile) as f:
+                data = json.load(f)
+            handshake = {}
+            for key in ("cloud_greeting", "rdc_response", "config"):
+                handshake[key] = binascii.unhexlify(data[key])
+            if (not wire.handshake_is_valid(handshake["cloud_greeting"])
+                    or len(handshake["config"]) != wire.CONFIG_SIZE):
+                self.LogError("Saved handshake is not valid: " + self.HandshakeFile)
+                return False
+            self.Handshake = handshake
+            self.HandshakeSaved = data.get("saved", "")
+            self.LogDebug("Handshake loaded from " + self.HandshakeFile)
+            return True
+        except Exception as e1:
+            self.LogErrorLine("Error in LoadHandshake: " + str(e1))
+            return False
+
+    # ---------- KohlerRDCProtocol::SaveHandshake--------------------------------
+    # the file has the device token and credential: only genmon's user can
+    # read it, and it is never logged
+    def SaveHandshake(self, greeting, response, config):
+        try:
+            handshake = {"cloud_greeting": greeting, "rdc_response": response, "config": config}
+            if handshake == self.Handshake:
+                return True
+            self.Handshake = handshake
+            self.HandshakeSaved = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            if self.HandshakeFile is None:
+                return True
+            data = {k: binascii.hexlify(v).decode() for k, v in handshake.items()}
+            data["saved"] = self.HandshakeSaved
+            temp = self.HandshakeFile + ".tmp"
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f, indent=2)
+            os.chmod(temp, 0o600)
+            os.replace(temp, self.HandshakeFile)
+            self.LogError("Kohler RDC handshake saved, genmon can now stand in for the Kohler cloud")
+            return True
+        except Exception as e1:
+            self.LogErrorLine("Error in SaveHandshake: " + str(e1))
+            return False
+
+    # ---------- KohlerRDCProtocol::ProcessRDCMessage----------------------------
+    # a message from the controller: pass its values on
+    def ProcessRDCMessage(self, message):
+        self.RxPacketCount += 1
+        self.Count("Messages")
+        self.LastMessageTime = datetime.datetime.now()
+        if message.kind == wire.MSG_TELEMETRY:
+            for record in message.records:
+                self.Count("Values")
+                if self.UpdateRegisterList is not None:
+                    self.UpdateRegisterList("%04x" % record.param_id, wire.value_to_hex(record.raw))
+        elif message.kind == wire.MSG_ACK:
+            self.Count("Acks")
+        else:
+            self.Count("Decode Errors")
+            self.LogDebug("Message from the controller not decoded: " + str(message.error))
+
+    # ---------- KohlerRDCProtocol::ProcessCloudMessage--------------------------
+    def ProcessCloudMessage(self, message):
+        self.TxPacketCount += 1
+        if message.kind == wire.MSG_WRITE:
+            self.Count("Cloud Writes")
+            for record in message.records:
+                self.LogDebug("The Kohler cloud set 0x%04X to %s" % (record.param_id, record.value))
+
+    # ---------- KohlerRDCProtocol::InternetThread-------------------------------
+    # checks the internet and the cloud every InternetCheckSeconds
+    def InternetThread(self):
+        while True:
+            try:
+                up = self.InternetActive()
+                if up:
+                    if self.InternetUpSince is None:
+                        self.InternetUpSince = time.time()
+                    if self.Mode == MODE_PROXY and self.CloudConnectedTo:
+                        self.CloudReachable = self.CloudConnectedTo
+                    elif self.CloudMode == "auto" or self.Handshake is None:
+                        # only needed to choose between relaying and standing
+                        # in for the cloud
+                        self.CloudReachable = self.CheckCloudReachable()
+                else:
+                    if self.InternetUp:
+                        self.LogDebug("Internet connection lost")
+                    self.InternetUpSince = None
+                    self.CloudReachable = None
+                self.InternetUp = up
+            except Exception as e1:
+                self.LogErrorLine("Error in InternetThread: " + str(e1))
+            if self.WaitForExit("KohlerRDCInternetThread", self.InternetCheckSeconds):
+                return
+
+    # ---------- KohlerRDCProtocol::InternetStable-------------------------------
+    def InternetStable(self):
+        return (self.InternetUp and self.InternetUpSince is not None
+                and time.time() - self.InternetUpSince >= self.StableSeconds)
+
+    # ---------- KohlerRDCProtocol::CloudAddresses-------------------------------
+    # the addresses of the Kohler cloud, without genmon's own addresses (when
+    # the local DNS points the cloud name at genmon)
+    def CloudAddresses(self):
+        if self.CloudAddress:
+            return [self.CloudAddress.strip()]
+        addresses = []
+        if self.DNSServer:
+            addresses = resolve_with_server(self.CloudHost, self.DNSServer)
+        if not addresses:
+            try:
+                results = socket.getaddrinfo(self.CloudHost, wire.RDC_PORT, socket.AF_INET,
+                                             socket.SOCK_STREAM)
+                addresses = [r[4][0] for r in results]
+            except OSError:
+                addresses = []
+        own = self.LocalAddresses()
+        unique = []
+        for address in addresses:
+            if address not in own and address not in unique:
+                unique.append(address)
+        return unique
+
+    # ---------- KohlerRDCProtocol::LocalAddresses-------------------------------
+    def LocalAddresses(self):
+        addresses = {"0.0.0.0", "127.0.0.1", self.GetNetworkIp()}
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None):
+                addresses.add(info[4][0])
+        except OSError:
+            pass
+        return addresses
+
+    # ---------- KohlerRDCProtocol::CheckCloudReachable--------------------------
+    def CheckCloudReachable(self):
+        for address in self.CloudAddresses()[:3]:
+            try:
+                socket.create_connection((address, self.CloudPort), timeout=5).close()
+                return address
+            except OSError:
+                continue
+        return None
+
+    # ---------- KohlerRDCProtocol::OriginalDestination--------------------------
+    # where the controller was connecting to, when the connection was
+    # redirected to genmon on this computer (Linux REDIRECT); else None
+    def OriginalDestination(self, conn):
+        try:
+            data = conn.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+            port, address = struct.unpack_from("!2xH4s", data)
+            address = socket.inet_ntoa(address)
+            if address in self.LocalAddresses() or address == conn.getsockname()[0]:
+                return None
+            return address, port
+        except (OSError, AttributeError, struct.error):
+            return None
+
+    # ---------- KohlerRDCProtocol::ServerThread---------------------------------
+    def ServerThread(self):
+        while True:
+            try:
+                if self.ServerSocket is None and not self.SetupServer():
+                    if self.WaitForExit("KohlerRDCServerThread", 10):
+                        return
+                    continue
+                try:
+                    conn, address = self.ServerSocket.accept()
+                except socket.timeout:
+                    if self.IsStopSignaled("KohlerRDCServerThread"):
+                        return
+                    continue
+                if self.IsStopping:
+                    conn.close()
+                    return
+                thread = threading.Thread(target=self.SessionThread, args=(conn, address),
+                                          name="KohlerRDCSession")
+                thread.daemon = True
+                thread.start()
+            except Exception as e1:
+                if self.IsStopping:
+                    return
+                self.LogErrorLine("Error in ServerThread: " + str(e1))
+                self.CloseServer()
+                if self.WaitForExit("KohlerRDCServerThread", 5):
+                    return
+
+    # ---------- KohlerRDCProtocol::SetupServer----------------------------------
+    def SetupServer(self):
+        try:
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind((self.ListenAddress, self.Port))
+            server.listen(5)
+            server.settimeout(SOCKET_TIMEOUT)
+            self.ServerSocket = server
+            self.Port = server.getsockname()[1]  # when the port is 0 (tests)
+            self.LastError = None
+            self.LogDebug("Listening for the Kohler RDC on %s:%d" % (self.ListenAddress, self.Port))
+            return True
+        except Exception as e1:
+            message = "Unable to listen on %s port %d: %s" % (self.ListenAddress, self.Port, str(e1))
+            if self.LastError != message:
+                self.LogError(message)
+            self.LastError = message
+            return False
+
+    # ---------- KohlerRDCProtocol::CloseServer----------------------------------
+    def CloseServer(self):
+        try:
+            if self.ServerSocket is not None:
+                self.ServerSocket.close()
+        except Exception:
+            pass
+        self.ServerSocket = None
+
+    # ---------- KohlerRDCProtocol::SessionThread--------------------------------
+    # one connection from the controller
+    def SessionThread(self, conn, address):
+        conn.settimeout(SOCKET_TIMEOUT)
+        with self.Lock:
+            previous = self.Session
+            self.Session = conn
+            self.Sockets.add(conn)
+            self.Stats["Sessions"] += 1
+        if previous is not None:
+            # the controller connected again: the old session is dead
+            self.CloseSocket(previous)
+        self.RDCAddress = address[0]
+        self.LogDebug("Controller connected from %s:%d" % address)
+        try:
+            self.ServeSession(conn)
+        except Exception as e1:
+            if not self.IsStopping:
+                self.LogErrorLine("Error in SessionThread: " + str(e1))
+        finally:
+            self.CloseSocket(conn)
+            with self.Lock:
+                if self.Session is conn:
+                    self.Session = None
+                    self.Mode = MODE_NONE
+                    self.CloudConnectedTo = None
+            self.LogDebug("Controller session ended")
+
+    # ---------- KohlerRDCProtocol::ChooseMode-----------------------------------
+    def ChooseMode(self):
+        if self.CloudMode == "proxy":
+            return MODE_PROXY
+        if self.CloudMode == "local" and self.Handshake is not None:
+            return MODE_LOCAL
+        # auto, or local before a handshake has been saved
+        if self.CloudMode == "auto" or self.Handshake is None:
+            if self.InternetStable() and self.CloudReachable:
+                return MODE_PROXY
+        if self.Handshake is not None:
+            return MODE_LOCAL
+        return MODE_WAITING
+
+    # ---------- KohlerRDCProtocol::ServeSession---------------------------------
+    def ServeSession(self, conn):
+        destination = self.OriginalDestination(conn)
+        mode = self.ChooseMode()
+        if mode == MODE_WAITING:
+            self.Mode = MODE_WAITING
+            self.LogDebug("No saved handshake and no internet: waiting for the internet")
+            # the controller waits for the greeting (60 seconds and more)
+            while not (self.InternetUp and self.CloudReachable):
+                if self.IsStopping or self.ConnectionClosed(conn):
+                    return
+                time.sleep(1)
+            mode = MODE_PROXY
+        if mode == MODE_PROXY:
+            if self.ProxySession(conn, destination):
+                return
+            if self.Handshake is None or self.CloudMode == "proxy":
+                return
+        self.LocalSession(conn)
+
+    # ---------- KohlerRDCProtocol::ConnectionClosed-----------------------------
+    # True if the other end closed conn (nothing is expected from it now)
+    def ConnectionClosed(self, conn):
+        try:
+            readable, _, _ = select.select([conn], [], [], 0)
+            if readable:
+                return not conn.recv(1, socket.MSG_PEEK)
+            return False
+        except (OSError, ValueError):
+            return True
+
+    # ---------- KohlerRDCProtocol::ProxySession---------------------------------
+    # relay the session to the cloud and read the values on the way. Returns
+    # False if the cloud could not be reached before anything was sent to the
+    # controller (so the caller can serve it locally instead)
+    def ProxySession(self, conn, destination=None):
+        addresses = []
+        if destination is not None:
+            addresses.append(destination)
+        addresses += [(a, self.CloudPort) for a in self.CloudAddresses()[:3]]
+        cloud = None
+        for address in addresses:
+            try:
+                cloud = socket.create_connection(address, timeout=10)
+                self.CloudConnectedTo = address[0]
+                break
+            except OSError as e1:
+                self.LogDebug("Cloud connect to %s failed: %s" % (address[0], str(e1)))
+        if cloud is None:
+            self.LogDebug("The Kohler cloud is not reachable")
+            return False
+
+        self.Mode = MODE_PROXY
+        with self.Lock:
+            self.Sockets.add(cloud)
+        cloud.settimeout(SOCKET_TIMEOUT)
+        stop = lambda: self.IsStopping  # noqa: E731
+        try:
+            greeting = recv_exactly(cloud, wire.HANDSHAKE_SIZE, HANDSHAKE_TIMEOUT, stop)
+            if greeting is None:
+                self.LogDebug("No greeting from the cloud")
+                return True
+            conn.sendall(greeting)
+            response = recv_exactly(conn, wire.HANDSHAKE_SIZE, HANDSHAKE_TIMEOUT, stop)
+            if response is None:
+                self.LogDebug("No handshake response from the controller")
+                return True
+            cloud.sendall(response)
+            config = recv_exactly(cloud, wire.CONFIG_SIZE, HANDSHAKE_TIMEOUT, stop)
+            if config is None:
+                self.LogDebug("No config message from the cloud")
+                return True
+            conn.sendall(config)
+            if wire.handshake_is_valid(greeting) and wire.handshake_is_valid(response):
+                self.SaveHandshake(greeting, response, config)
+            else:
+                self.LogError("Unexpected handshake from the Kohler cloud or the controller, not saved")
+            self.LogDebug("Relaying the session to the Kohler cloud (%s)" % self.CloudConnectedTo)
+            self.Relay(conn, cloud)
+            return True
+        finally:
+            self.CloseSocket(cloud)
+            self.CloudConnectedTo = None
+
+    # ---------- KohlerRDCProtocol::Relay----------------------------------------
+    # copy each side to the other, reading the messages, until one side closes
+    def Relay(self, conn, cloud):
+        from_rdc = wire.MessageReader(wire.FROM_RDC)
+        from_cloud = wire.MessageReader(wire.FROM_CLOUD)
+        peers = {conn: cloud, cloud: conn}
+        while not self.IsStopping:
+            readable, _, _ = select.select([conn, cloud], [], [], SOCKET_TIMEOUT)
+            for sock in readable:
+                try:
+                    data = sock.recv(65536)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                if not data:
+                    return
+                try:
+                    peers[sock].sendall(data)
+                except OSError:
+                    return
+                if sock is conn:
+                    for message in from_rdc.feed(data):
+                        self.ProcessRDCMessage(message)
+                    self.UpdateSkipped(from_rdc)
+                else:
+                    for message in from_cloud.feed(data):
+                        self.ProcessCloudMessage(message)
+
+    # ---------- KohlerRDCProtocol::UpdateSkipped--------------------------------
+    def UpdateSkipped(self, reader):
+        with self.Lock:
+            self.Stats["Bytes Skipped"] += reader.skipped - getattr(reader, "counted", 0)
+        reader.counted = reader.skipped
+
+    # ---------- KohlerRDCProtocol::LocalSession---------------------------------
+    # stand in for the cloud with the saved handshake
+    def LocalSession(self, conn):
+        if self.Handshake is None:
+            return
+        self.Mode = MODE_LOCAL
+        stop = lambda: self.IsStopping  # noqa: E731
+        conn.sendall(self.Handshake["cloud_greeting"])
+        response = recv_exactly(conn, wire.HANDSHAKE_SIZE, HANDSHAKE_TIMEOUT, stop)
+        if response is None:
+            self.LogDebug("No handshake response from the controller")
+            return
+        if response != self.Handshake["rdc_response"]:
+            self.LogDebug("The controller's handshake response is not the saved one")
+        conn.sendall(self.Handshake["config"])
+        self.LogDebug("Standing in for the Kohler cloud")
+
+        reader = wire.MessageReader(wire.FROM_RDC)
+        while not self.IsStopping:
+            try:
+                data = conn.recv(65536)
+            except socket.timeout:
+                data = None
+            except OSError:
+                return
+            if data is not None:
+                if not data:
+                    return
+                for message in reader.feed(data):
+                    self.ProcessRDCMessage(message)
+                self.UpdateSkipped(reader)
+            if self.CloudMode == "auto" and self.InternetStable() and self.CloudReachable:
+                # end the session: the controller connects again and the
+                # session is relayed to the cloud
+                self.LogDebug("Internet is back, ending the local session to relay to the cloud")
+                return
+
+    # ---------- KohlerRDCProtocol::CloseSocket----------------------------------
+    def CloseSocket(self, sock):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            sock.close()
+        except Exception:
+            pass
+        with self.Lock:
+            self.Sockets.discard(sock)
+
+    # ---------- KohlerRDCProtocol::SimulationThread-----------------------------
+    # genmon's simulation: values from a genmon register file ("Holding" or
+    # "Registers": register -> hex value, sent every 2 seconds) or from an RDC
+    # capture (tests/sim/rdc_capture.py, replayed with its timing, then again)
+    def SimulationThread(self):
+        try:
+            with open(self.InputFile) as f:
+                data = json.load(f, object_pairs_hook=collections.OrderedDict)
+        except Exception as e1:
+            self.LogErrorLine("Error reading the simulation file %s: %s" % (self.InputFile, str(e1)))
+            return
+        self.Mode = "simulation"
+        self.Count("Sessions")
+        if data.get("Format") == "kohler_rdc_capture":
+            messages = [(float(t), binascii.unhexlify(h)) for t, d, h in data["Messages"]
+                        if d == wire.FROM_RDC]
+            while True:
+                start = time.time()
+                for when, frame in messages:
+                    wait = start + when - time.time()
+                    if wait > 0 and self.WaitForExit("KohlerRDCSimulationThread", wait):
+                        return
+                    if self.IsStopping:
+                        return
+                    self.ProcessRDCMessage(wire.decode_message(frame, wire.FROM_RDC))
+                if self.WaitForExit("KohlerRDCSimulationThread", 1):
+                    return
+        registers = data.get("Holding", data.get("Registers", {}))
+        while True:
+            for register, value in registers.items():
+                if self.IsStopping:
+                    return
+                if self.UpdateRegisterList is not None:
+                    self.UpdateRegisterList(register.lower(), value)
+            self.RxPacketCount += 1
+            self.Count("Messages")
+            self.LastMessageTime = datetime.datetime.now()
+            if self.WaitForExit("KohlerRDCSimulationThread", 2):
+                return
+
+    # ---------- KohlerRDCProtocol::GetCommStats---------------------------------
+    def GetCommStats(self):
+        stats = super(KohlerRDCProtocol, self).GetCommStats()
+        try:
+            stats.append({"Connection Mode": self.Mode})
+            stats.append({"Cloud Setting": self.CloudMode})
+            if self.InputFile is None:
+                stats.append({"Listening Port": str(self.Port)})
+                if self.LastError:
+                    stats.append({"Error": self.LastError})
+                stats.append({"Controller Address": self.RDCAddress or "Unknown"})
+                stats.append({"Kohler Cloud": self.CloudConnectedTo or "Not Connected"})
+                stats.append({"Internet": "Active" if self.InternetUp else "Not Active"})
+                stats.append({"Handshake Saved": self.HandshakeSaved if self.Handshake else "No"})
+            with self.Lock:
+                for name, value in self.Stats.items():
+                    stats.append({name: str(value)})
+            if self.LastMessageTime is not None:
+                stats.append({"Last Message": self.LastMessageTime.strftime("%Y-%m-%d %H:%M:%S")})
+        except Exception as e1:
+            self.LogErrorLine("Error in GetCommStats: " + str(e1))
+        return stats
+
+    # ---------- KohlerRDCProtocol::ResetCommStats-------------------------------
+    def ResetCommStats(self):
+        super(KohlerRDCProtocol, self).ResetCommStats()
+        with self.Lock:
+            for name in self.Stats:
+                self.Stats[name] = 0
+
+    # ---------- KohlerRDCProtocol::Close----------------------------------------
+    def Close(self):
+        self.IsStopping = True
+        self.CloseServer()
+        with self.Lock:
+            sockets = list(self.Sockets)
+        for sock in sockets:
+            self.CloseSocket(sock)
+        for name in list(self.Threads.keys()):
+            try:
+                self.KillThread(name)
+            except Exception:
+                pass

@@ -536,10 +536,10 @@ class MySupport(MyCommon):
             self.LogErrorLine("Error in ReadCSVFile: " + FileName + " : " + str(e1))
             return []
 
-    #-------------------------KohlerRDCProtocol:InternetActive------------------
+    # ------------ MySupport::InternetActive ------------------------------------
+    # True if a TCP connection to a public DNS server can be made
     def InternetActive(self):
         try:
-            socket.setdefaulttimeout(3)
             socket.create_connection(("8.8.8.8", 53), timeout=3).close()
             return True
         except OSError:

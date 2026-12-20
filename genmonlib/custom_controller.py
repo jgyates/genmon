@@ -374,14 +374,11 @@ class CustomController(GeneratorController):
             self.LogErrorLine("Error in IdentifyController: " + str(e1))
             return False
 
-    # -------------CustomController:ValidateConfig---------------------------
-    def ValidateConfig(self):
+    # -------------CustomController:ValidateImportEntries------------------------
+    # True if the import file has the entries every controller definition needs
+    def ValidateImportEntries(self):
 
         try:
-            if self.ControllerDetected:
-                return True
-
-            # at this point we will parse the imported config from the JSON file
             if not "switch_state" in self.controllerimport.keys():
                 self.LogError("Error: Controller Import does not contain switch_state")
                 return False
@@ -422,6 +419,20 @@ class CustomController(GeneratorController):
                 return False
             if not "nominal_battery_voltage" in self.controllerimport.keys():
                 self.LogError("Error: Controller Import does not contain nominal_battery_voltage")
+                return False
+            return True
+        except Exception as e1:
+            self.LogErrorLine("Error in ValidateImportEntries: " + str(e1))
+            return False
+
+    # -------------CustomController:ValidateConfig---------------------------
+    def ValidateConfig(self):
+
+        try:
+            if self.ControllerDetected:
+                return True
+
+            if not self.ValidateImportEntries():
                 return False
 
             if "holding_registers" in self.controllerimport.keys():

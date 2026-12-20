@@ -1965,6 +1965,8 @@ class GenServ(MySupport):
             return True
         if when == "custom":
             return self.ControllerType == "custom"
+        if when == "kohler_rdc":
+            return self.ControllerType == "kohler_rdc"
         if when == "evo_nexus":
             return self.ControllerType == "generac_evo_nexus"
         if when == "not_h100":

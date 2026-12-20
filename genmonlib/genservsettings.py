@@ -25,6 +25,7 @@ from genmonlib.program_defaults import ProgramDefaults
 #            or None for a value genserv works out that is not saved
 #   when     only shown when this is true, see GenServ.SettingShown:
 #            custom        custom controller
+#            kohler_rdc    Kohler RDC2 controller
 #            evo_nexus     Evolution / Nexus controller
 #            not_h100      any controller except H-100 / G-Panel
 #            h100          H-100 / G-Panel controller
@@ -220,10 +221,21 @@ ADVANCED_SETTINGS = (
     Setting("wait_for_init_seconds", "int", "Initialization Wait Time (seconds)", 15, "digits"),
     Setting("watchdog_addition", "float", "Additional Watchdog Timeout (sec)", "0.0", "number"),
     Setting("controllertype", "list", "Controller Type",
-            "generac_evo_nexus", "generac_evo_nexus,h_100,powerzone_pro,custom"),
+            "generac_evo_nexus", "generac_evo_nexus,h_100,powerzone_pro,custom,kohler_rdc"),
     Setting("import_config_file", "list", "Custom Controller Config File",
             "Evolution_Liquid_Cooled.json", IMPORT_CONFIG_FILES),
     Setting("ignore_alarms", "string", "Ignore Alarms", "", "", when="custom"),
+    # Kohler RDC2 (genmonlib/kohler_rdc_protocol.py). Not shown, only for
+    # unusual networks: kohler_rdc_listen_address (0.0.0.0),
+    # kohler_rdc_cloud_host (devices.kohler.com), kohler_rdc_cloud_port (5253),
+    # kohler_rdc_internet_stable_seconds (300)
+    Setting("kohler_rdc_cloud_mode", "list", "Kohler Cloud Connection", "auto", "auto,proxy,local",
+            when="kohler_rdc"),
+    Setting("kohler_rdc_port", "int", "Kohler RDC Port", 5253, "digits", when="kohler_rdc"),
+    Setting("kohler_rdc_dns_server", "string", "Kohler Cloud DNS Server", "8.8.8.8",
+            "InternetAddress", when="kohler_rdc"),
+    Setting("kohler_rdc_cloud_address", "string", "Kohler Cloud Address", "",
+            "InternetAddress", when="kohler_rdc"),
     Setting("phase", "list", "Generator Phase", "1", "1,3"),
     Setting("threephaseutilitycompensation", "boolean", "Three Phase Utility Volts Compensation",
             False, when="evo_nexus"),
