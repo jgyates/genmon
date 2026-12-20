@@ -312,7 +312,7 @@
      },
      "exercise_day_of_week": {
       "bounds": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
-      "description": "Exercise day of the week, if Weekly or Biweekly exercise frequency is selected.",
+      "description": "Exercise day of the week, if Weekly or Biweekly exercise frequency is selected, or Monthly with Exercise Week of Month set.",
       "display_name": "Exercise Day of the Week",
       "type": "list",
       "value": "Monday"
@@ -342,6 +342,13 @@
       "bounds": "required digits range:0:59",
       "description": "The minute of the exercise time.  Valid input is 0 - 59",
       "display_name": "Exercise Time Minute",
+      "type": "int",
+      "value": 0
+     },
+     "exercise_nth_day_of_month": {
+      "bounds": "required number range:-1:5",
+      "description": "For Monthly exercise on a day of the week instead of a day of the month: 1 - 5 for the 1st to 5th Exercise Day of the Week of the month, -1 for the last one (e.g. last Saturday). 0 uses Exercise Day of Month.",
+      "display_name": "Exercise Week of Month",
       "type": "int",
       "value": 0
      },

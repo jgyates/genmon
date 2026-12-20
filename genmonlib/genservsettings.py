@@ -929,9 +929,14 @@ ADDONS = (
               Param("exercise_day_of_month", "int", "Exercise Day of Month",
                     "The day of month if monthly exercise is selected.",
                     1, "required digits range:1:28"),
+              Param("exercise_nth_day_of_month", "int", "Exercise Week of Month",
+                    "For Monthly exercise on a day of the week instead of a day of the "
+                    "month: 1 - 5 for the 1st to 5th Exercise Day of the Week of the month, "
+                    "-1 for the last one (e.g. last Saturday). 0 uses Exercise Day of Month.",
+                    0, "required number range:-1:5"),
               Param("exercise_day_of_week", "list", "Exercise Day of the Week",
                     "Exercise day of the week, if Weekly or Biweekly exercise frequency is "
-                    "selected.",
+                    "selected, or Monthly with Exercise Week of Month set.",
                     "Monday", "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday"),
               Param("exercise_duration", "float", "Exercise Duration",
                     "The duration of the exercise time. Note: this time does not include "
