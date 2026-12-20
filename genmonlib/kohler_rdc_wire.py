@@ -1,0 +1,421 @@
+#!/usr/bin/env python
+# -------------------------------------------------------------------------------
+#    FILE: kohler_rdc_wire.py
+# PURPOSE: The wire format of the Kohler (Rehlko) RDC2 residential controller:
+#          the messages it exchanges with the Kohler cloud on TCP port 5253.
+#          Splits a TCP stream into messages, decodes them and builds them
+#          (for the simulator, the tests and writing settings).
+#
+#          Nothing here touches the network: it only works on bytes.
+#
+#          Based on the protocol research by Andrew Shayes
+#          (https://github.com/andrewroydshayes/rdc-protocol-research) and on
+#          captures shared in https://github.com/jgyates/genmon/discussions/1161
+#
+#  AUTHOR: Jason G Yates
+#    DATE: 20-Dec-2026
+#
+# MODIFICATIONS:
+# -------------------------------------------------------------------------------
+
+# The session (RDC connects to the cloud):
+#
+#   cloud -> RDC   greeting, 576 bytes: device token (8 bytes), four uint32
+#                  (1, 0, 0, 1), zeros
+#   RDC -> cloud   response, 576 bytes: device token (8), four uint32, the
+#                  device credential (20 bytes at 0x40), capability blocks
+#                  (the RDC streams to any server that sends the greeting it
+#                  expects, so a captured greeting lets genmon stand in for
+#                  the cloud)
+#   cloud -> RDC   config message, 36 bytes
+#   RDC -> cloud   telemetry messages from then on: an identity message, a dump
+#                  of all values, then the values as they change
+#   cloud -> RDC   writes (settings changed in the app), each answered by the
+#                  RDC with an ack
+#
+# After the handshake every message, in both directions, starts with its total
+# length (uint32). All numbers are little endian. The message types:
+#
+#   telemetry (RDC -> cloud)
+#       [length:u32][version=2:u16][record count:u16][reserved:u32]
+#       records: [param id:u16][tag:u16][value length:u32][value][pad=0:u16]
+#   ack (RDC -> cloud), 14 bytes, answers a write
+#       [length=14:u32][sequence:u16][status=1:u16][zeros:6]
+#   write (cloud -> RDC)
+#       [length:u32][sequence:u16][version=2:u16][record count:u16][0:u16]
+#       records: [param id:u16][value length:u32][value]   (no tag, no pad)
+#   config (cloud -> RDC), 36 bytes, sent once in the handshake
+#       [length=36:u32][version=2:u16][8:u16][1:u32] six uint32 values
+#
+# Values: 4 bytes are int32, 8 bytes int64 (timestamps are .NET ticks, device
+# local time), other lengths are text (not null terminated) or binary records.
+
+import datetime
+import struct
+
+RDC_PORT = 5253
+CLOUD_HOST = "devices.kohler.com"
+
+HANDSHAKE_SIZE = 576  # greeting and response
+CONFIG_SIZE = 36
+ACK_SIZE = 14
+HEADER_SIZE = 12
+VERSION = 2
+TAG_SCALAR = 0x00C0  # almost every record; 0x0000 in some session start records
+ACK_OK = 1
+# the largest message seen is 50140 bytes (the event log, param 0x2715)
+MAX_MESSAGE_SIZE = 1024 * 1024
+
+FROM_RDC = "rdc"  # messages the RDC sends (telemetry, acks)
+FROM_CLOUD = "cloud"  # messages the cloud sends (config, writes)
+
+MSG_TELEMETRY = "telemetry"
+MSG_ACK = "ack"
+MSG_WRITE = "write"
+MSG_CONFIG = "config"
+MSG_UNKNOWN = "unknown"
+
+# handshake layout
+TOKEN_SIZE = 8
+CREDENTIAL_OFFSET = 0x40
+CREDENTIAL_SIZE = 20
+# eight 32 byte blocks starting with 1 (as captured; the research notes say
+# 0x100, the capture has them at 0x148)
+CAPABILITY_OFFSET = 0x148
+CAPABILITY_BLOCK_SIZE = 32
+CAPABILITY_BLOCKS = 8
+
+# .NET ticks (100 ns since 1-Jan-0001)
+TICKS_PER_SECOND = 10000000
+DOTNET_EPOCH = datetime.datetime(1, 1, 1)
+
+
+# ------------ Record -----------------------------------------------------------
+# one parameter value: param_id (int), raw (the value bytes as sent), tag
+class Record(object):
+
+    __slots__ = ("param_id", "raw", "tag")
+
+    def __init__(self, param_id, raw, tag=TAG_SCALAR):
+        self.param_id = param_id
+        self.raw = bytes(raw)
+        self.tag = tag
+
+    # ---------- Record::value --------------------------------------------------
+    # the value decoded: int for 4 and 8 bytes, str for text, else bytes
+    @property
+    def value(self):
+        return decode_value(self.raw)
+
+    def __eq__(self, other):
+        return (isinstance(other, Record) and self.param_id == other.param_id
+                and self.raw == other.raw and self.tag == other.tag)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __repr__(self):
+        return "Record(0x%04X, %r)" % (self.param_id, self.value)
+
+
+# ------------ Message ----------------------------------------------------------
+# a decoded message. kind is one of the MSG_ values; raw is the whole message.
+#   telemetry: records, reserved
+#   write: records, sequence
+#   ack: sequence, status
+#   config: values (list of int)
+#   unknown: error says why it could not be decoded
+class Message(object):
+
+    def __init__(self, kind, raw, records=None, sequence=None, status=None,
+                 reserved=None, values=None, error=None):
+        self.kind = kind
+        self.raw = bytes(raw)
+        self.records = records if records is not None else []
+        self.sequence = sequence
+        self.status = status
+        self.reserved = reserved
+        self.values = values if values is not None else []
+        self.error = error
+
+    def __repr__(self):
+        if self.kind == MSG_UNKNOWN:
+            return "Message(unknown, %d bytes, %s)" % (len(self.raw), self.error)
+        return "Message(%s, %d bytes, seq %s, %d records)" % (
+            self.kind, len(self.raw), self.sequence, len(self.records))
+
+
+# ---------- decode_value --------------------------------------------------------
+def decode_value(raw):
+    raw = bytes(raw)
+    if len(raw) == 4:
+        return struct.unpack("<i", raw)[0]
+    if len(raw) == 8:
+        return struct.unpack("<q", raw)[0]
+    text = raw.rstrip(b"\x00")
+    if len(text) and all(0x20 <= b < 0x7F for b in text):
+        return text.decode("ascii")
+    return raw
+
+
+# ---------- encode_int32 / encode_int64 / encode_text ---------------------------
+def encode_int32(value):
+    return struct.pack("<i", value)
+
+
+def encode_int64(value):
+    return struct.pack("<q", value)
+
+
+def encode_text(text):
+    return text.encode("ascii")
+
+
+# ---------- ticks_to_datetime ---------------------------------------------------
+# .NET ticks to a datetime (device local time, no time zone); None if the value
+# is not a valid time
+def ticks_to_datetime(ticks):
+    try:
+        if ticks <= 0:
+            return None
+        return DOTNET_EPOCH + datetime.timedelta(microseconds=ticks // 10)
+    except (OverflowError, TypeError, ValueError):
+        return None
+
+
+# ---------- datetime_to_ticks ---------------------------------------------------
+def datetime_to_ticks(value):
+    delta = value - DOTNET_EPOCH
+    return (delta.days * 86400 + delta.seconds) * TICKS_PER_SECOND + delta.microseconds * 10
+
+
+# ---------- header_is_valid -----------------------------------------------------
+# True if the first 8 bytes of data can start a message from direction
+# (FROM_RDC or FROM_CLOUD), used to find the start of the next message
+def header_is_valid(data, direction, max_size=MAX_MESSAGE_SIZE):
+    if len(data) < 8:
+        return False
+    length, word4, word6 = struct.unpack_from("<IHH", data, 0)
+    if length < HEADER_SIZE or length > max_size:
+        return False
+    if direction == FROM_RDC:
+        return word4 == VERSION or length == ACK_SIZE
+    # cloud: a write has the version after the sequence number
+    return word6 == VERSION or (word4 == VERSION and length == CONFIG_SIZE)
+
+
+# ------------ StreamFramer -----------------------------------------------------
+# splits the bytes of one direction of a session (after the handshake) into
+# messages. feed() returns the complete messages (bytes); a partial message is
+# kept until the rest arrives. Bytes that cannot start a message are dropped
+# one at a time (counted in skipped) until a valid header is found.
+class StreamFramer(object):
+
+    def __init__(self, direction, max_size=MAX_MESSAGE_SIZE):
+        if direction not in (FROM_RDC, FROM_CLOUD):
+            raise ValueError("invalid direction: " + str(direction))
+        self.direction = direction
+        self.max_size = max_size
+        self.buffer = bytearray()
+        self.skipped = 0
+
+    # ---------- StreamFramer::feed ---------------------------------------------
+    def feed(self, data):
+        self.buffer.extend(data)
+        frames = []
+        while len(self.buffer) >= 8:
+            if not header_is_valid(self.buffer, self.direction, self.max_size):
+                del self.buffer[0]
+                self.skipped += 1
+                continue
+            length = struct.unpack_from("<I", self.buffer, 0)[0]
+            if len(self.buffer) < length:
+                break
+            frames.append(bytes(self.buffer[:length]))
+            del self.buffer[:length]
+        return frames
+
+    # ---------- StreamFramer::pending ------------------------------------------
+    # number of bytes waiting for the rest of a message
+    def pending(self):
+        return len(self.buffer)
+
+    # ---------- StreamFramer::reset --------------------------------------------
+    def reset(self):
+        self.buffer = bytearray()
+
+
+# ---------- _parse_records ------------------------------------------------------
+# records of a message body; with_tag: telemetry records (tag and pad).
+# returns (records, error); error is None when the body is used exactly
+def _parse_records(body, count, with_tag):
+    records = []
+    offset = 0
+    for index in range(count):
+        if with_tag:
+            if offset + 8 > len(body):
+                return records, "record %d header past the end" % index
+            param_id, tag, vlen = struct.unpack_from("<HHI", body, offset)
+            start = offset + 8
+            end = start + vlen
+            if end + 2 > len(body):
+                return records, "record %d (0x%04X) value past the end" % (index, param_id)
+            offset = end + 2
+        else:
+            if offset + 6 > len(body):
+                return records, "record %d header past the end" % index
+            param_id, vlen = struct.unpack_from("<HI", body, offset)
+            tag = TAG_SCALAR
+            start = offset + 6
+            end = start + vlen
+            if end > len(body):
+                return records, "record %d (0x%04X) value past the end" % (index, param_id)
+            offset = end
+        records.append(Record(param_id, body[start:end], tag))
+    if offset != len(body):
+        return records, "%d bytes after the last record" % (len(body) - offset)
+    return records, None
+
+
+# ---------- decode_message ------------------------------------------------------
+# decode one message (as returned by StreamFramer) from direction
+def decode_message(frame, direction):
+    frame = bytes(frame)
+    if len(frame) < HEADER_SIZE:
+        return Message(MSG_UNKNOWN, frame, error="too short")
+    length = struct.unpack_from("<I", frame, 0)[0]
+    if length != len(frame):
+        return Message(MSG_UNKNOWN, frame, error="length %d, %d bytes" % (length, len(frame)))
+
+    if direction == FROM_RDC:
+        word4, word6, reserved = struct.unpack_from("<HHI", frame, 4)
+        if length == ACK_SIZE and word4 != VERSION:
+            return Message(MSG_ACK, frame, sequence=word4, status=word6)
+        if word4 != VERSION:
+            return Message(MSG_UNKNOWN, frame, error="version %d" % word4)
+        records, error = _parse_records(frame[HEADER_SIZE:], word6, with_tag=True)
+        if error:
+            return Message(MSG_UNKNOWN, frame, error=error)
+        return Message(MSG_TELEMETRY, frame, records=records, reserved=reserved)
+
+    if direction == FROM_CLOUD:
+        sequence, version, count, last = struct.unpack_from("<HHHH", frame, 4)
+        if version == VERSION:
+            records, error = _parse_records(frame[HEADER_SIZE:], count, with_tag=False)
+            if error:
+                return Message(MSG_UNKNOWN, frame, error=error)
+            return Message(MSG_WRITE, frame, records=records, sequence=sequence)
+        if sequence == VERSION and length == CONFIG_SIZE:
+            values = list(struct.unpack_from("<6I", frame, HEADER_SIZE))
+            return Message(MSG_CONFIG, frame, values=values)
+        return Message(MSG_UNKNOWN, frame, error="not a write or config message")
+
+    raise ValueError("invalid direction: " + str(direction))
+
+
+# ------------ MessageReader ----------------------------------------------------
+# StreamFramer and decode_message together: feed() returns decoded messages.
+# Counts what was read for the communication statistics.
+class MessageReader(object):
+
+    def __init__(self, direction, max_size=MAX_MESSAGE_SIZE):
+        self.direction = direction
+        self.framer = StreamFramer(direction, max_size)
+        self.messages = 0
+        self.records = 0
+        self.errors = 0  # messages that could not be decoded
+
+    # ---------- MessageReader::feed --------------------------------------------
+    def feed(self, data):
+        result = []
+        for frame in self.framer.feed(data):
+            message = decode_message(frame, self.direction)
+            self.messages += 1
+            if message.kind == MSG_UNKNOWN:
+                self.errors += 1
+            self.records += len(message.records)
+            result.append(message)
+        return result
+
+    # ---------- MessageReader::skipped -----------------------------------------
+    @property
+    def skipped(self):
+        return self.framer.skipped
+
+
+# ---------- build_telemetry -----------------------------------------------------
+# records: Record objects or (param_id, raw) tuples
+def build_telemetry(records, reserved=0):
+    body = bytearray()
+    count = 0
+    for record in records:
+        if not isinstance(record, Record):
+            record = Record(record[0], record[1])
+        body += struct.pack("<HHI", record.param_id, record.tag, len(record.raw))
+        body += record.raw
+        body += b"\x00\x00"
+        count += 1
+    header = struct.pack("<IHHI", HEADER_SIZE + len(body), VERSION, count, reserved)
+    return bytes(header + body)
+
+
+# ---------- build_write ---------------------------------------------------------
+def build_write(sequence, records):
+    body = bytearray()
+    count = 0
+    for record in records:
+        if not isinstance(record, Record):
+            record = Record(record[0], record[1])
+        body += struct.pack("<HI", record.param_id, len(record.raw))
+        body += record.raw
+        count += 1
+    header = struct.pack("<IHHHH", HEADER_SIZE + len(body), sequence, VERSION, count, 0)
+    return bytes(header + body)
+
+
+# ---------- build_ack -----------------------------------------------------------
+def build_ack(sequence, status=ACK_OK):
+    return struct.pack("<IHH6x", ACK_SIZE, sequence, status)
+
+
+# ---------- build_config --------------------------------------------------------
+# the six values seen in captures are the default
+DEFAULT_CONFIG_VALUES = [1000, 10000, 60000, 600, 15000, 0]
+
+
+def build_config(values=None):
+    values = DEFAULT_CONFIG_VALUES if values is None else values
+    if len(values) != 6:
+        raise ValueError("the config message has 6 values")
+    return struct.pack("<IHHI6I", CONFIG_SIZE, VERSION, 8, 1, *values)
+
+
+# ---------- build_greeting ------------------------------------------------------
+def build_greeting(token):
+    if len(token) != TOKEN_SIZE:
+        raise ValueError("the device token is %d bytes" % TOKEN_SIZE)
+    data = bytes(token) + struct.pack("<4I", 1, 0, 0, 1)
+    return data + bytes(HANDSHAKE_SIZE - len(data))
+
+
+# ---------- build_rdc_response --------------------------------------------------
+def build_rdc_response(token, credential):
+    if len(token) != TOKEN_SIZE:
+        raise ValueError("the device token is %d bytes" % TOKEN_SIZE)
+    if len(credential) != CREDENTIAL_SIZE:
+        raise ValueError("the device credential is %d bytes" % CREDENTIAL_SIZE)
+    data = bytearray(HANDSHAKE_SIZE)
+    data[0:TOKEN_SIZE] = token
+    data[TOKEN_SIZE:TOKEN_SIZE + 16] = struct.pack("<4I", 1, 0, 0, 1)
+    data[CREDENTIAL_OFFSET:CREDENTIAL_OFFSET + CREDENTIAL_SIZE] = credential
+    for block in range(CAPABILITY_BLOCKS):
+        data[CAPABILITY_OFFSET + block * CAPABILITY_BLOCK_SIZE] = 1
+    return bytes(data)
+
+
+# ---------- handshake_is_valid --------------------------------------------------
+# True if data looks like a cloud greeting or RDC response (576 bytes with the
+# 1, 0, 0, 1 words after the token)
+def handshake_is_valid(data):
+    return (len(data) == HANDSHAKE_SIZE
+            and data[TOKEN_SIZE:TOKEN_SIZE + 16] == struct.pack("<4I", 1, 0, 0, 1))
