@@ -31,7 +31,9 @@ sys.path.insert(0, REPO_DIR)
 import crcmod.predefined  # noqa: E402
 
 from genmonlib import mymodbus  # noqa: E402
+from genmonlib.modbusbase import ModbusBase  # noqa: E402
 from genmonlib.myconfig import MyConfig  # noqa: E402
+from genmonlib.protocolbase import ProtocolBase  # noqa: E402
 
 CRC = crcmod.predefined.mkCrcFun("modbus")
 
@@ -330,6 +332,57 @@ class SerialSettingsTests(ModbusTestCase):
     def test_serial_rate_wins_over_serial_baud_rate(self):
         m = self.protocol(settings={"serial_rate": "19200", "serial_baud_rate": "115200"})
         self.assertEqual(m.Slave.kwargs["rate"], 19200)
+
+
+# -------------------------------------------------------------------------------
+class ProtocolBaseTests(ModbusTestCase):
+    """ProtocolBase is what the code shared by all controllers uses from a
+    controller's protocol object (self.Protocol)."""
+
+    def test_defaults(self):
+        p = ProtocolBase()
+        self.assertEqual((p.RxPacketCount, p.TxPacketCount), (0, 0))
+        self.assertEqual(p.BetweenFrameDelay, 0.0)
+        with p.CommAccessLock:
+            pass
+        self.assertEqual(p.Threads, {})
+        p.Flush()
+        p.Close()
+
+    def test_comm_stats(self):
+        p = ProtocolBase()
+        p.TxPacketCount, p.RxPacketCount = 5, 4
+        # the Home Assistant add-on reads Communication Stats/Packet Count
+        self.assertEqual(p.GetCommStats(), [{"Packet Count": "M: 5, S: 4"}])
+        p.ResetCommStats()
+        self.assertEqual((p.RxPacketCount, p.TxPacketCount), (0, 0))
+
+    def test_modbus_is_a_protocol(self):
+        m = self.protocol(settings={"modbus_between_frame_delay": "0.5"})
+        self.assertIsInstance(m, ProtocolBase)
+        self.assertEqual(m.BetweenFrameDelay, 0.5)
+        with m.CommAccessLock:
+            pass
+
+    def test_watchdog_poll_time(self):
+        self.assertEqual(ProtocolBase().GetWatchdogPollTime(), 2.0)
+        # 2 s plus the modbus packet timeout (about 3 s at 9600)
+        m = self.protocol()
+        self.assertAlmostEqual(m.GetWatchdogPollTime(), 2.0 + m.ModBusPacketTimoutMS / 1000.0)
+        self.assertAlmostEqual(m.GetWatchdogPollTime(), 5.0208, places=4)
+        # serial over TCP: 8 s, and the packet timeout is 2 s longer
+        m = self.protocol(settings={"use_serial_tcp": "True"})
+        self.assertAlmostEqual(m.GetWatchdogPollTime(), 13.0208, places=4)
+
+    def test_modbusbase_comm_stats(self):
+        # ModbusProtocol and ModbusFile have their own GetCommStats; the one in
+        # ModbusBase must work too
+        m = self.protocol()
+        m.TxPacketCount, m.RxPacketCount = 2, 2
+        m.TotalElapsedPacketeTime = 1.0
+        stats = ModbusBase.GetCommStats(m)
+        self.assertEqual(stats[0], {"Packet Count": "M: 2, S: 2"})
+        self.assertIn({"Average Transaction Time": "0.5000 sec"}, stats)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,6 @@ from http.client import HTTPSConnection
 
 from genmonlib.controller import GeneratorController
 from genmonlib.modbus_evo2 import ModbusEvo2
-from genmonlib.modbus_file import ModbusFile
 from genmonlib.mytile import MyTile
 
 # -------------------Generator specific const defines for Generator class--------
@@ -376,18 +375,9 @@ class Evolution(GeneratorController):
 
         try:
             # Starting device connection
-            if self.Simulation:
-                self.ModBus = ModbusFile(
-                    self.UpdateRegisterList,
-                    inputfile=self.SimulationFile,
-                    config=self.config,
-                )
-            else:
-                # ModbusEvo2 is a filter to ModbusProtocol class, this will handle Nexus and Evo traffic as well
-                # and Evo2 specific as needed
-                self.ModBus = ModbusEvo2(self.UpdateRegisterList, config=self.config)
-
-            self.Threads = self.MergeDicts(self.Threads, self.ModBus.Threads)
+            # ModbusEvo2 is a filter to ModbusProtocol class, this will handle Nexus and Evo traffic as well
+            # and Evo2 specific as needed
+            self.CreateProtocol(ModbusEvo2)
 
             self.StartCommonThreads()
 
@@ -401,28 +391,28 @@ class Evolution(GeneratorController):
     def InitDevice(self):
 
         try:
-            self.ModBus.ProcessTransaction(
+            self.Protocol.ProcessTransaction(
                 "%04x" % SERIAL_NUM_REG, SERIAL_NUM_REG_LENGTH
             )
             self.DelayBetweenFrames()
             self.DetectController()
 
             if self.EvolutionController:
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     "%04x" % ALARM_LOG_STARTING_REG, ALARM_LOG_STRIDE
                 )
             else:
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     "%04x" % NEXUS_ALARM_LOG_STARTING_REG, NEXUS_ALARM_LOG_STRIDE
                 )
 
             self.DelayBetweenFrames()
-            self.ModBus.ProcessTransaction(
+            self.Protocol.ProcessTransaction(
                 "%04x" % START_LOG_STARTING_REG, START_LOG_STRIDE
             )
             self.DelayBetweenFrames()
             if self.EvolutionController:
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     "%04x" % SERVICE_LOG_STARTING_REG, SERVICE_LOG_STRIDE
                 )
 
@@ -431,7 +421,7 @@ class Evolution(GeneratorController):
                     break
                 if not self.PowerZone200 and PrimeReg in self.LCIgnoreRegisters:
                     continue
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     PrimeReg, int(PrimeInfo[self.REGLEN] // 2)
                 )
                 self.DelayBetweenFrames()
@@ -443,7 +433,7 @@ class Evolution(GeneratorController):
                 # The divide by 2 is due to the difference in the values in our dict are bytes
                 # but modbus makes register request in word increments so the request needs to
                 # in word multiples, not bytes
-                self.ModBus.ProcessTransaction(Reg, int(Info[self.REGLEN] // 2))
+                self.Protocol.ProcessTransaction(Reg, int(Info[self.REGLEN] // 2))
                 self.DelayBetweenFrames()
             # check for model specific info in read from conf file, if not there then add some defaults
             if not self.IsStopping:
@@ -1395,7 +1385,7 @@ class Evolution(GeneratorController):
 
         UnknownController = False
         # issue modbus read
-        self.ModBus.ProcessTransaction("0000", 1)
+        self.Protocol.ProcessTransaction("0000", 1)
         self.DelayBetweenFrames()
         # read register from cached list.
         Value = self.GetRegisterValueFromList("0000")
@@ -1580,18 +1570,18 @@ class Evolution(GeneratorController):
                 for PrimeReg, PrimeInfo in self.PrimeRegisters.items():
                     if not self.PowerZone200 and PrimeReg in self.LCIgnoreRegisters:
                         continue
-                    localTimeoutCount = self.ModBus.ComTimoutError
-                    localSyncError = self.ModBus.ComSyncError
-                    self.ModBus.ProcessTransaction(
+                    localTimeoutCount = self.Protocol.ComTimoutError
+                    localSyncError = self.Protocol.ComSyncError
+                    self.Protocol.ProcessTransaction(
                         PrimeReg, int(PrimeInfo[self.REGLEN] // 2)
                     )
                     self.DelayBetweenFrames()
                     if self.IsStopping:
                         return
                     if (
-                        localSyncError != self.ModBus.ComSyncError
-                        or localTimeoutCount != self.ModBus.ComTimoutError
-                    ) and self.ModBus.RxPacketCount:
+                        localSyncError != self.Protocol.ComSyncError
+                        or localTimeoutCount != self.Protocol.ComTimoutError
+                    ) and self.Protocol.RxPacketCount:
                         # if we get here a timeout occurred, and we have received at least one good packet
                         # this logic is to keep from receiving a packet that we have already requested once we
                         # timeout and start to request another
@@ -1600,10 +1590,10 @@ class Evolution(GeneratorController):
                         # This assumes MasterEmulation is called from ProcessThread
                         if self.WaitForExit(
                             "ProcessThread",
-                            float(self.ModBus.ModBusPacketTimoutMS / 1000.0),
+                            float(self.Protocol.ModBusPacketTimoutMS / 1000.0),
                         ):  #
                             return
-                        self.ModBus.Flush()
+                        self.Protocol.Flush()
                 # check for unknown events (i.e. events we are not decoded) and send an email if they occur
                 self.CheckForAlarmEvent.set()
 
@@ -1612,7 +1602,7 @@ class Evolution(GeneratorController):
             # The divide by 2 is due to the difference in the values in our dict are bytes
             # but modbus makes register request in word increments so the request needs to
             # in word multiples, not bytes
-            self.ModBus.ProcessTransaction(Reg, int(Info[self.REGLEN] // 2))
+            self.Protocol.ProcessTransaction(Reg, int(Info[self.REGLEN] // 2))
             self.DelayBetweenFrames()
             counter += 1
 
@@ -1620,7 +1610,7 @@ class Evolution(GeneratorController):
         RegStr = "%04x" % SERIAL_NUM_REG
         Value = self.GetRegisterValueFromList(RegStr)  # Serial Number Register
         if len(Value) != 20:
-            self.ModBus.ProcessTransaction(
+            self.Protocol.ProcessTransaction(
                 "%04x" % SERIAL_NUM_REG, SERIAL_NUM_REG_LENGTH
             )
             self.DelayBetweenFrames()
@@ -1630,7 +1620,7 @@ class Evolution(GeneratorController):
             RegStr = "%04x" % IDENTITY_REG
             Value = self.GetRegisterValueFromList(RegStr)  # identity Register
             if len(Value) != 40:
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     "%04x" % IDENTITY_REG, IDENTITY_REG_LENGTH
                 )
 
@@ -1640,13 +1630,13 @@ class Evolution(GeneratorController):
         if self.PowerZone200:
             for Register in range(POWER_ZONE_200_ALARM_REG,POWER_ZONE_200_ALARM_REG + POWER_ZONE_200_ALARM_LENGTH):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, 1)
+                self.Protocol.ProcessTransaction(RegStr, 1)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
             for Register in range(POWER_ZONE_200_WARNING_REG,POWER_ZONE_200_WARNING_REG + POWER_ZONE_200_WARNING_LENGTH):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, 1)
+                self.Protocol.ProcessTransaction(RegStr, 1)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
@@ -1654,7 +1644,7 @@ class Evolution(GeneratorController):
                 PZ200_LOG_STARTING_REG, PZ200_LOG_DEPTH, PZ200_LOG_STRIDE
             ):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, PZ200_LOG_REG_LENGTH)
+                self.Protocol.ProcessTransaction(RegStr, PZ200_LOG_REG_LENGTH)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
@@ -1664,7 +1654,7 @@ class Evolution(GeneratorController):
             START_LOG_STARTING_REG, LOG_DEPTH, START_LOG_STRIDE
         ):
             RegStr = "%04x" % Register
-            self.ModBus.ProcessTransaction(RegStr, START_LOG_STRIDE)
+            self.Protocol.ProcessTransaction(RegStr, START_LOG_STRIDE)
             self.DelayBetweenFrames()
             if self.IsStopping:
                 return
@@ -1675,7 +1665,7 @@ class Evolution(GeneratorController):
                 SERVICE_LOG_STARTING_REG, LOG_DEPTH, SERVICE_LOG_STRIDE
             ):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, SERVICE_LOG_STRIDE)
+                self.Protocol.ProcessTransaction(RegStr, SERVICE_LOG_STRIDE)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
@@ -1684,7 +1674,7 @@ class Evolution(GeneratorController):
                 ALARM_LOG_STARTING_REG, LOG_DEPTH, ALARM_LOG_STRIDE
             ):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, ALARM_LOG_STRIDE)
+                self.Protocol.ProcessTransaction(RegStr, ALARM_LOG_STRIDE)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
@@ -1694,7 +1684,7 @@ class Evolution(GeneratorController):
                 NEXUS_ALARM_LOG_STARTING_REG, LOG_DEPTH, NEXUS_ALARM_LOG_STRIDE
             ):
                 RegStr = "%04x" % Register
-                self.ModBus.ProcessTransaction(RegStr, NEXUS_ALARM_LOG_STRIDE)
+                self.Protocol.ProcessTransaction(RegStr, NEXUS_ALARM_LOG_STRIDE)
                 self.DelayBetweenFrames()
                 if self.IsStopping:
                     return
@@ -1841,7 +1831,7 @@ class Evolution(GeneratorController):
     def WriteIndexedRegister(self, register, value = None):
 
         try:
-            with self.ModBus.CommAccessLock:
+            with self.Protocol.CommAccessLock:
                 #
                 if value != None:
                     LowByte = value & 0x00FF
@@ -1850,7 +1840,7 @@ class Evolution(GeneratorController):
                     Data.append(HighByte)  # Value for indexed register (High byte)
                     Data.append(LowByte)  # Value for indexed register (Low byte)
 
-                    self.ModBus.ProcessWriteTransaction("0004", len(Data) // 2, Data)
+                    self.Protocol.ProcessWriteTransaction("0004", len(Data) // 2, Data)
                     self.DelayBetweenFrames()
 
                 LowByte = register & 0x00FF
@@ -1859,7 +1849,7 @@ class Evolution(GeneratorController):
                 Data.append(HighByte)  # indexed register to be written (High byte)
                 Data.append(LowByte)  # indexed register to be written (Low byte)
 
-                self.ModBus.ProcessWriteTransaction("0003", len(Data) // 2, Data)
+                self.Protocol.ProcessWriteTransaction("0003", len(Data) // 2, Data)
                 self.DelayBetweenFrames()
         except Exception as e1:
             self.LogErrorLine("Error in WriteIndexedRegister: " + str(e1))
@@ -2010,7 +2000,7 @@ class Evolution(GeneratorController):
                 )
                 return msgbody
 
-        with self.ModBus.CommAccessLock:
+        with self.Protocol.CommAccessLock:
 
             if self.bEnhancedExerciseFrequency:
                 Data = []
@@ -2026,14 +2016,14 @@ class Evolution(GeneratorController):
                         "Validation Error: Invalid exercise frequency. " + CmdString
                     )
                     return msgbody
-                self.ModBus.ProcessWriteTransaction("002d", len(Data) // 2, Data)
+                self.Protocol.ProcessWriteTransaction("002d", len(Data) // 2, Data)
                 self.DelayBetweenFrames()
 
             Data = []
             Data.append(0x00)  #
             Data.append(Day)  # Day
 
-            self.ModBus.ProcessWriteTransaction("002e", len(Data) // 2, Data)
+            self.Protocol.ProcessWriteTransaction("002e", len(Data) // 2, Data)
             self.DelayBetweenFrames()
 
             #
@@ -2041,7 +2031,7 @@ class Evolution(GeneratorController):
             Data.append(Hour)  #
             Data.append(Minute)  #
 
-            self.ModBus.ProcessWriteTransaction("002c", len(Data) // 2, Data)
+            self.Protocol.ProcessWriteTransaction("002c", len(Data) // 2, Data)
             self.DelayBetweenFrames()
 
         return "Set Exercise Time Command sent"
@@ -2216,7 +2206,7 @@ class Evolution(GeneratorController):
         Data = []
         Data.append(0x00)
         Data.append(ModeValue)
-        self.ModBus.ProcessWriteTransaction("002f", len(Data) // 2, Data)
+        self.Protocol.ProcessWriteTransaction("002f", len(Data) // 2, Data)
         self.DelayBetweenFrames()
 
         return "Set Quiet Mode Command sent"
@@ -2244,7 +2234,7 @@ class Evolution(GeneratorController):
         # Note: Day of week should always be zero when setting time
         Data.append(0)  # 0010
         Data.append(d.year - 2000)
-        self.ModBus.ProcessWriteTransaction("000e", len(Data) // 2, Data)
+        self.Protocol.ProcessWriteTransaction("000e", len(Data) // 2, Data)
         self.DelayBetweenFrames()
 
     # ------------ Evolution:GetRegisterLength ----------------------------------
@@ -3928,7 +3918,7 @@ class Evolution(GeneratorController):
         if len(Value) != 20:
             # retry reading serial number
             if retry:
-                self.ModBus.ProcessTransaction(
+                self.Protocol.ProcessTransaction(
                     "%04x" % SERIAL_NUM_REG, SERIAL_NUM_REG_LENGTH
                 )
                 self.DelayBetweenFrames()

@@ -15,11 +15,10 @@ from __future__ import (  # For python 3.x compatibility with print function
 
 import datetime
 import os
-import threading
 
 from genmonlib.mylog import SetupLogger
-from genmonlib.mysupport import MySupport
 from genmonlib.program_defaults import ProgramDefaults
+from genmonlib.protocolbase import ProtocolBase
 
 
 # ------------ ParseSerialParity ------------------------------------------------
@@ -70,7 +69,7 @@ many devices only implement a small fraction of this memory.
 '''
 
 # ------------ ModbusBase class -------------------------------------------------
-class ModbusBase(MySupport):
+class ModbusBase(ProtocolBase):
     # --------------------- MODBUS specific Const defines for modbus class-------
     # Packet offsets
     MBUS_OFF_ADDRESS = 0x00
@@ -180,16 +179,13 @@ class ModbusBase(MySupport):
         use_fc4=False,
     ):
 
-        super(ModbusBase, self).__init__()
+        # config, InitComplete, IsStopping, RxPacketCount, TxPacketCount,
+        # BetweenFrameDelay and CommAccessLock are set in ProtocolBase
+        super(ModbusBase, self).__init__(config=config)
         self.Address = address
         self.Rate = rate
         self.PortName = name
-        self.config = config
-        self.InitComplete = False
-        self.IsStopping = False
         self.UpdateRegisterList = updatecallback
-        self.RxPacketCount = 0
-        self.TxPacketCount = 0
         self.ComTimoutError = 0
         self.TotalElapsedPacketeTime = 0
         self.ModbusException = 0
@@ -273,9 +269,6 @@ class ModbusBase(MySupport):
         else:
             self.loglocation = "./"
 
-        self.CommAccessLock = (
-            threading.RLock()
-        )  # lock to synchronize access to the serial port comms
         self.ModbusStartTime = datetime.datetime.now()  # used for com metrics
 
         # log errors in this module to a file
@@ -362,7 +355,7 @@ class ModbusBase(MySupport):
         )
         SerialStats.append({"Packets Per Second": "%.2f" % (PacketsPerSecond)})
 
-        if self.ModBus.RxPacketCount:
+        if self.RxPacketCount:
             AvgTransactionTime = float(
                 self.TotalElapsedPacketeTime / self.RxPacketCount
             )
@@ -394,6 +387,15 @@ class ModbusBase(MySupport):
         self.TotalElapsedPacketeTime = 0
         self.ModbusStartTime = datetime.datetime.now()  # used for com metrics
         pass
+
+    # ---------- ModbusBase::GetWatchdogPollTime--------------------------------
+    # longer over TCP, plus the time a modbus request can take
+    def GetWatchdogPollTime(self):
+        if self.UseTCP:
+            PollTime = 8.0
+        else:
+            PollTime = 2.0
+        return PollTime + float(self.ModBusPacketTimoutMS / 1000.0)
 
     # ------------ModbusBase::Flush----------------------------------------------
     def Flush(self):

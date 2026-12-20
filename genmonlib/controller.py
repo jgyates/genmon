@@ -26,8 +26,10 @@ import copy
 import re
 import math
 
+from genmonlib.modbus_file import ModbusFile
 from genmonlib.myfileutil import AtomicWrite
 from genmonlib.mylog import SetupLogger
+from genmonlib.mymodbus import ModbusProtocol
 from genmonlib.myplatform import MyPlatform
 from genmonlib.mysupport import MySupport
 from genmonlib.mythread import MyThread
@@ -68,7 +70,7 @@ class GeneratorController(MySupport):
         self.MessagePipe = message
         self.config = config
 
-        self.ModBus = None
+        self.Protocol = None
         self.InitComplete = False
         self.IsStopping = False
         self.InitCompleteEvent = threading.Event()  # Event to signal init complete
@@ -384,11 +386,34 @@ class GeneratorController(MySupport):
         except Exception as e1:
             self.FatalError("Failure loading platform module: " + str(e1))
 
+    # ----------  GeneratorController:CreateProtocol-----------------------------
+    # create the protocol object (self.Protocol) and add its threads to the
+    # controller's threads. protocol_class is called as
+    #   protocol_class(self.UpdateRegisterList, config=self.config, **kwargs)
+    # In simulation the register data is read from the simulation file
+    # (ModbusFile). A controller that does not use modbus, or needs something
+    # else for simulation, can override this.
+    def CreateProtocol(self, protocol_class=ModbusProtocol, **kwargs):
+
+        if self.Simulation:
+            self.Protocol = ModbusFile(
+                self.UpdateRegisterList,
+                inputfile=self.SimulationFile,
+                config=self.config,
+            )
+        else:
+            self.Protocol = protocol_class(
+                self.UpdateRegisterList, config=self.config, **kwargs
+            )
+
+        self.Threads = self.MergeDicts(self.Threads, self.Protocol.Threads)
+        return self.Protocol
+
     # ----------  GeneratorController:StartCommonThreads-------------------------
     # called after get config file, starts threads common to all controllers
     def StartCommonThreads(self):
 
-        self.LastRxPacketCount = self.ModBus.RxPacketCount
+        self.LastRxPacketCount = self.Protocol.RxPacketCount
         self.Threads["CheckAlarmThread"] = MyThread(
             self.CheckAlarmThread, Name="CheckAlarmThread", start = False)
         self.Threads["CheckAlarmThread"].Start()
@@ -543,7 +568,7 @@ class GeneratorController(MySupport):
     def ProcessThread(self):
 
         try:
-            self.ModBus.Flush()
+            self.Protocol.Flush()
             self.InitDevice()
             if self.IsStopping:
                 return
@@ -700,7 +725,7 @@ class GeneratorController(MySupport):
                     if self.WaitForExit("DebugThread", 0.25):  #
                         return
                     Register = "%04x" % Reg
-                    NewValue = self.ModBus.ProcessTransaction(
+                    NewValue = self.Protocol.ProcessTransaction(
                         Register, 1, skipupdate=True
                     )
                     if not len(NewValue):
@@ -1151,7 +1176,7 @@ class GeneratorController(MySupport):
             if not isinstance(CommandSetList, list):
                 return "Error: invalid input in ExecuteRemoteCommand"
             
-            with self.ModBus.CommAccessLock:
+            with self.Protocol.CommAccessLock:
                 # put the lock here so if there are multiple commands they will be executed back to back
                 # every button is checked before any is run, so an invalid one
                 # does not leave the buttons before it done and the rest not
@@ -1223,7 +1248,7 @@ class GeneratorController(MySupport):
     # -------------CustomController:ExecuteCommandSequence-----------------------
     def ExecuteCommandSequence(self, command_sequence):
         try:
-            with self.ModBus.CommAccessLock:
+            with self.Protocol.CommAccessLock:
                 for command in command_sequence:
                     IsCoil = False      # can only be holding or coil
                     IsSingle = False
@@ -1294,7 +1319,7 @@ class GeneratorController(MySupport):
                                 self.LogDebug("Error in ExecuteCommandSequence: invalid type if value list")
                                 return "Command not found."
                         self.LogDebug("Write List: len: " + str(int(len(Data)  // 2)) + " : "  + self.LogHexList(Data, prefix=command["reg"], nolog = True))
-                        self.ModBus.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
+                        self.Protocol.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
                         self.DelayBetweenFrames(ignoreerror = True)
                     elif isinstance(command["value"], str):
                         # only supports single word writes
@@ -1306,7 +1331,7 @@ class GeneratorController(MySupport):
                         Data.append(HighByte)  
                         Data.append(LowByte)  
                         self.LogDebug("Write Str: len: "+ str(int(len(Data)  // 2)) + " : " + command["reg"] + ": "+ ("%04x %04x" % (HighByte, LowByte)))
-                        self.ModBus.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
+                        self.Protocol.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
                         self.DelayBetweenFrames(ignoreerror = True)
                     elif isinstance(command["value"], int):
                         # only supports single word writes
@@ -1318,7 +1343,7 @@ class GeneratorController(MySupport):
                         Data.append(HighByte)  
                         Data.append(LowByte)  
                         self.LogDebug("Write Int: len: "+ str(int(len(Data)  // 2)) + " : " + command["reg"]+ ": "+ ("%04x %04x" % (HighByte, LowByte)))
-                        self.ModBus.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
+                        self.Protocol.ProcessWriteTransaction(command["reg"], len(Data) // 2, Data, IsCoil = IsCoil, IsSingle = IsSingle)
                         self.DelayBetweenFrames(ignoreerror = True)
                     else:
                         self.LogDebug("Error in ExecuteCommandSequence: invalid value type")
@@ -1379,10 +1404,10 @@ class GeneratorController(MySupport):
     def DelayBetweenFrames(self, ignoreerror = False):
         # add a delay between modbus requests
         try:
-            if self.ModBus.BetweenFrameDelay <= 0:
+            if self.Protocol.BetweenFrameDelay <= 0:
                 return
             
-            self.WaitForExit(timeout = self.ModBus.BetweenFrameDelay, ignoreerror=ignoreerror)
+            self.WaitForExit(timeout = self.Protocol.BetweenFrameDelay, ignoreerror=ignoreerror)
         except Exception as e1:
             self.LogErrorLine(f"Error in DelayBetween Frames: {e1}")
 
@@ -1585,17 +1610,17 @@ class GeneratorController(MySupport):
     # Called every few seconds
     def CommunicationsAreActive(self):
 
-        if self.LastRxPacketCount == self.ModBus.RxPacketCount:
+        if self.LastRxPacketCount == self.Protocol.RxPacketCount:
             return False
         else:
-            self.LastRxPacketCount = self.ModBus.RxPacketCount
+            self.LastRxPacketCount = self.Protocol.RxPacketCount
             return True
 
     # ----------  GeneratorController:ResetCommStats  ---------------------------
     # reset communication stats, normally just a call to
-    #   self.ModBus.ResetCommStats() if modbus is used
+    #   self.Protocol.ResetCommStats()
     def ResetCommStats(self):
-        self.ModBus.ResetCommStats()
+        self.Protocol.ResetCommStats()
 
     # ----------  GeneratorController:RemoteButtonsSupported  --------------------
     # return true if Panel buttons are settable via the software
@@ -1617,7 +1642,7 @@ class GeneratorController(MySupport):
     # ----------  GeneratorController:GetCommStatus  ----------------------------
     # return Dict with communication stats
     def GetCommStatus(self):
-        return self.ModBus.GetCommStats()
+        return self.Protocol.GetCommStats()
 
     # ------------ GeneratorController:GetRunHours ------------------------------
     def GetRunHours(self):
@@ -1707,7 +1732,7 @@ class GeneratorController(MySupport):
 
             Register = CmdList[1].strip()
 
-            RegValue = self.ModBus.ProcessTransaction(Register, 1, skipupdate=True)
+            RegValue = self.Protocol.ProcessTransaction(Register, 1, skipupdate=True)
 
             if RegValue == "":
                 self.LogError(
@@ -1760,7 +1785,7 @@ class GeneratorController(MySupport):
             Data = []
             Data.append(HighByte)
             Data.append(LowByte)
-            RegValue = self.ModBus.ProcessWriteTransaction(Register, len(Data) // 2, Data)
+            RegValue = self.Protocol.ProcessWriteTransaction(Register, len(Data) // 2, Data)
             self.DelayBetweenFrames(ignoreerror = True)
 
             if RegValue == "":
@@ -4296,13 +4321,13 @@ class GeneratorController(MySupport):
             except:
                 pass
 
-            if self.ModBus != None:
+            if self.Protocol != None:
                 # close modbus last 
                 try:
                     if self.ControllerSelected.lower() == "h_100":
                         # H100 has problems with locking up if partial modbus packets are sent so delay here
                         time.sleep(0.5)
-                    self.ModBus.Close()
+                    self.Protocol.Close()
                 except:
                     pass
         except Exception as e1:

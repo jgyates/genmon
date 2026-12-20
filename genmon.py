@@ -1423,16 +1423,11 @@ class Monitor(MySupport):
             if self.Controller.InitComplete:
                 break
 
-        if self.Controller.ModBus.UseTCP:
-            WatchDogPollTime = 8.0
-        else:
-            WatchDogPollTime = 2.0
-
+        # the time between checks depends on the protocol (serial or TCP, timeouts)
         try:
-            WatchDogPollTime += float(
-                self.Controller.ModBus.ModBusPacketTimoutMS / 1000
-            )
+            WatchDogPollTime = float(self.Controller.Protocol.GetWatchdogPollTime())
         except Exception as e1:
+            WatchDogPollTime = 2.0
             self.LogErrorLine("Error in ComWatchDog: " + str(e1))
 
         WatchDogPollTime += self.AdditionalWatchdogTime

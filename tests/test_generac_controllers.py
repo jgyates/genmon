@@ -144,11 +144,11 @@ class GeneracTestCase(unittest.TestCase):
         cls = CLASSES[capture["controllertype"]]
         controller = cls(self.log, simulation=True, simulationfile=path, message=self.message,
                          feedback=self.feedback, config=config, ConfigFilePath=folder)
-        controller.ModBus.SimulateTime = False
+        controller.Protocol.SimulateTime = False
         self.addCleanup(self.close_logs)
         controller.InitDevice()
         self.writes = []
-        controller.ModBus.ProcessWriteTransaction = self.record_write
+        controller.Protocol.ProcessWriteTransaction = self.record_write
         # no pause between Modbus frames, no network look up for the IP address
         controller.DelayBetweenFrames = lambda *args, **kwargs: None
         controller.GetNetworkIp = lambda: "192.0.2.1"
@@ -170,7 +170,7 @@ class GeneracTestCase(unittest.TestCase):
         """Change holding registers after start up (as a new read would)."""
         for register, value in registers.items():
             controller.Holding[register] = value
-            controller.ModBus.Registers[register] = value
+            controller.Protocol.Registers[register] = value
 
     def code_errors(self):
         return [m for m in self.errors.messages if ("Error" in m or "error" in m)

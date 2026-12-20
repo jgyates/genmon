@@ -21,9 +21,7 @@ import struct
 import math
 
 from genmonlib.controller import GeneratorController
-from genmonlib.modbus_file import ModbusFile
 from genmonlib.modbusbase import ParseSerialParity
-from genmonlib.mymodbus import ModbusProtocol
 from genmonlib.mytile import MyTile
 
 
@@ -109,23 +107,12 @@ class CustomController(GeneratorController):
 
         try:
             # Starting device connection
-            if self.Simulation:
-                self.ModBus = ModbusFile(
-                    self.UpdateRegisterList,
-                    inputfile=self.SimulationFile,
-                    config=self.config,
-                )
-            else:
-                self.ModBus = ModbusProtocol(
-                    self.UpdateRegisterList,
-                    rate=self.SerialBaudRate,
-                    Parity=self.SerialParity,
-                    OnePointFiveStopBits=self.SerialOnePointFiveStopBits,
-                    config=self.config,
-                )
-
-            self.ModBus.AlternateFileProtocol = self.AlternateFileProtocol
-            self.Threads = self.MergeDicts(self.Threads, self.ModBus.Threads)
+            self.CreateProtocol(
+                rate=self.SerialBaudRate,
+                Parity=self.SerialParity,
+                OnePointFiveStopBits=self.SerialOnePointFiveStopBits,
+            )
+            self.Protocol.AlternateFileProtocol = self.AlternateFileProtocol
 
             self.StartCommonThreads()
 
@@ -662,10 +649,10 @@ class CustomController(GeneratorController):
         # otherwise this could get us out of sync
         # This assumes MasterEmulation is called from ProcessThread
         if self.WaitForExit(
-            "ProcessThread", float(self.ModBus.ModBusPacketTimoutMS / 1000.0)
+            "ProcessThread", float(self.Protocol.ModBusPacketTimoutMS / 1000.0)
         ):  #
             return
-        self.ModBus.Flush()
+        self.Protocol.Flush()
 
     # -------------CustomController:RegisterIsLog-------------------------------- 
     def RegisterIsLog(self, Register):
@@ -715,13 +702,13 @@ class CustomController(GeneratorController):
                         Register = "%04x" % RegisterInt
                         if self.IsStopping:
                             return
-                        localTimeoutCount = self.ModBus.ComTimoutError
-                        localSyncError = self.ModBus.ComSyncError
-                        self.ModBus.ProcessTransaction(Register, Length // 2, IsInput = IsInput)
+                        localTimeoutCount = self.Protocol.ComTimoutError
+                        localSyncError = self.Protocol.ComSyncError
+                        self.Protocol.ProcessTransaction(Register, Length // 2, IsInput = IsInput)
                         if (
-                            localSyncError != self.ModBus.ComSyncError
-                            or localTimeoutCount != self.ModBus.ComTimoutError
-                        ) and self.ModBus.RxPacketCount:
+                            localSyncError != self.Protocol.ComSyncError
+                            or localTimeoutCount != self.Protocol.ComTimoutError
+                        ) and self.Protocol.RxPacketCount:
                             self.WaitAndPergeforTimeout()
                         self.DelayBetweenFrames()
                         RegisterInt += Step
@@ -752,13 +739,13 @@ class CustomController(GeneratorController):
                     try:
                         if self.IsStopping:
                             return
-                        localTimeoutCount = self.ModBus.ComTimoutError
-                        localSyncError = self.ModBus.ComSyncError
-                        self.ModBus.ProcessTransaction(Register, Length // 2)
+                        localTimeoutCount = self.Protocol.ComTimoutError
+                        localSyncError = self.Protocol.ComSyncError
+                        self.Protocol.ProcessTransaction(Register, Length // 2)
                         if (
-                            localSyncError != self.ModBus.ComSyncError
-                            or localTimeoutCount != self.ModBus.ComTimoutError
-                        ) and self.ModBus.RxPacketCount:
+                            localSyncError != self.Protocol.ComSyncError
+                            or localTimeoutCount != self.Protocol.ComTimoutError
+                        ) and self.Protocol.RxPacketCount:
                             self.WaitAndPergeforTimeout()
                         self.DelayBetweenFrames()
                     except Exception as e1:
@@ -775,13 +762,13 @@ class CustomController(GeneratorController):
                     try:
                         if self.IsStopping:
                             return
-                        localTimeoutCount = self.ModBus.ComTimoutError
-                        localSyncError = self.ModBus.ComSyncError
-                        self.ModBus.ProcessTransaction(Register, Length // 2, IsInput = True)
+                        localTimeoutCount = self.Protocol.ComTimoutError
+                        localSyncError = self.Protocol.ComSyncError
+                        self.Protocol.ProcessTransaction(Register, Length // 2, IsInput = True)
                         if (
-                            localSyncError != self.ModBus.ComSyncError
-                            or localTimeoutCount != self.ModBus.ComTimoutError
-                        ) and self.ModBus.RxPacketCount:
+                            localSyncError != self.Protocol.ComSyncError
+                            or localTimeoutCount != self.Protocol.ComTimoutError
+                        ) and self.Protocol.RxPacketCount:
                             self.WaitAndPergeforTimeout()
                         self.DelayBetweenFrames()
                     except Exception as e1:
@@ -798,14 +785,14 @@ class CustomController(GeneratorController):
                     try:
                         if self.IsStopping:
                             return
-                        localTimeoutCount = self.ModBus.ComTimoutError
-                        localSyncError = self.ModBus.ComSyncError
+                        localTimeoutCount = self.Protocol.ComTimoutError
+                        localSyncError = self.Protocol.ComSyncError
                         # force coil to have a length of 1
-                        self.ModBus.ProcessTransaction(Register, 1, IsCoil = True)
+                        self.Protocol.ProcessTransaction(Register, 1, IsCoil = True)
                         if (
-                            localSyncError != self.ModBus.ComSyncError
-                            or localTimeoutCount != self.ModBus.ComTimoutError
-                        ) and self.ModBus.RxPacketCount:
+                            localSyncError != self.Protocol.ComSyncError
+                            or localTimeoutCount != self.Protocol.ComTimoutError
+                        ) and self.Protocol.RxPacketCount:
                             self.WaitAndPergeforTimeout()
                         self.DelayBetweenFrames()
                     except Exception as e1:
@@ -1440,7 +1427,7 @@ class CustomController(GeneratorController):
             if CommandError:
                 return "Error setting time"
             # not that all the commands have been created we can execute the command sequence
-            with self.ModBus.CommAccessLock:
+            with self.Protocol.CommAccessLock:
                 return self.ExecuteCommandSequence(settime_copy["command_sequence"])
 
         except Exception as e1:
@@ -1621,7 +1608,7 @@ class CustomController(GeneratorController):
                         self.LogDebug("Error in SetGeneratorRemoteCommand: invalid command sequence")
                         continue
 
-                    with self.ModBus.CommAccessLock:
+                    with self.Protocol.CommAccessLock:
                         return self.ExecuteCommandSequence(command_sequence)
         except Exception as e1:
             self.LogErrorLine("Error in SetGeneratorRemoteCommand: " + str(e1))
@@ -2592,7 +2579,7 @@ class CustomController(GeneratorController):
                 # otherwise the states are unknown because there is no data
                 if (
                     self.InitComplete
-                    and self.ModBus.RxPacketCount != 0
+                    and self.Protocol.RxPacketCount != 0
                     and self.StateRegistersHaveData(["engine_state", "generator_status", "switch_state"])
                 ):
                     message = (

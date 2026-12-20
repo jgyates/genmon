@@ -123,7 +123,7 @@ class ControllerTestCase(unittest.TestCase):
         controller = CustomController(self.log, simulation=True, simulationfile=path,
                                       config=config, feedback=self.feedback,
                                       ConfigFilePath=folder)
-        controller.ModBus.SimulateTime = False
+        controller.Protocol.SimulateTime = False
         self.addCleanup(self.close_logs)
         controller.InitDevice()
         return controller
@@ -579,7 +579,7 @@ class CumminsPCC1302Tests(ControllerTestCase):
         # read later: the controller values are used from then on, and the
         # gauges are set up again with them
         c.Holding.update({"0bb7": "00d0", "0bb8": "0000", "0bb9": "0001", "0bba": "0001"})
-        with mock.patch.object(c.ModBus, "ProcessTransaction"):
+        with mock.patch.object(c.Protocol, "ProcessTransaction"):
             c.MasterEmulation()
         self.assertFalse(c.RatedValuesPending)
         self.assertEqual(c.NominalLineVolts, 208)

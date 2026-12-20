@@ -36,6 +36,8 @@ from test_custom_controller import ControllerTestCase  # noqa: E402
 from test_generac_controllers import GeneracTestCase  # noqa: E402
 
 import genmonlib.controller  # noqa: E402
+from genmonlib.modbus_file import ModbusFile  # noqa: E402
+from genmonlib.mymodbus import ModbusProtocol  # noqa: E402
 
 
 def button_command(name, *values):
@@ -55,7 +57,7 @@ class ButtonTests(ControllerTestCase):
     def record(self, controller):
         def write(Register, Length, Data, IsCoil=False, IsSingle=False):
             self.writes.append((Register.lower(), Length, list(Data), IsCoil, IsSingle))
-        controller.ModBus.ProcessWriteTransaction = write
+        controller.Protocol.ProcessWriteTransaction = write
         controller.DelayBetweenFrames = lambda *args, **kwargs: None
         return controller
 
@@ -493,6 +495,39 @@ class OutageHistoryTests(GeneracTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# -------------------------------------------------------------------------------
+class CreateProtocolTests(GeneracTestCase):
+    """GeneratorController.CreateProtocol: makes self.Protocol and adds its
+    threads to the controller's."""
+
+    def test_simulation_reads_the_file(self):
+        c = self.controller("evo_ac")
+        self.assertIsInstance(c.Protocol, ModbusFile)
+        for name in c.Protocol.Threads:
+            self.assertIn(name, c.Threads)
+
+    def test_protocol_class_and_arguments(self):
+        class FakeProtocol(object):
+            def __init__(self, updatecallback, config=None, **kwargs):
+                self.args = (updatecallback, config, kwargs)
+                self.Threads = {"FakeThread": "thread"}
+
+        def update(*args):
+            pass
+
+        c = genmonlib.controller.GeneratorController.__new__(genmonlib.controller.GeneratorController)
+        c.Simulation, c.config, c.UpdateRegisterList = False, "config", update
+        c.Threads = {"ProcessThread": "process"}
+        protocol = c.CreateProtocol(FakeProtocol, rate=19200)
+        self.assertIs(c.Protocol, protocol)
+        self.assertEqual(protocol.args, (update, "config", {"rate": 19200}))
+        self.assertEqual(c.Threads, {"ProcessThread": "process", "FakeThread": "thread"})
+
+    def test_default_is_modbus(self):
+        self.assertEqual(genmonlib.controller.GeneratorController.CreateProtocol.__defaults__,
+                         (ModbusProtocol,))
 
 
 # -------------------------------------------------------------------------------

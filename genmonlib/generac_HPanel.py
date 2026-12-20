@@ -15,8 +15,6 @@ import re
 import threading
 
 from genmonlib.controller import GeneratorController
-from genmonlib.modbus_file import ModbusFile
-from genmonlib.mymodbus import ModbusProtocol
 from genmonlib.mytile import MyTile
 
 # Module defines ---------------------------------------------------------------
@@ -1156,18 +1154,7 @@ class HPanel(GeneratorController):
             return None
         try:
             # Starting device connection
-            if self.Simulation:
-                self.ModBus = ModbusFile(
-                    self.UpdateRegisterList,
-                    inputfile=self.SimulationFile,
-                    config=self.config,
-                )
-            else:
-                self.ModBus = ModbusProtocol(
-                    self.UpdateRegisterList, config=self.config
-                )
-
-            self.Threads = self.MergeDicts(self.Threads, self.ModBus.Threads)
+            self.CreateProtocol()
 
             self.StartCommonThreads()
 
@@ -1203,7 +1190,7 @@ class HPanel(GeneratorController):
             if self.ControllerDetected:
                 return True
 
-            ControllerString = self.ModBus.ProcessTransaction(
+            ControllerString = self.Protocol.ProcessTransaction(
                 RegisterStringEnum.CONTROLLER_NAME[REGISTER],
                 RegisterStringEnum.CONTROLLER_NAME[LENGTH] // 2,
             )
@@ -1541,37 +1528,37 @@ class HPanel(GeneratorController):
             if self.IsStopping:
                 return
             # Read the nameplate dataGet Serial Number
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 NAMEPLATE_DATA_FILE_RECORD, NAMEPLATE_DATA_LENGTH // 2
             )
             if self.IsStopping:
                 return
             # Read Misc Engine data
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 MISC_GEN_FILE_RECORD, MISC_GEN_FILE_RECORD_LENGTH // 2
             )
             if self.IsStopping:
                 return
             # Read Engine Data
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 ENGINE_DATA_FILE_RECORD, ENGINE_DATA_FILE_RECORD_LENGTH // 2
             )
             if self.IsStopping:
                 return
             # Read Govonor Data
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 GOV_DATA_FILE_RECORD, GOV_DATA_FILE_RECORD_LENGTH // 2
             )
             if self.IsStopping:
                 return
             # Read Secondary Govonor Data
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 GOV_DATA_SEC_FILE_RECORD, GOV_DATA_SEC_FILE_RECORD_LENGTH // 2
             )
             if self.IsStopping:
                 return
             # Read Regulator Data
-            self.ModBus.ProcessFileReadTransaction(
+            self.Protocol.ProcessFileReadTransaction(
                 REGULATOR_FILE_RECORD, REGULATOR_FILE_RECORD_LENGTH // 2
             )
             if self.IsStopping:
@@ -1589,10 +1576,10 @@ class HPanel(GeneratorController):
         # otherwise this could get us out of sync
         # This assumes MasterEmulation is called from ProcessThread
         if self.WaitForExit(
-            "ProcessThread", float(self.ModBus.ModBusPacketTimoutMS / 1000.0)
+            "ProcessThread", float(self.Protocol.ModBusPacketTimoutMS / 1000.0)
         ):  #
             return
-        self.ModBus.Flush()
+        self.Protocol.Flush()
 
     # ------------ HPanel:GetGeneratorLogFileData -------------------------------
     def GetGeneratorLogFileData(self):
@@ -1604,13 +1591,13 @@ class HPanel(GeneratorController):
                 if self.IsStopping:
                     return
                 Register = "%04x" % RegValue
-                localTimeoutCount = self.ModBus.ComTimoutError
-                localSyncError = self.ModBus.ComSyncError
-                self.ModBus.ProcessFileReadTransaction(Register, EVENT_LOG_LENGTH // 2)
+                localTimeoutCount = self.Protocol.ComTimoutError
+                localSyncError = self.Protocol.ComSyncError
+                self.Protocol.ProcessFileReadTransaction(Register, EVENT_LOG_LENGTH // 2)
                 if (
-                    localSyncError != self.ModBus.ComSyncError
-                    or localTimeoutCount != self.ModBus.ComTimoutError
-                ) and self.ModBus.RxPacketCount:
+                    localSyncError != self.Protocol.ComSyncError
+                    or localTimeoutCount != self.Protocol.ComTimoutError
+                ) and self.Protocol.RxPacketCount:
                     self.WaitAndPergeforTimeout()
             for RegValue in range(
                 ALARM_LOG_START + ALARM_LOG_ENTRIES - 1, ALARM_LOG_START - 1, -1
@@ -1618,13 +1605,13 @@ class HPanel(GeneratorController):
                 if self.IsStopping:
                     return
                 Register = "%04x" % RegValue
-                localTimeoutCount = self.ModBus.ComTimoutError
-                localSyncError = self.ModBus.ComSyncError
-                self.ModBus.ProcessFileReadTransaction(Register, ALARM_LOG_LENGTH // 2)
+                localTimeoutCount = self.Protocol.ComTimoutError
+                localSyncError = self.Protocol.ComSyncError
+                self.Protocol.ProcessFileReadTransaction(Register, ALARM_LOG_LENGTH // 2)
                 if (
-                    localSyncError != self.ModBus.ComSyncError
-                    or localTimeoutCount != self.ModBus.ComTimoutError
-                ) and self.ModBus.RxPacketCount:
+                    localSyncError != self.Protocol.ComSyncError
+                    or localTimeoutCount != self.Protocol.ComTimoutError
+                ) and self.Protocol.RxPacketCount:
                     self.WaitAndPergeforTimeout()
         except Exception as e1:
             self.LogErrorLine("Error in GetGeneratorLogFileData: " + str(e1))
@@ -1637,16 +1624,16 @@ class HPanel(GeneratorController):
                 try:
                     if self.IsStopping:
                         return
-                    localTimeoutCount = self.ModBus.ComTimoutError
-                    localSyncError = self.ModBus.ComSyncError
-                    self.ModBus.ProcessTransaction(
+                    localTimeoutCount = self.Protocol.ComTimoutError
+                    localSyncError = self.Protocol.ComSyncError
+                    self.Protocol.ProcessTransaction(
                         RegisterList[REGISTER], RegisterList[LENGTH] // 2
                     )
                     self.DelayBetweenFrames()
                     if (
-                        localSyncError != self.ModBus.ComSyncError
-                        or localTimeoutCount != self.ModBus.ComTimoutError
-                    ) and self.ModBus.RxPacketCount:
+                        localSyncError != self.Protocol.ComSyncError
+                        or localTimeoutCount != self.Protocol.ComTimoutError
+                    ) and self.Protocol.RxPacketCount:
                         self.WaitAndPergeforTimeout()
 
                 except Exception as e1:
@@ -1667,16 +1654,16 @@ class HPanel(GeneratorController):
                 try:
                     if self.IsStopping:
                         return
-                    localTimeoutCount = self.ModBus.ComTimoutError
-                    localSyncError = self.ModBus.ComSyncError
-                    self.ModBus.ProcessTransaction(
+                    localTimeoutCount = self.Protocol.ComTimoutError
+                    localSyncError = self.Protocol.ComSyncError
+                    self.Protocol.ProcessTransaction(
                         RegisterList[REGISTER], RegisterList[LENGTH] // 2
                     )
                     self.DelayBetweenFrames()
                     if (
-                        localSyncError != self.ModBus.ComSyncError
-                        or localTimeoutCount != self.ModBus.ComTimoutError
-                    ) and self.ModBus.RxPacketCount:
+                        localSyncError != self.Protocol.ComSyncError
+                        or localTimeoutCount != self.Protocol.ComTimoutError
+                    ) and self.Protocol.RxPacketCount:
                         self.WaitAndPergeforTimeout()
                 except Exception as e1:
                     self.LogErrorLine("Error in MasterEmulation: " + str(e1))
@@ -3428,7 +3415,7 @@ class HPanel(GeneratorController):
                 # Note: Day of week should always be zero when setting time
                 Data.append(d.year - 2000)  # GEN_TIME_YR
                 Data.append(0)  #
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.GEN_TIME_HR_MIN[REGISTER], len(Data) // 2, Data
                 )
 
@@ -3436,7 +3423,7 @@ class HPanel(GeneratorController):
                 Data = []
                 Data.append(d.hour)  # GEN_TIME_HR_MIN
                 Data.append(d.minute)
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.GEN_TIME_HR_MIN[REGISTER], len(Data) // 2, Data
                 )
 
@@ -3449,14 +3436,14 @@ class HPanel(GeneratorController):
                 Data = []
                 Data.append(d.second)  # GEN_TIME_SEC_DYWK
                 Data.append(DayOfWeek)  # Day of Week is always zero
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.GEN_TIME_SEC_DYWK[REGISTER], len(Data) // 2, Data
                 )
 
                 Data = []
                 Data.append(d.month)  # GEN_TIME_MONTH_DAY
                 Data.append(d.day)  # low byte is day of month
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.GEN_TIME_MONTH_DAY[REGISTER], len(Data) // 2, Data
                 )
 
@@ -3464,7 +3451,7 @@ class HPanel(GeneratorController):
                 # Note: Day of week should always be zero when setting time
                 Data.append(d.year - 2000)  # GEN_TIME_YR
                 Data.append(0)  #
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.GEN_TIME_YR[REGISTER], len(Data) // 2, Data
                 )
 
@@ -3549,7 +3536,7 @@ class HPanel(GeneratorController):
                 Data = []
                 Data.append(0)
                 Data.append(1)
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.QUIETTEST_STATUS[REGISTER], len(Data) // 2, Data
                 )
                 return "Remote command sent successfully (quiettest)"
@@ -3557,7 +3544,7 @@ class HPanel(GeneratorController):
                 Data = []
                 Data.append(0)
                 Data.append(0)
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.QUIETTEST_STATUS[REGISTER], len(Data) // 2, Data
                 )
                 return "Remote command sent successfully (quietteststop)"
@@ -3565,7 +3552,7 @@ class HPanel(GeneratorController):
                 Data = []
                 Data.append(0)
                 Data.append(1)
-                self.ModBus.ProcessWriteTransaction(
+                self.Protocol.ProcessWriteTransaction(
                     self.Reg.ALARM_ACK[REGISTER], len(Data) // 2, Data
                 )
                 return "Remote command sent successfully (ackalarm)"
@@ -3576,19 +3563,19 @@ class HPanel(GeneratorController):
                     Data = []
                     Data.append(0)
                     Data.append(0)
-                    self.ModBus.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
+                    self.Protocol.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
                     return "Remote command sent successfully (off)"
                 elif Command == "auto":
                     Data = []
                     Data.append(1)
                     Data.append(0)
-                    self.ModBus.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
+                    self.Protocol.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
                     return "Remote command sent successfully (auto)"
                 elif Command == "manual":
                     Data = []
                     Data.append(0)
                     Data.append(1)
-                    self.ModBus.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
+                    self.Protocol.ProcessWriteTransaction(self.Reg.SWITCH_STATE[REGISTER], len(Data) // 2, Data)
                     return "Remote command sent successfully (manual)"
                 """
             else:
@@ -3608,7 +3595,7 @@ class HPanel(GeneratorController):
             # 8192 for 2, etc)
 
             ## Write 3 regs at once
-            self.ModBus.ProcessWriteTransaction(
+            self.Protocol.ProcessWriteTransaction(
                 self.Reg.START_BITS[REGISTER], len(Data) // 2, Data
             )
 
@@ -3755,7 +3742,7 @@ class HPanel(GeneratorController):
     # ----------  HPanel:GetCommStatus  -----------------------------------------
     # return Dict with communication stats
     def GetCommStatus(self):
-        return self.ModBus.GetCommStats()
+        return self.Protocol.GetCommStats()
 
     # ------------ HPanel:GetBaseStatus -----------------------------------------
     # return one of the following: "ALARM", "SERVICEDUE", "EXERCISING", "RUNNING",

@@ -74,11 +74,11 @@ class CommandButtonTestController(ButtonTestController):
             imported_buttons=imported_buttons,
         )
 
-        class _ModBus(object):
+        class _Protocol(object):
             def __init__(self):
                 self.CommAccessLock = threading.RLock()
 
-        self.ModBus = _ModBus()
+        self.Protocol = _Protocol()
         self.ExecutedSequences = []
 
     # a register whose sequence fails, to test a failed button
