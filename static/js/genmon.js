@@ -179,6 +179,9 @@ function serverText(m) {
 /** 12- or 24-hour times: null leaves it to the language; set from the
     "Use 24 Hour Time" setting. */
 var I18N_HOUR12 = null;
+/** Day before month in dates such as "25/03/2021": the "Alternate Date
+    Format" setting, set from gui_status_json AltDateformat. */
+var I18N_ALTDATE = false;
 /** ISO 8601 local time from the server ("2026-12-17T20:10:46"; the seconds
     may be missing) as numbers, or null. */
 function parseISOLocal(s) {
@@ -207,6 +210,23 @@ function fmtDate(p, opts) {
     return new Intl.DateTimeFormat(I18N_LANG || 'en', o)
       .format(new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h || 0, p.mi || 0, p.s || 0)));
   } catch (e) { return null; }
+}
+/** A date the controller sends with numbers, "03/25/2021" (month first, or
+    day first with the "Alternate Date Format" setting), as numbers, or null.
+    A date that does not fit the setting (month 25) is not read. */
+function parseNumericDate(s) {
+  var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(s || '');
+  if (!m) return null;
+  var mo = I18N_ALTDATE ? +m[2] : +m[1], d = I18N_ALTDATE ? +m[1] : +m[2];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return {y: +m[3], mo: mo, d: d};
+}
+/** A date with numbers in the page language ("25.03.2021"); English and
+    anything else stay as they are. */
+function fmtDateNum(s) {
+  if (!I18N_LANG || I18N_LANG === 'en') return s;
+  var p = parseNumericDate(s);
+  return (p && fmtDate(p, {year: 'numeric', month: '2-digit', day: '2-digit'})) || s;
 }
 /** Date and time in full, as in Detailed Status. */
 function fmtDateLong(p) {
@@ -266,8 +286,13 @@ function fmtUnit(n, unit) {
     through TU(). Anything else is looked up with the "value" context. */
 function TV(v) {
   if (typeof v !== 'string') return v;
-  var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s][^\s]*)\s*$/.exec(v);
+  var m = /^\s*([-+]?\d[\d.,]*)\s*([^\d\s].*?)\s*$/.exec(v);
   if (m && _i18nHas('unit|' + m[2])) return fmtNum(m[1]) + ' ' + TU(m[2]);
+  if (I18N_LANG && I18N_LANG !== 'en') {
+    var sd = /^\s*(\d+) hrs or (\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(v);
+    if (sd) return T('{hours} hrs or {date}', {hours: sd[1], date: fmtDateNum(sd[2])});
+    if (parseNumericDate(v)) return fmtDateNum(v);
+  }
   if (I18N_LANG && I18N_LANG !== 'en') {
     var dp = parseEnglishDate(v);
     var ds = dp && fmtDateLong(dp);
@@ -1173,6 +1198,7 @@ var Poll = {
         }
       }
       S.altDateFmt   = !!d.AltDateformat;
+      I18N_ALTDATE   = S.altDateFmt;
       S.updateAvailable = !!d.UpdateAvailable;
       if (d.Weather) S.weather = d.Weather;
       UI.statusBadge(S.baseStatus);
@@ -1632,11 +1658,11 @@ var UI = {
       var tDeg = '\u00B0' + tUnit;
       var tc = t < warnAt ? 'ind-ok' : t < badAt ? 'ind-warn' : 'ind-bad';
       parts.push(
-        '<div class="hdr-ind '+tc+'" title="'+esc(T('CPU: {temp}', {temp: t + tDeg}))+'">' +
+        '<div class="hdr-ind '+tc+'" title="'+esc(T('CPU: {temp}', {temp: fmtNumIn(t) + tDeg}))+'">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z"/>' +
         '<circle cx="11.5" cy="17.5" r="2" fill="currentColor" stroke="none" opacity=".5"/>' +
-        '</svg><span class="ind-val">'+t+tDeg+'</span></div>');
+        '</svg><span class="ind-val">'+esc(fmtNumIn(t))+tDeg+'</span></div>');
     }
 
     /* Packets per second */
@@ -3247,7 +3273,7 @@ var Pages = {
 
       var h = '<div class="wthr-main">' +
         '<div class="wthr-icon-wrap">' + Pages.status._weatherConditionIcon(cond) + '</div>' +
-        '<div class="wthr-temp">' + esc(temp) + '</div>' +
+        '<div class="wthr-temp">' + esc(fmtNumIn(temp)) + '</div>' +
         '</div>';
       if (cond) h += '<div class="wthr-cond">' + esc(cond) + '</div>';
       var details = [];
@@ -3815,58 +3841,58 @@ var Pages = {
     },
     render: function($c) {
       var info = S.startInfo;
-      var h = '<div class="page-title">' + icon('maintenance') + ' Maintenance</div>';
+      var h = '<div class="page-title">' + icon('maintenance') + ' ' + esc(T('Maintenance')) + '</div>';
 
       /* ── Generator Control ── */
       if (info.RemoteCommands || info.RemoteExercise || info.RemoteButtons || info.ResetAlarms || info.AckAlarms) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('power') + ' Generator Control</div><div class="card-body">';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('power') + ' ' + esc(T('Generator Control')) + '</div><div class="card-body">';
         h += '<div id="sw-state" class="maint-switch-state mb-2">' +
-          '<span class="kv-key">Current Switch Position</span> ' +
-          '<span class="maint-sw-badge">' + esc(S.switchState) + '</span></div>';
+          '<span class="kv-key">' + esc(T('Current Switch Position')) + '</span> ' +
+          '<span class="maint-sw-badge">' + esc(T(S.switchState, 'value')) + '</span></div>';
 
         /* Generator actions */
         if (info.RemoteCommands || info.RemoteExercise) {
           h += '<div class="maint-cmd-section">' +
-            '<div class="maint-cmd-label">Generator Actions</div>' +
+            '<div class="maint-cmd-label">' + esc(T('Generator Actions')) + '</div>' +
             '<p class="form-hint" style="margin:0 0 8px">' +
-            (info.RemoteCommands ? 'Start or stop the generator. Starting with transfer powers your house from the generator.' : '') +
+            (info.RemoteCommands ? esc(T('Start or stop the generator. Starting with transfer powers your house from the generator.')) : '') +
             (info.RemoteCommands && info.RemoteExercise ? ' ' : '') +
-            (info.RemoteExercise ? 'Start Exercise runs the generator in reduced speed (quiet) mode; it is not a timed exercise cycle.' : '') +
+            (info.RemoteExercise ? esc(T('Start Exercise runs the generator in reduced speed (quiet) mode; it is not a timed exercise cycle.')) : '') +
             '</p>' +
             '<div class="btn-group flex-wrap">';
           if (info.RemoteCommands && info.RemoteTransfer)
-            h += '<button class="btn btn-success btn-sm" data-cmd="starttransfer">'+btnIcon('play')+' Start + Transfer</button>';
+            h += '<button class="btn btn-success btn-sm" data-cmd="starttransfer">'+btnIcon('play')+' '+esc(T('Start + Transfer'))+'</button>';
           if (info.RemoteCommands)
-            h += '<button class="btn btn-primary btn-sm" data-cmd="start">'+btnIcon('play')+' Start (No Transfer)</button>';
+            h += '<button class="btn btn-primary btn-sm" data-cmd="start">'+btnIcon('play')+' '+esc(T('Start (No Transfer)'))+'</button>';
           if (info.RemoteExercise)
             h += '<button class="btn btn-outline btn-sm" data-cmd="startexercise" title="' +
-              esc(Pages.maintenance._CMD_INFO.startexercise.desc) + '">'+btnIcon('play')+' Start Exercise (Quiet)</button>';
+              esc(T(Pages.maintenance._CMD_INFO.startexercise.desc)) + '">'+btnIcon('play')+' '+esc(T('Start Exercise (Quiet)'))+'</button>';
           if (info.RemoteCommands)
-            h += '<button class="btn btn-danger btn-sm" data-cmd="stop">'+btnIcon('stop')+' Stop Generator</button>';
+            h += '<button class="btn btn-danger btn-sm" data-cmd="stop">'+btnIcon('stop')+' '+esc(T('Stop Generator'))+'</button>';
           h += '</div></div>';
         }
 
         /* Switch position */
         if (info.RemoteButtons) {
           h += '<div class="maint-cmd-section">' +
-            '<div class="maint-cmd-label">Switch Position</div>' +
-            '<p class="form-hint" style="margin:0 0 8px">Set the generator\'s operating mode. Auto is the normal setting for automatic outage protection.</p>' +
+            '<div class="maint-cmd-label">' + esc(T('Switch Position')) + '</div>' +
+            '<p class="form-hint" style="margin:0 0 8px">' + esc(T('Set the generator\'s operating mode. Auto is the normal setting for automatic outage protection.')) + '</p>' +
             '<div class="btn-group flex-wrap">' +
-            '<button class="btn btn-outline btn-sm" data-cmd="auto">Auto</button>' +
-            '<button class="btn btn-outline btn-sm" data-cmd="off">Off</button>' +
-            '<button class="btn btn-outline btn-sm" data-cmd="manual">Manual</button>' +
+            '<button class="btn btn-outline btn-sm" data-cmd="auto">' + esc(T('Auto', 'value')) + '</button>' +
+            '<button class="btn btn-outline btn-sm" data-cmd="off">' + esc(T('Off', 'value')) + '</button>' +
+            '<button class="btn btn-outline btn-sm" data-cmd="manual">' + esc(T('Manual', 'value')) + '</button>' +
             '</div></div>';
         }
 
         /* Alarms */
         if (info.ResetAlarms || info.AckAlarms) {
           h += '<div class="maint-cmd-section">' +
-            '<div class="maint-cmd-label">Alarm Control</div>' +
+            '<div class="maint-cmd-label">' + esc(T('Alarm Control')) + '</div>' +
             '<div class="btn-group flex-wrap">';
           if (info.ResetAlarms)
-            h += '<button class="btn btn-danger btn-sm" data-cmd="resetalarm">'+btnIcon('refresh')+' Reset Alarm</button>';
+            h += '<button class="btn btn-danger btn-sm" data-cmd="resetalarm">'+btnIcon('refresh')+' '+esc(T('Reset Alarm'))+'</button>';
           if (info.AckAlarms)
-            h += '<button class="btn btn-outline btn-sm" data-cmd="ackalarm">'+btnIcon('check')+' Acknowledge Alarm</button>';
+            h += '<button class="btn btn-outline btn-sm" data-cmd="ackalarm">'+btnIcon('check')+' '+esc(T('Acknowledge Alarm'))+'</button>';
           h += '</div></div>';
         }
         h += '</div></div>';
@@ -3874,44 +3900,46 @@ var Pages = {
 
       /* ── Exercise Schedule ── */
       if (info.ExerciseControls) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('clock') + ' Exercise Schedule</div><div class="card-body">' +
-          '<div id="ex-info" class="maint-exercise-current mb-2">Loading…</div>' +
+        h += '<div class="card mb-2"><div class="card-header">' + icon('clock') + ' ' + esc(T('Exercise Schedule')) + '</div><div class="card-body">' +
+          '<div id="ex-info" class="maint-exercise-current mb-2">' + esc(T('Loading…')) + '</div>' +
           '<div id="ex-data"></div>' +
           '<div class="form-row">' +
-          '<div class="form-group"><label class="form-label">Day</label>' +
+          '<div class="form-group"><label class="form-label">' + esc(T('Day')) + '</label>' +
           '<select class="form-select" id="ex-day">' +
           'Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday'.split(',').map(function(d){
-            return '<option>'+d+'</option>';
+            return '<option value="'+d+'">'+esc(T(d, 'value'))+'</option>';
           }).join('') + '</select></div>' +
-          '<div class="form-group"><label class="form-label">Time</label>' +
+          '<div class="form-group"><label class="form-label">' + esc(T('Time')) + '</label>' +
           TimeInput.html('ex-time', '12:00') + '</div>' +
-          '<div class="form-group"><label class="form-label">Frequency</label>' +
+          '<div class="form-group"><label class="form-label">' + esc(T('Frequency')) + '</label>' +
           '<select class="form-select" id="ex-freq">' +
-          '<option>Weekly</option><option>Biweekly</option><option>Monthly</option></select></div></div>';
+          ['Weekly', 'Biweekly', 'Monthly'].map(function(f) {
+            return '<option value="'+f+'">'+esc(T(f, 'value'))+'</option>';
+          }).join('') + '</select></div></div>';
         if (info.WriteQuietMode)
-          h += '<div class="mb-2"><label class="checkbox-label"><input type="checkbox" id="ex-quiet"> Quiet Mode</label>' +
-            '<div class="form-hint">Exercise without engaging the transfer switch</div></div>';
+          h += '<div class="mb-2"><label class="checkbox-label"><input type="checkbox" id="ex-quiet"> ' + esc(T('Quiet Mode')) + '</label>' +
+            '<div class="form-hint">' + esc(T('Exercise without engaging the transfer switch')) + '</div></div>';
         h += '<div class="form-actions" style="border:none;padding:0;margin:0">' +
-          '<button class="btn btn-primary btn-sm" id="ex-save">'+btnIcon('save')+' Save Schedule</button></div></div></div>';
+          '<button class="btn btn-primary btn-sm" id="ex-save">'+btnIcon('save')+' '+esc(T('Save Schedule'))+'</button></div></div></div>';
       }
 
       /* ── Set Generator Time ── */
       if (info.SetGenTime) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('clock') + ' Generator Time</div><div class="card-body">' +
-          '<p class="form-hint" style="margin:0 0 10px">Synchronize the generator\'s internal clock with the monitor\'s system time. This may take up to one minute.</p>' +
-          '<button class="btn btn-outline btn-sm" id="maint-settime">'+btnIcon('clock')+' Set Generator Time</button></div></div>';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('clock') + ' ' + esc(T('Generator Time')) + '</div><div class="card-body">' +
+          '<p class="form-hint" style="margin:0 0 10px">' + esc(T('Synchronize the generator\'s internal clock with the monitor\'s system time. This may take up to one minute.')) + '</p>' +
+          '<button class="btn btn-outline btn-sm" id="maint-settime">'+btnIcon('clock')+' '+esc(T('Set Generator Time'))+'</button></div></div>';
       }
 
       /* ── Reset Power Log / Fuel Estimates ── */
       if (info.PowerGraph) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('trash') + ' Reset Power Log &amp; Fuel Estimate</div><div class="card-body">' +
-          '<p class="form-hint" style="margin:0 0 10px">Clear the power log and reset fuel consumption estimates. Use this after refilling your fuel tank so the fuel estimate starts fresh.</p>' +
-          '<button class="btn btn-danger btn-sm" id="maint-reset-power">'+btnIcon('trash')+' Reset Power Log &amp; Fuel Estimate</button></div></div>';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('trash') + ' ' + esc(T('Reset Power Log & Fuel Estimate')) + '</div><div class="card-body">' +
+          '<p class="form-hint" style="margin:0 0 10px">' + esc(T('Clear the power log and reset fuel consumption estimates. Use this after refilling your fuel tank so the fuel estimate starts fresh.')) + '</p>' +
+          '<button class="btn btn-danger btn-sm" id="maint-reset-power">'+btnIcon('trash')+' '+esc(T('Reset Power Log & Fuel Estimate'))+'</button></div></div>';
       }
 
       /* ── Custom buttons ── */
       if (info.buttons && info.buttons.length) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('cpu') + ' Custom Commands</div><div class="card-body">';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('cpu') + ' ' + esc(T('Custom Commands')) + '</div><div class="card-body">';
         info.buttons.forEach(function(b, idx) {
           var inputs = (b.command_sequence || []).filter(function(c){ return !!c.input_title; });
           var hasInputs = inputs.length > 0;
@@ -3944,7 +3972,7 @@ var Pages = {
       }
 
       /* ── Maintenance data from backend ── */
-      h += '<div id="maint-data"><div class="text-muted text-center">Loading…</div></div>';
+      h += '<div id="maint-data"><div class="text-muted text-center">' + esc(T('Loading…')) + '</div></div>';
 
       $c.html(h);
 
@@ -3954,42 +3982,42 @@ var Pages = {
       /* ── Remote command handler ── */
       $c.on('click', '[data-cmd]', function() {
         var cmd = $(this).data('cmd');
-        if (info.LoginActive && !S.writeAccess) { Modal.alert('Denied','Write access required.'); return; }
+        if (info.LoginActive && !S.writeAccess) { Modal.alert(T('Denied'), T('Write access required.')); return; }
         var ci = Pages.maintenance._CMD_INFO[cmd];
-        var msg = ci ? ci.desc : ('Send command: ' + cmd + '?');
-        Modal.confirm(ci ? ci.title : 'Confirm', msg, function() {
-          API.set('setremote', cmd).done(function(){ Modal.alert('Sent', (ci?ci.title:cmd) + ' command sent.'); });
+        var msg = ci ? T(ci.desc) : T('Send command: {command}?', {command: cmd});
+        Modal.confirm(ci ? T(ci.title) : T('Confirm'), msg, function() {
+          API.set('setremote', cmd).done(function(){ Modal.alert(T('Sent'), T('Command sent: {command}.', {command: ci ? T(ci.title) : cmd})); });
         });
       });
 
       /* ── Save exercise ── */
       $('#ex-save').on('click', function() {
-        if (info.LoginActive && !S.writeAccess) { Modal.alert('Denied','Write access required.'); return; }
+        if (info.LoginActive && !S.writeAccess) { Modal.alert(T('Denied'), T('Write access required.')); return; }
         var val = $('#ex-day').val()+','+TimeInput.get('ex-time')+','+$('#ex-freq').val();
-        API.set('setexercise', val).done(function(){ Modal.alert('Saved','Exercise schedule updated.'); })
-          .fail(function(){ Modal.alert('Error','Failed to save.'); });
+        API.set('setexercise', val).done(function(){ Modal.alert(T('Saved'), T('Exercise schedule updated.')); })
+          .fail(function(){ Modal.alert(T('Error'), T('Failed to save.')); });
         if (info.WriteQuietMode) API.set('setquiet', $('#ex-quiet').is(':checked')?'On':'Off');
       });
 
       /* ── Set Generator Time ── */
       $('#maint-settime').on('click', function() {
-        if (info.LoginActive && !S.writeAccess) { Modal.alert('Denied','Write access required.'); return; }
-        Modal.confirm('Set Generator Time',
-          'Synchronize the generator clock with the monitor system time? This may take up to one minute.',
+        if (info.LoginActive && !S.writeAccess) { Modal.alert(T('Denied'), T('Write access required.')); return; }
+        Modal.confirm(T('Set Generator Time'),
+          T('Synchronize the generator clock with the monitor system time? This may take up to one minute.'),
           function() {
-            API.set('settime', ' ').done(function(){ Modal.alert('OK','Generator time set.'); })
-              .fail(function(){ Modal.alert('Error','Failed to set time.'); });
+            API.set('settime', ' ').done(function(){ Modal.alert(T('OK'), T('Generator time set.')); })
+              .fail(function(){ Modal.alert(T('Error'), T('Failed to set time.')); });
           });
       });
 
       /* ── Reset Power Log ── */
       $('#maint-reset-power').on('click', function() {
-        if (info.LoginActive && !S.writeAccess) { Modal.alert('Denied','Write access required.'); return; }
-        Modal.confirm('Reset Power Log',
-          'This will delete the power log and reset fuel consumption estimates. Use this after refilling your fuel tank. Continue?',
+        if (info.LoginActive && !S.writeAccess) { Modal.alert(T('Denied'), T('Write access required.')); return; }
+        Modal.confirm(T('Reset Power Log'),
+          T('This will delete the power log and reset fuel consumption estimates. Use this after refilling your fuel tank. Continue?'),
           function() {
-            API.set('power_log_clear', ' ').done(function(){ Modal.alert('OK','Power log and fuel estimate have been reset.'); })
-              .fail(function(){ Modal.alert('Error','Failed to reset power log.'); });
+            API.set('power_log_clear', ' ').done(function(){ Modal.alert(T('OK'), T('Power log and fuel estimate have been reset.')); })
+              .fail(function(){ Modal.alert(T('Error'), T('Failed to reset power log.')); });
           });
       });
 
@@ -4008,7 +4036,7 @@ var Pages = {
             if (c.bounds_regex) {
               try {
                 if (!new RegExp(c.bounds_regex).test(val)) {
-                  Modal.alert('Invalid Input', 'Value for "' + esc(c.input_title) + '" does not match the required format.');
+                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: esc(c.input_title)}));
                   valid = false;
                   return;
                 }
@@ -4021,15 +4049,15 @@ var Pages = {
             }
           });
           if (!valid) return;
-          Modal.confirm('Confirm', 'Execute command: ' + esc(b.title) + '?', function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
             API.set('set_button_command', JSON.stringify([{onewordcommand: b.onewordcommand || b.title, command_sequence: seq}]))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert('Done', msg === 'OK' ? 'Command executed.' : esc(msg)); })
-              .fail(function(){ Modal.alert('Error','Failed to send command.'); });
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); })
+              .fail(function(){ Modal.alert(T('Error'), T('Failed to send command.')); });
           });
         } else {
-          Modal.confirm('Confirm', 'Execute command: ' + esc(b.title) + '?', function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: esc(b.title)}), function() {
             API.set('set_button_command', JSON.stringify(b.onewordcommand||b.title))
-              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert('Done', msg === 'OK' ? 'Command executed.' : esc(msg)); });
+              .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : esc(serverText(msg))); });
           });
         }
       });
@@ -4045,10 +4073,10 @@ var Pages = {
         if (ei.Frequency) $('#ex-freq').val(ei.Frequency);
         if (ei.QuietMode === 'On') $('#ex-quiet').prop('checked', true);
         /* show current schedule text */
-        var txt = (ei.Frequency||'Weekly')+' '+( ei.Day||'')+' '+
+        var txt = T(ei.Frequency||'Weekly', 'value')+' '+(ei.Day ? T(ei.Day, 'value') : '')+' '+
           String(ei.Hour||0).padStart(2,'0')+':'+String(ei.Minute||0).padStart(2,'0');
-        if (ei.QuietMode) txt += ' — Quiet Mode ' + ei.QuietMode;
-        $('#ex-info').html('<span class="kv-key">Current Schedule</span> <span class="kv-val" style="font-weight:600">'+esc(txt)+'</span>');
+        if (ei.QuietMode) txt += ' — ' + T('Quiet Mode') + ' ' + T(ei.QuietMode, 'value');
+        $('#ex-info').html('<span class="kv-key">' + esc(T('Current Schedule')) + '</span> <span class="kv-val" style="font-weight:600">'+esc(txt)+'</span>');
       });
     },
     _renderMaintData: function(data) {
@@ -4072,7 +4100,7 @@ var Pages = {
         }
       });
       if (flat.length) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('about') + ' Generator Info</div><div class="card-body">';
+        h += '<div class="card mb-2"><div class="card-header">' + icon('about') + ' ' + esc(T('Generator Info')) + '</div><div class="card-body">';
         var flatRows = '';
         flat.forEach(function(f) {
           flatRows += UI.kvRow(f.key, f.val);
@@ -4125,8 +4153,8 @@ var Pages = {
       if (!data) return;
       Pages.maintenance._renderMaintData(data);
       $('#sw-state').html(
-        '<span class="kv-key">Current Switch Position</span> ' +
-        '<span class="maint-sw-badge">' + esc(S.switchState) + '</span>');
+        '<span class="kv-key">' + esc(T('Current Switch Position')) + '</span> ' +
+        '<span class="maint-sw-badge">' + esc(T(S.switchState, 'value')) + '</span>');
     }
   },
 
