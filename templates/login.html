@@ -162,7 +162,9 @@
            so show immediate feedback until the app's own loader takes over. */
         btn.style.display='none';
         signing.style.display='flex';
+        var rememberMe=document.getElementById('remember_me');
         var body=JSON.stringify({
+          remember_me:!!(rememberMe&&rememberMe.checked),
           id:cred.id,
           rawId:_ABtob64(cred.rawId),
           response:{

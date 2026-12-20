@@ -3931,6 +3931,9 @@ class GenServ(MySupport):
             challenge_b64 += "=" * (4 - len(challenge_b64) % 4)
             expected_challenge = base64.urlsafe_b64decode(challenge_b64)
             body = request.get_json()
+            # the "Remember me" box on the login page, sent with the credential;
+            # removed before the credential is verified
+            remember_me = bool(body.pop("remember_me", False))
             cred_id_raw = base64.urlsafe_b64decode(body.get("rawId", "") + "==")
             username, matched_key, data = self._find_user_by_credential(cred_id_raw)
             if not matched_key:
@@ -3950,6 +3953,10 @@ class GenServ(MySupport):
             write = username.lower() == self.HTTPAuthUser.lower() if self.HTTPAuthUser else False
             # Regenerate session to prevent session fixation
             session.clear()
+            # remember-me, as for a password login (admin_login_helper): without
+            # it the login ends when the browser ends its session
+            if remember_me and self.RememberMeDays > 0:
+                session.permanent = True
             session["logged_in"] = True
             session["write_access"] = write
             session["mfa_ok"] = True

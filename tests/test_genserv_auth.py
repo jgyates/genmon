@@ -30,6 +30,11 @@ from unittest import mock
 
 import pyotp
 
+try:
+    import webauthn
+except ImportError:  # passkeys need it; installed with genmon when MFA is used
+    webauthn = None
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from genserv_fixture import (
@@ -450,6 +455,97 @@ class MFATests(unittest.TestCase):
                 del instance.doLdapLogin
             else:
                 instance.doLdapLogin = original
+
+
+# -------------------------------------------------------------------------------
+@unittest.skipIf(webauthn is None, "webauthn is not installed")
+class PasskeyLoginTests(unittest.TestCase):
+    """Passkey login from the login page, and Remember me. The passkey check
+    itself (webauthn's verify_authentication_response) is faked."""
+
+    CREDENTIAL_ID = base64.urlsafe_b64encode(b"test-credential").decode().rstrip("=")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixture = GenServFixture("auth_mfa", settings={"remember_me_days": "30"}).start()
+        passkeys = {ADMIN_USER: [{
+            "credential_id": cls.CREDENTIAL_ID,
+            "public_key": base64.urlsafe_b64encode(b"not a real key").decode().rstrip("="),
+            "sign_count": 0,
+            "name": "Passkey 1",
+        }]}
+        with open(cls.fixture.conf_path("passkeys.json"), "w") as f:
+            json.dump(passkeys, f)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fixture.stop()
+
+    def setUp(self):
+        self.fixture.new_session()
+        self.verified = []
+
+    def fake_verify(self, **kwargs):
+        self.verified.append(kwargs["credential"])
+        return mock.Mock(new_sign_count=1)
+
+    def passkey_login(self, **extra):
+        r = self.fixture.post("/passkey/login/begin")
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        body = {
+            "id": self.CREDENTIAL_ID,
+            "rawId": self.CREDENTIAL_ID,
+            "response": {"authenticatorData": "", "clientDataJSON": "", "signature": "", "userHandle": None},
+            "type": "public-key",
+        }
+        body.update(extra)
+        with mock.patch("webauthn.verify_authentication_response", self.fake_verify):
+            r = self.fixture.post("/passkey/login/complete", json=body)
+        self.assertEqual(r.get_json(), {"status": "ok"})
+        return r
+
+    def session_cookie(self, response):
+        cookies = [c for c in response.headers.getlist("Set-Cookie") if c.startswith("session=")]
+        self.assertEqual(len(cookies), 1, response.headers.getlist("Set-Cookie"))
+        return cookies[0]
+
+    def test_login(self):
+        self.passkey_login()
+        self.assertTrue(self.fixture.is_logged_in())
+
+    def test_remember_me(self):
+        r = self.passkey_login(remember_me=True)
+        self.assertIn("Expires=", self.session_cookie(r))
+        self.assertTrue(self.fixture.is_logged_in())
+
+    def test_without_remember_me(self):
+        # a browser session cookie, as for a password login without the box
+        r = self.passkey_login(remember_me=False)
+        self.assertNotIn("Expires=", self.session_cookie(r))
+
+    def test_remember_me_off_in_settings(self):
+        instance = self.fixture.instance
+        days = instance.RememberMeDays
+        instance.RememberMeDays = 0
+        try:
+            r = self.passkey_login(remember_me=True)
+        finally:
+            instance.RememberMeDays = days
+        self.assertNotIn("Expires=", self.session_cookie(r))
+
+    def test_remember_me_not_given_to_webauthn(self):
+        self.passkey_login(remember_me=True)
+        self.assertNotIn("remember_me", self.verified[-1])
+
+    def test_password_login_remember_me(self):
+        # the same result as a password login with the box ticked
+        r = self.fixture.post("/", data={"username": ADMIN_USER, "password": ADMIN_PASS, "remember_me": "1"})
+        self.assertIn("Expires=", self.session_cookie(r))
+
+    def test_login_page_offers_remember_me(self):
+        page = self.fixture.get("/").get_data(as_text=True)
+        self.assertIn('id="remember_me"', page)
+        self.assertIn("Sign in with Passkey", page)
 
 
 # -------------------------------------------------------------------------------
