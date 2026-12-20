@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -151,6 +151,22 @@ eq(m.fmtNumIn('119.84°F'), '119,84°F', 'fmtNumIn ru');
 eq(m.fmtNumIn('-3.5 °C'), '-3,5 °C', 'fmtNumIn ru negative');
 eq(m.fmtNumIn('Sunny'), 'Sunny', 'fmtNumIn text');
 eq(m.chartDate(CD, '11/19'), '19.11', 'chartDate ru');
+
+// Maintenance values: dates with numbers, service due, units of two words
+m.set('en', {}); m.altDate(false);
+eq(m.TV('171 hrs or 03/25/2021'), '171 hrs or 03/25/2021', 'TV en service due unchanged');
+eq(m.TV('03/28/2021'), '03/28/2021', 'TV en date unchanged');
+m.set('ru', { '{hours} hrs or {date}': '{hours} ч или {date}', 'unit|cubic feet': 'фут³', 'unit|h': 'ч' });
+eq(m.TV('03/28/2021'), '28.03.2021', 'TV ru date month first');
+eq(m.TV('171 hrs or 03/25/2021'), '171 ч или 25.03.2021', 'TV ru service due');
+eq(m.TV('11.90 cubic feet'), '11,90 фут³', 'TV ru unit of two words');
+eq(m.TV('0.17 h'), '0,17 ч', 'TV ru hours');
+eq(m.TV('2/23/21'), '2/23/21', 'TV ru two-digit year left as sent');
+eq(m.parseNumericDate('25/03/2021'), null, 'month 25 is not read');
+m.altDate(true);
+eq(m.TV('28/03/2021'), '28.03.2021', 'TV ru date day first (Alternate Date Format)');
+eq(m.TV('03/28/2021'), '03/28/2021', 'TV ru date that does not fit the setting stays');
+m.altDate(false);
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
