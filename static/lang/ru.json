@@ -1615,6 +1615,17 @@
     "Inspect Spark Plugs": "Напоминание: проверьте свечи зажигания",
     "Internal Exercise Cycle Skipped": "Плановая тренировка пропущена",
     "Missing Cam Pulse": "Нет сигнала распредвала",
-    "Reset Maintenance": "Сброшен счётчик обслуживания"
+    "Reset Maintenance": "Сброшен счётчик обслуживания",
+    "Architecture": "Архитектура",
+    "OS Release": "Выпуск ОС",
+    "Processor": "Процессор",
+    "WLAN ESSID": "Сеть WLAN (ESSID)",
+    "Generator Monitor": "Genmon",
+    "{program} running for {time}.": "{program} работает {time}.",
+    "{used} MB of {max} MB": "{used} из {max} МБ",
+    "Has occurred.": "Было.",
+    "Throttling Active.": "Частота снижена сейчас.",
+    "ARM frequency capped.": "Частота ARM ограничена.",
+    "Undervoltage Detected.": "Пониженное питание сейчас."
   }
 }
