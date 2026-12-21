@@ -43,8 +43,12 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_DIR)
 
 FAKE_COMMANDS = {
-    # run the command as this user
-    "sudo": '#!/bin/bash\nexec "$@"\n',
+    # run the command as this user; each call is recorded (with its -u user)
+    # in GENMON_TEST_SUDO_LOG if set
+    "sudo": '#!/bin/bash\n'
+            '[ -n "$GENMON_TEST_SUDO_LOG" ] && echo "$*" >> "$GENMON_TEST_SUDO_LOG"\n'
+            'if [ "$1" = "-u" ]; then shift 2; fi\n'
+            'exec "$@"\n',
     # A Python of version GENMON_TEST_PYTHON_VERSION (3.11.2, or 3.7.3 with
     # GENMON_TEST_OLD_PYTHON set). The scripts ask python3 for its version (to
     # find a managed Python install); 0.0 is never one. The version check
@@ -246,6 +250,67 @@ class ShellScriptTests(unittest.TestCase):
             self.assertEqual(f.read().splitlines(),
                              [os.path.join(self.genmon, "genloader.py"), "-d", "-c",
                               config.rstrip("/") + "/"])
+
+    # ---- genmon as root or as its own user (as_genmon / as_root) ------------
+    def user_mode(self, user):
+        # a copy of genmon whose service runs it as user (-S user)
+        config, service = self.service_config()
+        dropin = os.path.join(self.systemd_dir, service + ".d")
+        os.mkdir(dropin)
+        with open(os.path.join(dropin, "genmon.conf"), "w") as f:
+            f.write("[Service]\nEnvironment=\"GENMON_DIR=" + self.genmon + "\"\nUser=" + user + "\n")
+        return config
+
+    def sudo_calls(self):
+        return self.read_lines(self.path("sudo.txt"))
+
+    def sudo_env(self):
+        return dict(self.env, GENMON_TEST_SUDO_LOG=self.path("sudo.txt"))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "runs as a user")
+    def test_root_mode_uses_sudo(self):
+        # genmon runs as root (no service user): as before, both kinds of
+        # command use sudo when the script is not run as root
+        config = self.config_folder("conf")
+        code, output = self.run_script("genmonmaint.sh", "-b", "-f", "-c", config, env=self.sudo_env(),
+                                       returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(os.path.isfile(os.path.join(self.genmon, "genmon_backup.tar.gz")), output)
+        calls = self.sudo_calls()
+        self.assertIn("apt-get upgrade", calls)
+        self.assertIn("cp -r " + config + "/genmon.conf ./genmon_backup", calls)
+        self.assertFalse([c for c in calls if c.startswith("-u ")], calls)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "runs as a user")
+    def test_user_mode_as_genmon_user(self):
+        # run as genmon's own user (an update from the web page): its own
+        # files without sudo, and what needs root stops with what to run
+        import getpass
+        config = self.user_mode(getpass.getuser())
+        code, output = self.run_script("genmonmaint.sh", "-b", "-c", config, env=self.sudo_env(),
+                                       returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(os.path.isfile(os.path.join(self.genmon, "genmon_backup.tar.gz")), output)
+        self.assertEqual(self.sudo_calls(), [])
+        code, output = self.run_script("genmonmaint.sh", "-f", "-c", config, env=self.sudo_env(),
+                                       returncode=True)
+        self.assertIn("ERROR: this needs root (apt-get): run as an administrator: sudo bash "
+                      + os.path.join(self.genmon, "genmonmaint.sh") + " -f -c " + config, output)
+        self.assertNotIn("APT-GET", output)
+        self.assertEqual(self.sudo_calls(), [])
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "runs as a user")
+    def test_user_mode_as_administrator(self):
+        # run by another user (an administrator with sudo): genmon's files are
+        # changed as genmon's user, so they stay its own; root commands use sudo
+        config = self.user_mode("genmontest")
+        code, output = self.run_script("genmonmaint.sh", "-b", "-f", "-c", config, env=self.sudo_env(),
+                                       returncode=True)
+        self.assertEqual(code, 0, output)
+        calls = self.sudo_calls()
+        self.assertIn("-u genmontest cp -r " + config + "/genmon.conf ./genmon_backup", calls)
+        self.assertIn("apt-get upgrade", calls)
+        self.assertFalse([c for c in calls if "apt-get" in c and c.startswith("-u ")], calls)
 
     # ---- the systemd service (genmonmaint.sh -S, startgenmon.sh) -------------
     def service_config(self):

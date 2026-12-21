@@ -38,6 +38,48 @@ configfilescopied=false
 useserial=true
 operating_system="Unknown"
 is_raspbian=true
+# the user this copy of genmon runs as when it does not run as root (-S user):
+# the User= of its systemd service, empty when genmon runs as root
+genmon_user=""
+# the options given, for the message of as_root
+script_args=("$@")
+
+#-------------------------------------------------------------------------------
+# Running commands with the rights they need. genmon runs as root (the
+# default) or as a user of its own that owns genmon's folder, Python
+# environment, config folder and log folder (genmon_user).
+#
+#   as_genmon  a command on genmon's own files. As root when genmon runs as
+#              root (with sudo if needed, as before), as genmon_user when it
+#              runs as that user, so the files stay its own.
+#   as_root    a command that always needs root: apt-get, crontab, systemd,
+#              files outside genmon's folders. Run as genmon_user (for example
+#              an update from the web page) it stops with a message saying
+#              what to run instead: genmon_user can not use sudo for these.
+function as_genmon() {
+  if [ -z "$genmon_user" ]; then
+    if [ "$EUID" -eq 0 ]; then
+      "$@"
+    else
+      sudo "$@"
+    fi
+  elif [ "$(id -un)" = "$genmon_user" ]; then
+    "$@"
+  else
+    sudo -u "$genmon_user" "$@"
+  fi
+}
+#-------------------------------------------------------------------------------
+function as_root() {
+  if [ "$EUID" -eq 0 ]; then
+    "$@"
+  elif [ -n "$genmon_user" ] && [ "$(id -un)" = "$genmon_user" ]; then
+    echo "ERROR: this needs root ($1): run as an administrator: sudo bash $genmondir/genmonmaint.sh ${script_args[*]}" >&2
+    return 1
+  else
+    sudo "$@"
+  fi
+}
 
 #-------------------------------------------------------------------------------
 check_os(){
@@ -82,7 +124,7 @@ function checkmanagedpackages() {
   if [ -f "$managedfile" ]; then
       managedpackages=true
       echo "Managed system packages found"
-      sudo apt-get -yqq install python3-venv
+      as_root apt-get -yqq install python3-venv
       if [ ! -d "$genmondir/genenv" ]; then
         # create the virtual environment 
         echo "Setting up virtual python environment for genmon"
@@ -98,7 +140,7 @@ function checkmanagedpackages() {
 function cleanpython() {
 
   echo "Removing *.pyc files..."
-  sudo rm "$genmondir"/genmonlib/*.pyc
+  as_genmon rm "$genmondir"/genmonlib/*.pyc
   echo "Done."
 }
 #-------------------------------------------------------------------------------
@@ -156,23 +198,25 @@ function checknewpythonversion() {
 #-------------------------------------------------------------------------------
 # This function copy all config files to the target install directory
 function copyconffiles() {
-    sudo mkdir "$config_path"
-    sudo cp "$genmondir"/conf/*.conf "$config_path"
+    [ -d "$config_path" ] || as_root mkdir -p "$config_path"
+    as_genmon cp "$genmondir"/conf/*.conf "$config_path"
 }
 #-------------------------------------------------------------------------------
 # Remove packages a library installs by mistake (bleson installs its own
 # "tests" package, which hides genmon's tests folder). See genloader.py.
 function removestraypackages() {
-  sudo "$pythoncommand" -c 'import sys; sys.path.insert(0, sys.argv[1]); from genloader import Loader; Loader.RemoveStrayPackages()' "$genmondir"
+  as_genmon "$pythoncommand" -c 'import sys; sys.path.insert(0, sys.argv[1]); from genloader import Loader; Loader.RemoveStrayPackages()' "$genmondir"
 }
 #-------------------------------------------------------------------------------
 # genmon's Python environment (genenv) belongs to the owner of the genmon
 # folder, not root, so genmon can install libraries without root (see
 # InstallLibrary in genloader.py). pip runs with sudo here, so the files it
-# added are given back afterwards. Nothing to do for the system Python.
+# added are given back afterwards. Nothing to do for the system Python, or
+# when genmon runs as its own user (pip ran as that user).
 function fixenvowner() {
+  [ -z "$genmon_user" ] || return 0
   if [ "$managedpackages" = true ] && [ -d "$genmondir/genenv" ]; then
-    sudo chown -R "$(stat -c "%U:%G" "$genmondir")" "$genmondir/genenv"
+    as_genmon chown -R "$(stat -c "%U:%G" "$genmondir")" "$genmondir/genenv"
   fi
 }
 #-------------------------------------------------------------------------------
@@ -180,7 +224,7 @@ function fixenvowner() {
 function updatelibraries() {
 
   echo "Updating libraries...."
-  sudo "$pythoncommand" -m pip install --upgrade -r "$genmondir/requirements.txt" -U "$pipoptions"
+  as_genmon "$pythoncommand" -m pip install --upgrade -r "$genmondir/requirements.txt" -U "$pipoptions"
   removestraypackages
   installgpio
   fixenvowner
@@ -194,7 +238,7 @@ function installaddonlibraries() {
 
   local result
   echo "Installing the libraries for the enabled add-ons...."
-  sudo "$pythoncommand" "$genmondir/genloader.py" -d -c "$config_path"
+  as_genmon "$pythoncommand" "$genmondir/genloader.py" -d -c "$config_path"
   result=$?
   fixenvowner
   return $result
@@ -208,12 +252,12 @@ function installgpio() {
 
   echo "Installing GPIO library...."
   # needed to build lgpio from source if no binary wheel exists; may not exist on older OS
-  sudo apt-get -yqq install liblgpio-dev || echo "liblgpio-dev not available on this OS"
+  as_root apt-get -yqq install liblgpio-dev || echo "liblgpio-dev not available on this OS"
 
   # RPi.GPIO and rpi-lgpio install the same module files, so they can not coexist
-  if sudo "$pythoncommand" -m pip show RPi.GPIO >/dev/null 2>&1; then
+  if as_genmon "$pythoncommand" -m pip show RPi.GPIO >/dev/null 2>&1; then
     echo "Removing RPi.GPIO (replacing with rpi-lgpio)"
-    if ! sudo "$pythoncommand" -m pip uninstall -y RPi.GPIO >/dev/null 2>&1; then
+    if ! as_genmon "$pythoncommand" -m pip uninstall -y RPi.GPIO >/dev/null 2>&1; then
       # pip can not remove RPi.GPIO installed by the OS package manager (e.g.
       # python3-rpi.gpio on Bullseye and older, where no managed python
       # environment is used). RPi.GPIO works on these systems, so keep it.
@@ -221,11 +265,11 @@ function installgpio() {
       echo "RPi.GPIO was installed by the OS and can not be removed by pip, keeping it"
       return 0
     fi
-    sudo "$pythoncommand" -m pip uninstall -y rpi-lgpio >/dev/null 2>&1
+    as_genmon "$pythoncommand" -m pip uninstall -y rpi-lgpio >/dev/null 2>&1
   fi
 
-  if sudo "$pythoncommand" -m pip install --upgrade rpi-lgpio "$pipoptions" && \
-     sudo "$pythoncommand" -c "import lgpio, RPi.GPIO" >/dev/null 2>&1; then
+  if as_genmon "$pythoncommand" -m pip install --upgrade rpi-lgpio "$pipoptions" && \
+     as_genmon "$pythoncommand" -c "import lgpio, RPi.GPIO" >/dev/null 2>&1; then
     echo "Installed rpi-lgpio"
     return 0
   fi
@@ -236,8 +280,8 @@ function installgpio() {
   fi
 
   echo "rpi-lgpio not available on this system, falling back to RPi.GPIO"
-  sudo "$pythoncommand" -m pip uninstall -y rpi-lgpio >/dev/null 2>&1
-  sudo "$pythoncommand" -m pip install --upgrade RPi.GPIO "$pipoptions"
+  as_genmon "$pythoncommand" -m pip uninstall -y rpi-lgpio >/dev/null 2>&1
+  as_genmon "$pythoncommand" -m pip install --upgrade RPi.GPIO "$pipoptions"
 }
 
 #-------------------------------------------------------------------------------
@@ -247,7 +291,7 @@ function setupserial() {
   cd OtherApps || return 1
   # we will leave bluetooth on. Pi4 and earlier devices the serial port 
   # has a conflict unless you use the -b option
-  sudo "$pythoncommand" serialconfig.py -e -b
+  as_root "$pythoncommand" serialconfig.py -e -b
   echo "Finished setting up the serial port."
   popd || return 1
 }
@@ -261,7 +305,7 @@ function installrpirtscts() {
     git clone https://github.com/mholling/rpirtscts.git
     cd rpirtscts || return 1
     make
-    sudo cp ./rpirtscts /usr/local/bin/rpirtscts
+    as_root cp ./rpirtscts /usr/local/bin/rpirtscts
     echo "Finished installing rpirtscts."
     popd || return 1
 }
@@ -271,20 +315,20 @@ function installgenmon() {
 
     echo "Installing genmon package requirements...."
     # possibly use "sudo easy_install3 -U pip"
-    sudo apt-get -yqq update
-    sudo apt-get -yqq install python3-pip
-    sudo apt-get -yqq install build-essential libssl-dev libffi-dev python3-dev cargo swig
-    sudo apt-get -yqq install cmake
+    as_root apt-get -yqq update
+    as_root apt-get -yqq install python3-pip
+    as_root apt-get -yqq install build-essential libssl-dev libffi-dev python3-dev cargo swig
+    as_root apt-get -yqq install cmake
     # upgrade setuptools for the environment
-    sudo "$pythoncommand" -m pip install --upgrade setuptools
+    as_genmon "$pythoncommand" -m pip install --upgrade setuptools
 
-    sudo "$pythoncommand" -m pip install -r "$genmondir/requirements.txt" "$pipoptions"
+    as_genmon "$pythoncommand" -m pip install -r "$genmondir/requirements.txt" "$pipoptions"
     removestraypackages
     installgpio
     fixenvowner
 
-    sudo chmod 775 "$genmondir/startgenmon.sh"
-    sudo chmod 775 "$genmondir/genmonmaint.sh"
+    as_genmon chmod 775 "$genmondir/startgenmon.sh"
+    as_genmon chmod 775 "$genmondir/genmonmaint.sh"
     installrpirtscts
 
     if [ -z "$2" ] && [ "$1" != "noprompt" ]; then    # Is parameter #1 zero length?
@@ -312,15 +356,15 @@ function installgenmon() {
           if is_pifive || [ "$is_raspbian" = false ]; then
             # on a raspberry pi 5 or Ubuntu use /dev/ttyAMA0 instead of /dev/serial0
             echo "Using port /dev/ttyAMA0"
-            sudo sudo sed -i 's/\/dev\/serial0/\/dev\/ttyAMA0/gI' /etc/genmon/genmon.conf
+            as_genmon sed -i 's/\/dev\/serial0/\/dev\/ttyAMA0/gI' "${config_path}genmon.conf"
           fi
           ;; # serial, nothing to do if pi 4 or lower
         t|T ) echo "Network connection used for serial over TCP/IP. Not setting up onboard serial port"
-          sudo sed -i 's/use_serial_tcp = False/use_serial_tcp = True/gI' /etc/genmon/genmon.conf
+          as_genmon sed -i 's/use_serial_tcp = False/use_serial_tcp = True/gI' "${config_path}genmon.conf"
           useserial=false
           ;; # TCP/IP bridge
         u|U ) echo "USB serial. Not setting up onboard serial port, using USB serial /dev/ttyUSB0"
-          sudo sudo sed -i 's/\/dev\/serial0/\/dev\/ttyUSB0/gI' /etc/genmon/genmon.conf
+          as_genmon sed -i 's/\/dev\/serial0/\/dev\/ttyUSB0/gI' "${config_path}genmon.conf"
           useserial=false
           ;; # USB Connection
         *)
@@ -370,6 +414,15 @@ function installedservice() {
   fi
 }
 #-------------------------------------------------------------------------------
+# The user the service of config folder $1 runs genmon as (its User=), empty
+# when there is no service or it runs genmon as root
+function serviceuser() {
+  local name
+  name=$(installedservice "$1")
+  [ -n "$name" ] || return 0
+  sed -n 's/^User=\([^[:space:]]*\)[[:space:]]*$/\1/p' "$systemd_dir/$name.d/genmon.conf" | tail -n 1
+}
+#-------------------------------------------------------------------------------
 # The config folder a crontab line starts genmon with ($1): its -c, or
 # /etc/genmon
 function crontabconfig() {
@@ -393,7 +446,7 @@ function removecrontabline() {
   current=$(mktemp)
   updated=$(mktemp)
   # shellcheck disable=SC2024  # root's crontab, saved to a temp file
-  sudo crontab -l > "$current" 2>/dev/null
+  as_root crontab -l > "$current" 2>/dev/null
   while IFS= read -r line || [ -n "$line" ]; do
     if crontabisthiscopy "$line"; then
       echo "Removing from crontab: $line" >&2
@@ -403,7 +456,7 @@ function removecrontabline() {
     fi
   done < "$current" > "$updated"
   if [ "$removed" = true ]; then
-    sudo crontab "$updated"
+    as_root crontab "$updated"
   fi
   rm -f "$current" "$updated"
 }
@@ -423,18 +476,18 @@ function installservice() {
   echo "Installing the systemd service $name..."
   # stopped first: the service starts it again
   bash "$genmondir/startgenmon.sh" stop -c "$config_path"
-  sudo mkdir -p "$dropin"
-  sudo cp "$genmondir/systemd/genmon@.service" "$systemd_dir/genmon@.service"
+  as_root mkdir -p "$dropin"
+  as_root cp "$genmondir/systemd/genmon@.service" "$systemd_dir/genmon@.service"
   printf '%s\n' "# written by genmonmaint.sh -S on, see genmon@.service" \
     "[Service]" \
     "Environment=\"GENMON_DIR=$genmondir\" \"GENMON_PYTHON=$python\"" \
-    "WorkingDirectory=$genmondir" | sudo tee "$dropin/genmon.conf" > /dev/null
-  if ! sudo systemctl daemon-reload || ! sudo systemctl enable --now "$name"; then
+    "WorkingDirectory=$genmondir" | as_root tee "$dropin/genmon.conf" > /dev/null
+  if ! as_root systemctl daemon-reload || ! as_root systemctl enable --now "$name"; then
     echo "ERROR: the systemd service could not be started, genmon is still started from crontab" >&2
-    sudo systemctl disable "$name" > /dev/null 2>&1
-    sudo rm -f "$dropin/genmon.conf"
-    sudo rmdir "$dropin" 2>/dev/null
-    sudo systemctl daemon-reload
+    as_root systemctl disable "$name" > /dev/null 2>&1
+    as_root rm -f "$dropin/genmon.conf"
+    as_root rmdir "$dropin" 2>/dev/null
+    as_root systemctl daemon-reload
     bash "$genmondir/startgenmon.sh" start -c "$config_path"
     return 1
   fi
@@ -454,15 +507,15 @@ function removeservice() {
   fi
   dropin="$systemd_dir/$name.d"
   echo "Removing the systemd service $name..."
-  sudo systemctl disable --now "$name"
+  as_root systemctl disable --now "$name"
   # only our file: a user's own settings (systemctl edit) stay
-  sudo rm -f "$dropin/genmon.conf"
-  sudo rmdir "$dropin" 2>/dev/null
+  as_root rm -f "$dropin/genmon.conf"
+  as_root rmdir "$dropin" 2>/dev/null
   # the template is kept while another copy of genmon uses it
   if ! compgen -G "$systemd_dir/genmon@*.service.d/genmon.conf" > /dev/null; then
-    sudo rm -f "$systemd_dir/genmon@.service"
+    as_root rm -f "$systemd_dir/genmon@.service"
   fi
-  sudo systemctl daemon-reload
+  as_root systemctl daemon-reload
   updatecrontab
   bash "$genmondir/startgenmon.sh" start -c "$config_path"
 }
@@ -482,7 +535,7 @@ function updatecrontab() {
     current=$(mktemp)
     updated=$(mktemp)
     # shellcheck disable=SC2024  # root's crontab, saved to a temp file
-    sudo crontab -l > "$current" 2>/dev/null
+    as_root crontab -l > "$current" 2>/dev/null
     # messages go to stderr: the lines written here are the new crontab
     while IFS= read -r line || [ -n "$line" ]; do
         if crontabisthiscopy "$line"; then
@@ -515,7 +568,7 @@ function updatecrontab() {
         changed=true
     fi
     if [ "$changed" = true ]; then
-        sudo crontab "$updated"
+        as_root crontab "$updated"
     fi
     rm -f "$current" "$updated"
 }
@@ -526,51 +579,51 @@ function archivelogs() {
 
     echo "Archive log files from $log_path ..."
     cd "$genmondir" || return 1
-    sudo rm -r genmon_logs
-    sudo rm genmon_logs.tar.gz
+    as_genmon rm -r genmon_logs
+    as_genmon rm genmon_logs.tar.gz
     mkdir genmon_logs
-    sudo cp "$log_path"genmon.log ./genmon_logs
-    sudo cp "$log_path"genserv.log ./genmon_logs
-    sudo cp "$log_path"mymail.log ./genmon_logs
-    sudo cp "$log_path"myserial.log ./genmon_logs
-    sudo cp "$log_path"mymodbus.log ./genmon_logs
-    sudo cp "$log_path"gengpio.log ./genmon_logs
-    sudo cp "$log_path"gengpioin.log ./genmon_logs
-    sudo cp "$log_path"gensms.log ./genmon_logs
-    sudo cp "$log_path"gensms_modem.log ./genmon_logs
-    sudo cp "$log_path"genmqtt.log ./genmon_logs
-    sudo cp "$log_path"genmqttin.log ./genmon_logs
-    sudo cp "$log_path"genpushover.log ./genmon_logs
-    sudo cp "$log_path"gensyslog.log ./genmon_logs
-    sudo cp "$log_path"genloader.log ./genmon_logs
-    sudo cp "$log_path"myserialtcp.log ./genmon_logs
-    sudo cp "$log_path"genlog.log ./genmon_logs
-    sudo cp "$log_path"genslack.log ./genmon_logs
-    sudo cp "$log_path"gencallmebot.log ./genmon_logs
-    sudo cp "$log_path"genexercise.log ./genmon_logs
-    sudo cp "$log_path"genemail2sms.log ./genmon_logs
-    sudo cp "$log_path"gencentriconnect.log ./genmon_logs
-    sudo cp "$log_path"genhomeassistant.log ./genmon_logs
-    sudo cp "$log_path"gentankutil.log ./genmon_logs
-    sudo cp "$log_path"genalexa.log ./genmon_logs
-    sudo cp "$log_path"gensnmp.log ./genmon_logs
-    sudo cp "$log_path"gentemp.log ./genmon_logs
-    sudo cp "$log_path"gentankdiy.log ./genmon_logs
-    sudo cp "$log_path"gengpioledblink.log ./genmon_logs
-    sudo cp "$log_path"gencthat.log ./genmon_logs
-    sudo cp "$log_path"genmopeka.log ./genmon_logs
-    sudo cp "$log_path"gencustomgpio.log ./genmon_logs
-    sudo cp "$log_path"gensms_voip.log ./genmon_logs
-    sudo cp "$log_path"genneevo.log ./genmon_logs
-    sudo cp "$log_path"genhalink.log ./genmon_logs
-    sudo cp "$log_path"genhubitat.log ./genmon_logs
+    as_genmon cp "$log_path"genmon.log ./genmon_logs
+    as_genmon cp "$log_path"genserv.log ./genmon_logs
+    as_genmon cp "$log_path"mymail.log ./genmon_logs
+    as_genmon cp "$log_path"myserial.log ./genmon_logs
+    as_genmon cp "$log_path"mymodbus.log ./genmon_logs
+    as_genmon cp "$log_path"gengpio.log ./genmon_logs
+    as_genmon cp "$log_path"gengpioin.log ./genmon_logs
+    as_genmon cp "$log_path"gensms.log ./genmon_logs
+    as_genmon cp "$log_path"gensms_modem.log ./genmon_logs
+    as_genmon cp "$log_path"genmqtt.log ./genmon_logs
+    as_genmon cp "$log_path"genmqttin.log ./genmon_logs
+    as_genmon cp "$log_path"genpushover.log ./genmon_logs
+    as_genmon cp "$log_path"gensyslog.log ./genmon_logs
+    as_genmon cp "$log_path"genloader.log ./genmon_logs
+    as_genmon cp "$log_path"myserialtcp.log ./genmon_logs
+    as_genmon cp "$log_path"genlog.log ./genmon_logs
+    as_genmon cp "$log_path"genslack.log ./genmon_logs
+    as_genmon cp "$log_path"gencallmebot.log ./genmon_logs
+    as_genmon cp "$log_path"genexercise.log ./genmon_logs
+    as_genmon cp "$log_path"genemail2sms.log ./genmon_logs
+    as_genmon cp "$log_path"gencentriconnect.log ./genmon_logs
+    as_genmon cp "$log_path"genhomeassistant.log ./genmon_logs
+    as_genmon cp "$log_path"gentankutil.log ./genmon_logs
+    as_genmon cp "$log_path"genalexa.log ./genmon_logs
+    as_genmon cp "$log_path"gensnmp.log ./genmon_logs
+    as_genmon cp "$log_path"gentemp.log ./genmon_logs
+    as_genmon cp "$log_path"gentankdiy.log ./genmon_logs
+    as_genmon cp "$log_path"gengpioledblink.log ./genmon_logs
+    as_genmon cp "$log_path"gencthat.log ./genmon_logs
+    as_genmon cp "$log_path"genmopeka.log ./genmon_logs
+    as_genmon cp "$log_path"gencustomgpio.log ./genmon_logs
+    as_genmon cp "$log_path"gensms_voip.log ./genmon_logs
+    as_genmon cp "$log_path"genneevo.log ./genmon_logs
+    as_genmon cp "$log_path"genhalink.log ./genmon_logs
+    as_genmon cp "$log_path"genhubitat.log ./genmon_logs
     # the programs' console output (genloader.py), if any
     for console_log in "$log_path"*_console.log "$log_path"*_console.log.1; do
-      [ -s "$console_log" ] && sudo cp "$console_log" ./genmon_logs
+      [ -s "$console_log" ] && as_genmon cp "$console_log" ./genmon_logs
     done
 
     tar -zcvf genmon_logs.tar.gz genmon_logs/
-    sudo rm -r genmon_logs
+    as_genmon rm -r genmon_logs
     echo "Done."
 }
 #-------------------------------------------------------------------------------
@@ -587,9 +640,9 @@ function restoregenmon() {
     RESTORE_HISTORY="$config_path"restore.txt
     if [ ! -f "$RESTORE_HISTORY" ]; then
       echo "$RESTORE_HISTORY does not exist. Creating.."
-      sudo touch "$RESTORE_HISTORY"
+      as_genmon touch "$RESTORE_HISTORY"
     fi
-    printf '%s\n' "$config_path" "$restore_file" "$current_time" | sudo tee -a "$RESTORE_HISTORY" > /dev/null
+    printf '%s\n' "$config_path" "$restore_file" "$current_time" | as_genmon tee -a "$RESTORE_HISTORY" > /dev/null
 
     base_filename="${restore_file##*/}"
 
@@ -599,26 +652,26 @@ function restoregenmon() {
     # echo copy restore archive to a temp folder
     if [[ -d temp_restore ]]; then
       echo removing temp_restore
-      sudo rm -r temp_restore
+      as_genmon rm -r temp_restore
     fi
 
     mkdir temp_restore 
-    sudo mv "$restore_file" ./temp_restore
+    as_genmon mv "$restore_file" ./temp_restore
     cd temp_restore || return 1
-    sudo tar -xzf "$base_filename"
+    as_genmon tar -xzf "$base_filename"
     # only files and folders are restored: a link copied to the config folder
     # would make genmon write its settings to the file the link points to
-    links=$(sudo find ./genmon_backup ! -type f ! -type d)
+    links=$(as_genmon find ./genmon_backup ! -type f ! -type d)
     if [[ -n "$links" ]]; then
       echo "ERROR: the backup contains links or special files, nothing was restored:"
       echo "$links"
       cd ..
-      sudo rm -r temp_restore
+      as_genmon rm -r temp_restore
       return 1
     fi
-    sudo cp -r ./genmon_backup/* "$config_path"
+    as_genmon cp -r ./genmon_backup/* "$config_path"
     cd ..
-    sudo rm -r temp_restore
+    as_genmon rm -r temp_restore
 }
 #-------------------------------------------------------------------------------
 # backup genmon
@@ -626,15 +679,15 @@ function backupgenmon() {
 
     echo "Backup genmon..."
     cd "$genmondir" || return 1
-    sudo rm -r genmon_backup
-    sudo rm genmon_backup.tar.gz
+    as_genmon rm -r genmon_backup
+    as_genmon rm genmon_backup.tar.gz
     mkdir genmon_backup
 
-    sudo cp -r "$config_path"*  ./genmon_backup
+    as_genmon cp -r "$config_path"*  ./genmon_backup
     # PIDs of running programs, not settings
-    sudo rm -f ./genmon_backup/genloader.pids
-    sudo tar -zcvf genmon_backup.tar.gz genmon_backup/
-    sudo rm -r genmon_backup
+    as_genmon rm -f ./genmon_backup/genloader.pids
+    as_genmon tar -zcvf genmon_backup.tar.gz genmon_backup/
+    as_genmon rm -r genmon_backup
     echo "Done."
 }
 #-------------------------------------------------------------------------------
@@ -663,18 +716,18 @@ function updategenmon() {
     UPDATE_HISTORY="$config_path"update.txt
     if [ ! -f "$UPDATE_HISTORY" ]; then
       echo "$UPDATE_HISTORY does not exist. Creating.."
-      sudo touch "$UPDATE_HISTORY"
+      as_genmon touch "$UPDATE_HISTORY"
     fi
 
     genmongit fetch origin
     checknewpythonversion
     genmongit reset --hard origin/master
-    sudo chmod 775 "$genmondir/startgenmon.sh"
-    sudo chmod 775 "$genmondir/genmonmaint.sh"
-    sudo chown -R "$(stat -c "%U" "$genmondir")" "$genmondir"
-    sudo chgrp -R "$(stat -c "%G" "$genmondir")" "$genmondir"
+    as_genmon chmod 775 "$genmondir/startgenmon.sh"
+    as_genmon chmod 775 "$genmondir/genmonmaint.sh"
+    as_genmon chown -R "$(stat -c "%U" "$genmondir")" "$genmondir"
+    as_genmon chgrp -R "$(stat -c "%G" "$genmondir")" "$genmondir"
 
-    printf '%s\n' "$current_time" | sudo tee -a "$UPDATE_HISTORY" > /dev/null
+    printf '%s\n' "$current_time" | as_genmon tee -a "$UPDATE_HISTORY" > /dev/null
     echo "Done."
 }
 
@@ -794,10 +847,12 @@ fi
 # built as folder + file name)
 [[ "$config_path" != */ ]] && config_path="$config_path/"
 [[ "$log_path" != */ ]] && log_path="$log_path/"
+# genmon's own user, if this copy runs as one (-S user)
+genmon_user=$(serviceuser "$config_path")
 
 echo ""
 if [ "$update_os" = true ] ; then
-   sudo apt-get --allow-releaseinfo-change update && sudo apt-get upgrade
+   as_root apt-get --allow-releaseinfo-change update && as_root apt-get upgrade
 fi
 
 check_os
