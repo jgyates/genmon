@@ -6553,20 +6553,20 @@ var Pages = {
         + 'this.src="images/' + encodeURIComponent(name) + '.png"' + '">';
     },
     render: function($c) {
-      var h = '<div class="page-title">'+icon('addons')+' Add-Ons</div>';
+      var h = '<div class="page-title">'+icon('addons')+' '+esc(T('Add-Ons'))+'</div>';
       h += '<div class="adn-filters">' +
-        '<button class="adn-filter active" data-filter="all">All</button>' +
-        '<button class="adn-filter" data-filter="active">Installed</button>' +
-        '<button class="adn-filter" data-filter="available">Available</button>' +
+        '<button class="adn-filter active" data-filter="all">'+esc(T('All'))+'</button>' +
+        '<button class="adn-filter" data-filter="active">'+esc(T('Installed'))+'</button>' +
+        '<button class="adn-filter" data-filter="available">'+esc(T('Available'))+'</button>' +
         '<div class="adn-search-wrap">' +
         '<svg class="adn-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-        '<input class="adn-search" placeholder="Search add-ons\u2026" id="adn-q"></div></div>';
+        '<input class="adn-search" placeholder="'+esc(T('Search add-ons\u2026'))+'" id="adn-q"></div></div>';
       /* Two sections: installed + available */
       h += '<div id="addon-sec-installed" class="adn-section">' +
-        '<div class="adn-section-hdr">'+icon('check')+' Installed</div>' +
+        '<div class="adn-section-hdr">'+icon('check')+' '+esc(T('Installed'))+'</div>' +
         '<div id="addon-grid-installed" class="adn-grid">' + Pages.addons._skeletons(3) + '</div></div>';
       h += '<div id="addon-sec-available" class="adn-section">' +
-        '<div class="adn-section-hdr">'+icon('download')+' Available</div>' +
+        '<div class="adn-section-hdr">'+icon('download')+' '+esc(T('Available'))+'</div>' +
         '<div id="addon-grid-available" class="adn-grid">' + Pages.addons._skeletons(4) + '</div></div>';
       $c.html(h);
 
@@ -6580,7 +6580,7 @@ var Pages = {
       API.get('get_add_on_settings', 12000).done(function(d){ Pages.addons._build(d); })
         .fail(function() {
           $('.adn-skel').remove();
-          $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">Failed to load add-ons.</div>');
+          $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('Failed to load add-ons.'))+'</div>');
           $('#addon-grid-available').empty();
         });
     },
@@ -6656,14 +6656,14 @@ var Pages = {
       if (cfg.url) h += '<a class="adn-tile-doc" href="'+esc(cfg.url)+'" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">' +
         '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
-        ' Documentation</a>';
-      if (enabled) h += '<div class="adn-tile-badge">Active</div>';
+        ' '+esc(T('Documentation'))+'</a>';
+      if (enabled) h += '<div class="adn-tile-badge">'+esc(T('Active'))+'</div>';
       h += '</div>';
       return h;
     },
     _build: function(data) {
       if (!data || typeof data !== 'object' || Object.keys(data).length === 0) {
-        $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">No add-ons found.</div>');
+        $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('No add-ons found.'))+'</div>');
         return;
       }
       Pages.addons._data = data;
@@ -6679,8 +6679,8 @@ var Pages = {
       var hi = '', ha = '';
       installed.forEach(function(m){ hi += self._buildTile(m, data[m]); });
       available.forEach(function(m){ ha += self._buildTile(m, data[m]); });
-      var $gi = $('#addon-grid-installed').html(hi || '<div class="text-muted text-center" style="grid-column:1/-1">No installed add-ons.</div>');
-      var $ga = $('#addon-grid-available').html(ha || '<div class="text-muted text-center" style="grid-column:1/-1">All add-ons are installed!</div>');
+      var $gi = $('#addon-grid-installed').html(hi || '<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('No installed add-ons.'))+'</div>');
+      var $ga = $('#addon-grid-available').html(ha || '<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('All add-ons are installed!'))+'</div>');
       /* installed tile → open settings directly */
       $gi.on('click', '.adn-tile', function() {
         var mod = $(this).data('mod');
@@ -6699,8 +6699,8 @@ var Pages = {
       if (!cfg) return;
       var self = Pages.addons;
       var title = cfg.title || mod;
-      Modal.confirm('Install ' + esc(title),
-        Modal.html('Do you want to install <strong>' + esc(title) + '</strong>?' +
+      Modal.confirm(T('Install {title}', {title: title}),
+        Modal.html(TH('Do you want to install {title}?', {title: '<strong>' + esc(title) + '</strong>'}) +
         (cfg.description ? '<br><span style="color:var(--text-2);font-size:.88rem">' + safeHtml(cfg.description) + '</span>' : '')),
         function() {
           /* animate tile out of available */
@@ -6711,7 +6711,7 @@ var Pages = {
             $('#addon-grid-installed .text-muted').remove();
             $tile.addClass('adn-active adn-tile-pop').data('enabled',true);
             $tile.find('.adn-tile-badge').remove();
-            $tile.append('<div class="adn-tile-badge">New</div>');
+            $tile.append('<div class="adn-tile-badge">' + esc(T('New')) + '</div>');
             $('#addon-grid-installed').append($tile);
             /* rebind click for installed behaviour */
             $tile.off('click').on('click', function() {
@@ -6723,7 +6723,7 @@ var Pages = {
             setTimeout(function(){ $tile.removeClass('adn-tile-pop'); }, 500);
             /* update available placeholder */
             if (!$('#addon-grid-available .adn-tile').length)
-              $('#addon-grid-available').html('<div class="text-muted text-center" style="grid-column:1/-1">All add-ons are installed!</div>');
+              $('#addon-grid-available').html('<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('All add-ons are installed!'))+'</div>');
             /* open config panel as new-install wizard */
             $('.adn-tile').removeClass('adn-selected');
             $tile.addClass('adn-selected');
@@ -6753,7 +6753,7 @@ var Pages = {
         });
         setTimeout(function(){ $tile.removeClass('adn-tile-pop'); }, 500);
         if (!$('#addon-grid-installed .adn-tile').length)
-          $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">No installed add-ons.</div>');
+          $('#addon-grid-installed').html('<div class="text-muted text-center" style="grid-column:1/-1">'+esc(T('No installed add-ons.'))+'</div>');
       }, 320);
     },
     /* ---- Detail / settings modal ---- */
@@ -6785,15 +6785,15 @@ var Pages = {
       h += '</div>';
 
       if (isNew)
-        h += '<div class="adn-wizard-hint">'+icon('zap')+' Configure the settings below, then click <strong>Save &amp; Start</strong> to activate.</div>';
+        h += '<div class="adn-wizard-hint">'+icon('zap')+' <span>'+TH('Configure the settings below, then click {button} to activate.', {button: '<strong>' + esc(T('Save & Start')) + '</strong>'})+'</span></div>';
       if (desc) h += '<p class="adn-detail-desc">'+safeHtml(desc)+'</p>';
       if (url) h += '<a class="addon-link" href="'+esc(url)+'" target="_blank" rel="noopener">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
-        ' Documentation</a>';
+        ' '+esc(T('Documentation'))+'</a>';
 
       if (hasParams) {
-        h += '<div class="adn-detail-section-title">Settings</div>';
+        h += '<div class="adn-detail-section-title">'+esc(T('Settings'))+'</div>';
         h += '<div class="addon-params">';
         Object.keys(params).forEach(function(pk) {
           var p = params[pk];
@@ -6810,12 +6810,12 @@ var Pages = {
 
       h += '</div>'; /* end .adn-modal-body */
 
-      var saveLabel = isNew ? (btnIcon('play')+' Save &amp; Start') : (btnIcon('save')+' Save &amp; Apply');
+      var saveLabel = isNew ? (btnIcon('play')+' '+esc(T('Save & Start'))) : (btnIcon('save')+' '+esc(T('Save & Apply')));
 
       /* Use Modal.show with custom wider class */
       Modal.show(title, Modal.html(h), [
-        {text:'Cancel', action:'cancel'},
-        {text: isNew ? 'Save & Start' : 'Save & Apply', cls:'btn-primary', action:'save'}
+        {text:T('Cancel'), action:'cancel'},
+        {text: isNew ? T('Save & Start') : T('Save & Apply'), cls:'btn-primary', action:'save'}
       ]);
 
       /* Widen the modal + replace the save button icon */
@@ -6840,7 +6840,7 @@ var Pages = {
         if (this.checked) {
           $tile.addClass('adn-active').data('enabled', true);
           $tile.find('.adn-tile-badge').remove();
-          $tile.append('<div class="adn-tile-badge">Active</div>');
+          $tile.append('<div class="adn-tile-badge">' + esc(T('Active')) + '</div>');
         } else {
           $tile.removeClass('adn-active').data('enabled', false);
           $tile.find('.adn-tile-badge').remove();
@@ -6869,9 +6869,9 @@ var Pages = {
           $tile.find('.adn-tile-badge').remove();
           if (payload[mod].enable === 'true') {
             $tile.addClass('adn-active').data('enabled', true);
-            $tile.append('<div class="adn-tile-badge">Active</div>');
+            $tile.append('<div class="adn-tile-badge">' + esc(T('Active')) + '</div>');
           }
-          Modal.restart(esc(title) + ' settings saved. Service is restarting\u2026');
+          Modal.restart(T('{title} settings saved. Service is restarting\u2026', {title: title}));
           API.set('set_add_on_settings', JSON.stringify(payload), 15000);
         } else {
           /* cancel */

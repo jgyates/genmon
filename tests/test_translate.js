@@ -221,5 +221,12 @@ eq(m.T({one: '{n} entry', other: '{n} entries'}, {n: 5}), '5 записей', 'T
 m.set('en', {});
 eq(m.T({one: '{n} entry', other: '{n} entries'}, {n: 1}), '1 entry', 'T en 1 entry');
 
+// Add-Ons: the title is filled raw (Modal escapes it once), or as HTML through TH()
+m.set('ru', {'Install {title}': 'Установка дополнения {title}', 'Do you want to install {title}?': 'Установить {title}?'});
+eq(m.T('Install {title}', {title: 'Gen & Co'}), 'Установка дополнения Gen & Co', 'T ru add-on title raw');
+eq(m.TH('Do you want to install {title}?', {title: '<strong>Gen &amp; Co</strong>'}), 'Установить <strong>Gen &amp; Co</strong>?', 'TH ru add-on install');
+m.set('en', {});
+eq(m.TH('Do you want to install {title}?', {title: '<strong>X</strong>'}), 'Do you want to install <strong>X</strong>?', 'TH en add-on install');
+
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);

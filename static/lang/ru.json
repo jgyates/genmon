@@ -1647,6 +1647,18 @@
     "There are no journal entries to print.": "В журнале нет записей для печати.",
     "The print window was blocked. Allow pop-ups for this page and try again.": "Окно печати заблокировано. Разрешите всплывающие окна для этой страницы и попробуйте ещё раз.",
     "matching “{search}”": "по запросу «{search}»",
-    "printed {date}": "напечатано {date}"
+    "printed {date}": "напечатано {date}",
+    "Search add-ons…": "Поиск дополнений…",
+    "Failed to load add-ons.": "Не удалось загрузить дополнения.",
+    "No add-ons found.": "Дополнения не найдены.",
+    "No installed add-ons.": "Нет установленных дополнений.",
+    "All add-ons are installed!": "Все дополнения установлены!",
+    "Documentation": "Документация",
+    "Install {title}": "Установка дополнения {title}",
+    "Do you want to install {title}?": "Установить {title}?",
+    "Configure the settings below, then click {button} to activate.": "Настройте параметры ниже и нажмите {button}, чтобы включить дополнение.",
+    "Save & Start": "Сохранить и запустить",
+    "Save & Apply": "Сохранить и применить",
+    "{title} settings saved. Service is restarting…": "Настройки «{title}» сохранены. Служба перезапускается…"
   }
 }
