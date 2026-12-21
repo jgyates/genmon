@@ -182,6 +182,39 @@ class LinuxTests(PlatformTestCase):
             self.assertEqual(MyPlatform.GetActiveNetworkAdapter(), "eth0")
         self.assertEqual(MyPlatform.GetActiveNetworkAdapter("/no/such/folder"), "")
 
+    def test_network_adapter_default_route(self):
+        # the default route's interface wins over a port with a link that comes
+        # first (a Kohler RDC2 controller port, or the ports under a bridge);
+        # a tunnel (no broadcast) or a port without a link falls back
+        base = "/sys/class/net"
+        adapters = {"lo": (1, "0x9", "1"), "eth0": (2, "0x1003", "1"),
+                    "wlan0": (3, "0x1003", "1"), "wg0": (4, "0x91", "1")}
+        for name, (index, flags, carrier) in adapters.items():
+            self.files[base + "/" + name + "/ifindex"] = str(index)
+            self.files[base + "/" + name + "/flags"] = flags
+            self.files[base + "/" + name + "/carrier"] = carrier
+        header = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        route = "%s\t%s\t010BA8C0\t%s\t0\t0\t%d\t%s\t0\t0\t0\n"
+        self.files["/proc/net/route"] = (header
+                                         + route % ("eth0", "000BA8C0", "0001", 100, "00FFFFFF")
+                                         + route % ("eth0", "00000000", "0002", 50, "00000000")
+                                         + route % ("wlan0", "00000000", "0003", 600, "00000000")
+                                         + "wlan0\t00000000\t010BA8C0\tzz\n")
+        self.assertEqual(MyPlatform.GetDefaultRouteAdapters(), ["wlan0"])
+        with mock.patch.object(myplatform.os, "listdir", return_value=["wlan0", "lo", "eth0", "wg0"]):
+            self.assertEqual(MyPlatform.GetActiveNetworkAdapter(), "wlan0")
+            # a VPN tunnel as the default route: the first connected port
+            self.files["/proc/net/route"] = header + route % ("wg0", "00000000", "0003", 0, "00000000")
+            self.assertEqual(MyPlatform.GetActiveNetworkAdapter(), "eth0")
+            # several default routes: the lowest metric that is connected
+            self.files["/proc/net/route"] = (header
+                                             + route % ("eth0", "00000000", "0003", 700, "00000000")
+                                             + route % ("wlan0", "00000000", "0003", 600, "00000000"))
+            self.assertEqual(MyPlatform.GetDefaultRouteAdapters(), ["wlan0", "eth0"])
+            self.assertEqual(MyPlatform.GetActiveNetworkAdapter(), "wlan0")
+            self.files[base + "/wlan0/carrier"] = "0"
+            self.assertEqual(MyPlatform.GetActiveNetworkAdapter(), "eth0")
+
     def test_linux_info(self):
         self.files["/proc/stat"] = PROC_STAT
         self.files["/etc/os-release"] = OS_RELEASE

@@ -323,12 +323,19 @@ function logEntry(line) {
     optional ", Estimated Fuel: 1.20 gal", in the page language. */
 function outageEntry(line) {
   if (!I18N_LANG || I18N_LANG === 'en') return line;
-  var m = /^\s*(\d{1,2}-\d{1,2}-\d{4} \d{1,2}:\d{2}:\d{2}), Duration: ([^,]+?)(?:, Estimated Fuel: (.+?))?\s*$/.exec(line || '');
+  var m = /^\s*(\d{1,2}-\d{1,2}-\d{4} \d{1,2}:\d{2}:\d{2}), Duration: (.+?)(?:, Estimated Fuel: (.+?))?\s*$/.exec(line || '');
   if (!m) return T(line);
   var p = parseLogDate(m[1]);
-  var v = {date: (p && fmtDateTimeNum(p)) || m[1], duration: m[2].trim()};
+  var v = {date: (p && fmtDateTimeNum(p)) || m[1], duration: fmtDuration(m[2])};
   if (m[3]) { v.fuel = TV(m[3]); return T('{date}, Duration: {duration}, Estimated Fuel: {fuel}', v); }
   return T('{date}, Duration: {duration}', v);
+}
+/** An outage duration, "0:05:02" or "1 day, 2:03:04" (Python's timedelta),
+    in the page language. */
+function fmtDuration(s) {
+  s = String(s == null ? '' : s).trim();
+  var m = /^(\d+) days?, (\d+:\d{2}:\d{2})$/.exec(s);
+  return m ? T({one: '{n} day, {time}', other: '{n} days, {time}'}, {n: +m[1], time: m[2]}) : s;
 }
 /** "2026-12-21 14:00:00" (outage status) in the page language. */
 function fmtSpaceISO(s) {
@@ -355,7 +362,7 @@ function TV(v) {
     var os = /^System in outage since (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$/.exec(v);
     if (os) return T('System in outage since {date}', {date: fmtSpaceISO(os[1])});
     var lo = /^Last outage occurred at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) and lasted (.+)\.$/.exec(v);
-    if (lo) return T('Last outage occurred at {date} and lasted {duration}.', {date: fmtSpaceISO(lo[1]), duration: lo[2]});
+    if (lo) return T('Last outage occurred at {date} and lasted {duration}.', {date: fmtSpaceISO(lo[1]), duration: fmtDuration(lo[2])});
     if (/^\s*\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}\s+\d{1,2}:\d{2}:\d{2}\s+\S/.test(v)) {
       var le = logEntry(v);
       return le.time + ' ' + le.msg;

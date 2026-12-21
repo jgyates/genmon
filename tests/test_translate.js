@@ -173,10 +173,14 @@ const LOGRU = { 'Overcrank': 'Не запустился (OVERCRANK)', 'Low Batte
   '{alarm} — warning': '{alarm} — предупреждение', '{alarm} — alarm code {code}': '{alarm} — авария, код {code}',
   '{date}, Duration: {duration}': '{date}, длительность {duration}',
   '{date}, Duration: {duration}, Estimated Fuel: {fuel}': '{date}, длительность {duration}, топлива ≈ {fuel}', 'unit|gal': 'гал.',
-  'System in outage since {date}': 'Отключение электросети с {date}' };
+  'System in outage since {date}': 'Отключение электросети с {date}',
+  'Last outage occurred at {date} and lasted {duration}.': 'Последнее отключение: {date}, длительность {duration}.',
+  '{n} days, {time}': { one: '{n} день {time}', few: '{n} дня {time}', many: '{n} дней {time}', other: '{n} дня {time}' } };
 m.set('en', {}); m.altDate(false); m.hour12(null);
 eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '07/08/20 13:18:46 Overcrank : Alarm Code: 1100', 'TV en log line unchanged');
 eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02'), '12-21-2026 14:00:00, Duration: 0:05:02', 'outageEntry en unchanged');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 1 day, 2:03:04, Estimated Fuel: 14.80 gal'), '12-21-2026 14:00:00, Duration: 1 day, 2:03:04, Estimated Fuel: 14.80 gal', 'outageEntry en over a day unchanged');
+eq(m.TV('Last outage occurred at 2026-12-21 14:00:00 and lasted 2 days, 0:10:00.'), 'Last outage occurred at 2026-12-21 14:00:00 and lasted 2 days, 0:10:00.', 'TV en last outage over a day unchanged');
 eq(m.logEntry('07/08/20 13:18:46 Overcrank').time, '07/08/20 13:18:46', 'logEntry en keeps the date');
 m.set('ru', LOGRU); m.hour12(false);
 eq(m.logMsg('Overcrank : Alarm Code: 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg alarm with code');
@@ -191,6 +195,9 @@ eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '08.07.2020, 13:18:46
 eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02'), '21.12.2026, 14:00:00, длительность 0:05:02', 'outageEntry ru');
 eq(m.outageEntry('12-21-2026 14:00:00, Duration: 0:05:02, Estimated Fuel: 1.20 gal'), '21.12.2026, 14:00:00, длительность 0:05:02, топлива ≈ 1,20 гал.', 'outageEntry ru with fuel');
 eq(m.TV('System in outage since 2026-12-21 14:00:00'), 'Отключение электросети с 21.12.2026, 14:00:00', 'TV ru outage status');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 1 day, 2:03:04'), '21.12.2026, 14:00:00, длительность 1 день 2:03:04', 'outageEntry ru over a day');
+eq(m.outageEntry('12-21-2026 14:00:00, Duration: 5 days, 2:03:04, Estimated Fuel: 14.80 gal'), '21.12.2026, 14:00:00, длительность 5 дней 2:03:04, топлива ≈ 14,80 гал.', 'outageEntry ru over a day with fuel');
+eq(m.TV('Last outage occurred at 2026-12-21 14:00:00 and lasted 2 days, 0:10:00.'), 'Последнее отключение: 21.12.2026, 14:00:00, длительность 2 дня 0:10:00.', 'TV ru last outage over a day');
 m.altDate(true);
 eq(m.logEntry('08/07/20 13:18:46 Overcrank').time, '08.07.2020, 13:18:46', 'logEntry ru day first');
 m.altDate(false); m.hour12(null);

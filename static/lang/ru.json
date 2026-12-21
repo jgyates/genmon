@@ -1134,7 +1134,7 @@
     "The model of your generator as detected by the software": "Модель генератора, определённая программой",
     "The voltage configuration of the industrial generator.": "Схема напряжения промышленного генератора.",
     "12 for one battery, 24 for two batteries": "12 — одна батарея, 24 — две батареи",
-    "Set to h_100 for H-100 mode or powerzone for PowerZone or custom to use an imported controller configuration, otherwise the software will default to Nexus/Evolution Mode": "h_100 — режим H-100, powerzone — PowerZone, custom — импортированная конфигурация контроллера; иначе используется режим Nexus/Evolution",
+    "Set to h_100 for H-100 mode or powerzone for PowerZone or custom to use an imported controller configuration or kohler_rdc for the Kohler (Rehlko) RDC2 controller, otherwise the software will default to Nexus/Evolution Mode": "h_100 — режим H-100, powerzone — PowerZone, custom — импортированная конфигурация контроллера, kohler_rdc — контроллер Kohler (Rehlko) RDC2; иначе используется режим Nexus/Evolution",
     "Only used for custom controller type. Select the controller configuration to use for the custom controller type. See the project wiki for more info on custom controller support": "Только для типа контроллера custom: какую конфигурацию контроллера использовать. Подробнее — в вики проекта",
     "Only used for custom controller type. List the exact text description for alarms that should be ignored separated by commas if multiple alarms are ignored.": "Только для типа контроллера custom: точные тексты аварий, которые нужно игнорировать, через запятую.",
     "Set the phase of the controller for genmon's use. This value is used only by genmon. It does not set the phase of the controller, but tells genmon the phase of the generator (e.g. 1 for single phase, 3 for three phase). For most controllers this value is ignored, however some custom config based controllers, like MEBAY can set this value based on the controller configuration.": "Число фаз для genmon. Используется только genmon и не меняет настройку контроллера, а сообщает genmon, сколько фаз у генератора (1 или 3). Для большинства контроллеров игнорируется; некоторые контроллеры с custom-конфигурацией, например MEBAY, задают его сами.",
@@ -1594,6 +1594,12 @@
     "{date}, Duration: {duration}, Estimated Fuel: {fuel}": "{date}, длительность {duration}, топлива ≈ {fuel}",
     "System in outage since {date}": "Отключение электросети с {date}",
     "Last outage occurred at {date} and lasted {duration}.": "Последнее отключение: {date}, длительность {duration}.",
+    "{n} days, {time}": {
+      "one": "{n} день {time}",
+      "few": "{n} дня {time}",
+      "many": "{n} дней {time}",
+      "other": "{n} дня {time}"
+    },
     "No outage data.": "Нет данных об отключениях.",
     "No entries.": "Нет записей.",
     "No log data.": "Нет данных журнала.",

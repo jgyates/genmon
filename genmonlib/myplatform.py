@@ -398,32 +398,64 @@ class MyPlatform(MyCommon):
 
     # ------------ MyPlatform::GetActiveNetworkAdapter --------------------------
     @staticmethod
-    def GetActiveNetworkAdapter(sysnet_base="/sys/class/net"):
-        # First broadcast, link-up (carrier present) interface, read directly from
-        # /sys/class/net, replacing an "ip link | grep BROADCAST | grep -v NO-CARRIER
-        # | grep -m1 LOWER_UP | awk ..." shell pipeline (sh+ip+grep x3+awk). Iterated
-        # in ifindex order to match `ip link`.
-        IFF_BROADCAST = 0x2
+    def GetActiveNetworkAdapter(sysnet_base="/sys/class/net", route_path="/proc/net/route"):
+        # The interface of the default route (lowest metric), so a second port,
+        # for example the one a Kohler RDC2 controller is cabled to, is not taken
+        # for the network connection. Without a usable default route: the first
+        # broadcast, link-up interface in ifindex order, as `ip link` lists them.
+        # Read directly from /proc and /sys, no shell pipeline.
+        for iface in MyPlatform.GetDefaultRouteAdapters(route_path):
+            if MyPlatform.IsAdapterConnected(sysnet_base, iface):
+                return iface
         try:
             ifaces = sorted(
                 os.listdir(sysnet_base),
                 key=lambda i: int(MyPlatform.ReadSysFile(os.path.join(sysnet_base, i, "ifindex"))),
             )
-        except OSError:
+        except (OSError, ValueError):
             return ""
         for iface in ifaces:
-            if iface == "lo":
-                continue
-            try:
-                flags = int(MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "flags")), 16)
-                if not (flags & IFF_BROADCAST):
-                    continue
-                if MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "carrier")) != "1":
-                    continue  # LOWER_UP and not NO-CARRIER
-            except OSError:
-                continue
-            return iface
+            if iface != "lo" and MyPlatform.IsAdapterConnected(sysnet_base, iface):
+                return iface
         return ""
+
+    # ------------ MyPlatform::GetDefaultRouteAdapters --------------------------
+    @staticmethod
+    def GetDefaultRouteAdapters(route_path="/proc/net/route"):
+        # the interfaces of the IPv4 default routes that are up, lowest metric first
+        RTF_UP = 0x1
+        routes = []
+        try:
+            with open(route_path) as f:
+                lines = f.readlines()[1:]  # the first line is the header
+        except (IOError, OSError):
+            return []
+        for line in lines:
+            fields = line.split()
+            try:
+                # Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+                if fields[1] != "00000000" or fields[7] != "00000000":
+                    continue
+                if not (int(fields[3], 16) & RTF_UP):
+                    continue
+                routes.append((int(fields[6]), fields[0]))
+            except (IndexError, ValueError):
+                continue
+        return [iface for _metric, iface in sorted(routes)]
+
+    # ------------ MyPlatform::IsAdapterConnected -------------------------------
+    @staticmethod
+    def IsAdapterConnected(sysnet_base, iface):
+        # a broadcast interface (not a VPN tunnel) with a link (LOWER_UP and not
+        # NO-CARRIER)
+        IFF_BROADCAST = 0x2
+        try:
+            flags = int(MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "flags")), 16)
+            if not (flags & IFF_BROADCAST):
+                return False
+            return MyPlatform.ReadSysFile(os.path.join(sysnet_base, iface, "carrier")) == "1"
+        except (IOError, OSError, ValueError):
+            return False
 
     # ------------ MyPlatform::GetLinuxInfo -------------------------------------
     def GetLinuxInfo(self, JSONNum=False):

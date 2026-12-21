@@ -1909,7 +1909,7 @@
     "Controller Type",
     12,
     "generac_evo_nexus",
-    "Set to h_100 for H-100 mode or powerzone for PowerZone or custom to use an imported controller configuration, otherwise the software will default to Nexus/Evolution Mode",
+    "Set to h_100 for H-100 mode or powerzone for PowerZone or custom to use an imported controller configuration or kohler_rdc for the Kohler (Rehlko) RDC2 controller, otherwise the software will default to Nexus/Evolution Mode",
     "generac_evo_nexus,h_100,powerzone_pro,custom,kohler_rdc",
     "<CONF>/genmon.conf",
     "GenMon",
