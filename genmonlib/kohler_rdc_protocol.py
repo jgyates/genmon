@@ -505,8 +505,9 @@ class KohlerRDCProtocol(ProtocolBase):
             server.bind((self.ListenAddress, self.Port))
             server.listen(5)
             server.settimeout(SOCKET_TIMEOUT)
-            self.ServerSocket = server
+            # the port first: ServerSocket set means listening on Port
             self.Port = server.getsockname()[1]  # when the port is 0 (tests)
+            self.ServerSocket = server
             self.LastError = None
             self.LogDebug("Listening for the Kohler RDC on %s:%d" % (self.ListenAddress, self.Port))
             return True
