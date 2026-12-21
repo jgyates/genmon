@@ -379,6 +379,31 @@ setup() {
 }
 
 # ------------------------------------------------------------------------------
+# Give the controller port a profile again if it has none. NetworkManager
+# makes its own "Wired connection N" for a port without a profile only at
+# start, so after a restart with the setup in place the port would otherwise
+# stay without one until the next restart. Like NetworkManager's own, the new
+# profile is kept in memory only (DHCP, starts by itself).
+restore_controller_profile() {
+  [[ -n "${CONTROLLER_IF}" ]] || return 0
+  [[ -n "$(device_type "${CONTROLLER_IF}")" ]] || return 0 # unplugged
+  if [[ -n "$(nmcli -g CONNECTIONS.AVAILABLE-CONNECTIONS device show "${CONTROLLER_IF}" 2> /dev/null)" ]]; then
+    return 0
+  fi
+  local number=1
+  while nmcli -g NAME connection show | grep -qx "Wired connection ${number}"; do
+    number=$((number + 1))
+  done
+  local name="Wired connection ${number}"
+  if nmcli connection add type ethernet ifname "${CONTROLLER_IF}" con-name "${name}" \
+    connection.autoconnect yes save no > /dev/null 2>&1; then
+    pass "Profile '${name}' of ${CONTROLLER_IF} back in use"
+  else
+    warn "${CONTROLLER_IF} has no profile: it gets one at the next restart"
+  fi
+}
+
+# ------------------------------------------------------------------------------
 remove() {
   check_system
   load_state
@@ -406,6 +431,7 @@ remove() {
     pass "Profile '${UPLINK_PROFILE}' of ${UPLINK_IF} back in use"
     wait_for_address "${UPLINK_IF}"
   fi
+  restore_controller_profile
   if systemctl is-active --quiet "${REVERT_UNIT}.timer"; then
     systemctl stop "${REVERT_UNIT}.timer"
   fi
