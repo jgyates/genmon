@@ -4864,35 +4864,34 @@ var Pages = {
       var calIcon = '<svg class="cal-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/>' +
         '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
-      var h = '<div class="page-title">'+icon('journal')+' Service Journal</div>';
-      h += '<div class="card mb-2"><div class="card-header">' + icon('plus') + ' New Entry</div><div class="card-body">' +
+      var h = '<div class="page-title">'+icon('journal')+' '+esc(T('Service Journal'))+'</div>';
+      h += '<div class="card mb-2"><div class="card-header">' + icon('plus') + ' ' + esc(T('New Entry')) + '</div><div class="card-body">' +
         '<div class="form-row">' +
-        '<div class="form-group"><label class="form-label">Date</label>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Date'))+'</label>' +
         DateTimeInput.html('j-date', '', calIcon) + '</div>' +
-        '<div class="form-group"><label class="form-label">Type</label>' +
-        '<select class="form-select" id="j-type"><option>Maintenance</option><option>Repair</option>' +
-        '<option>Check</option><option>Observation</option><option>Note</option></select></div>' +
-        '<div class="form-group"><label class="form-label">Engine Hours</label>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Type'))+'</label>' +
+        '<select class="form-select" id="j-type">' + Pages.journal._typeOptions() + '</select></div>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Engine Hours'))+'</label>' +
         '<input class="form-input" type="number" id="j-hours" min="0" step="0.1" placeholder="0"></div></div>' +
-        '<div class="form-group"><label class="form-label">Comment</label>' +
-        '<textarea class="form-textarea" id="j-cmt" rows="2" placeholder="Describe the work performed…"></textarea></div>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Comment'))+'</label>' +
+        '<textarea class="form-textarea" id="j-cmt" rows="2" placeholder="'+esc(T('Describe the work performed…'))+'"></textarea></div>' +
         '<div class="form-actions" style="border:none;padding:0;margin:0">' +
-        '<button class="btn btn-sm btn-primary" id="j-add">'+btnIcon('plus')+' Add Entry</button></div></div></div>';
+        '<button class="btn btn-sm btn-primary" id="j-add">'+btnIcon('plus')+' '+esc(T('Add Entry'))+'</button></div></div></div>';
       h += '<div class="set-toolbar">' +
         '<div class="set-search-wrap">' +
         btnIcon('search', 16) +
-        '<input class="set-search-input" id="j-search" type="text" placeholder="Search journal\u2026"></div>' +
+        '<input class="set-search-input" id="j-search" type="text" placeholder="'+esc(T('Search journal…'))+'"></div>' +
         '<button class="btn btn-sm btn-outline" id="j-sort-toggle">' +
-        btnIcon('sort', 14) + ' <span id="j-sort-label">Newest First</span></button>' +
-        '<button class="btn btn-sm btn-outline" id="j-print" title="Print the entries shown">' +
-        btnIcon('printer', 14) + ' Print</button></div>';
-      h += '<div id="j-list" class="journal-list"><div class="text-muted text-center">Loading…</div></div>';
+        btnIcon('sort', 14) + ' <span id="j-sort-label">'+esc(T('Newest First'))+'</span></button>' +
+        '<button class="btn btn-sm btn-outline" id="j-print" title="'+esc(T('Print the entries shown'))+'">' +
+        btnIcon('printer', 14) + ' '+esc(T('Print'))+'</button></div>';
+      h += '<div id="j-list" class="journal-list"><div class="text-muted text-center">'+esc(T('Loading…'))+'</div></div>';
       $c.html(h);
 
       Pages.journal._newestFirst = Store.get('journalNewestFirst', false);
       function _updateSortBtn() {
         var nf = Pages.journal._newestFirst;
-        $('#j-sort-label').text(nf ? 'Newest First' : 'Oldest First');
+        $('#j-sort-label').text(nf ? T('Newest First') : T('Oldest First'));
         $('#j-sort-toggle').toggleClass('btn-primary', nf).toggleClass('btn-outline', !nf);
       }
       _updateSortBtn();
@@ -4930,7 +4929,7 @@ var Pages = {
           $('#j-cmt').val('');
           delete S.dirty['journal'];
           API.get('get_maint_log_json').done(function(d){ Pages.journal._list(d); });
-        }).fail(function(){ Modal.alert('Error','Failed to add entry.'); });
+        }).fail(function(){ Modal.alert(T('Error'), T('Failed to add entry.')); });
       });
 
       /* Dirty tracking: mark dirty when the comment has content */
@@ -4965,7 +4964,9 @@ var Pages = {
       if (q) {
         indices = indices.filter(function(i) {
           var e = all[i];
+          /* Also the date and type as shown, so a search in the page language finds them */
           var text = ((e.date||'')+' '+(e.type||'')+' '+
+            Pages.journal._fmtDate(e.date)+' '+T(e.type||'', 'value')+' '+
             (e.comment||'').replace(/<br\s*\/?>/gi, ' ')).toLowerCase();
           return text.indexOf(q) >= 0;
         });
@@ -4987,15 +4988,32 @@ var Pages = {
     _commentHtml: function(c) {
       return esc((c||'').replace(/<br\s*\/?>/gi, '\n')).replace(/\r\n|\r|\n/g, '<br>');
     },
+    /** The entry types: the value stays English (it is what the log stores). */
+    _TYPES: ['Maintenance', 'Repair', 'Check', 'Observation', 'Note'],
+    _typeOptions: function(sel) {
+      return Pages.journal._TYPES.map(function(t) {
+        return '<option value="' + t + '"' + (t === sel ? ' selected' : '') + '>' + esc(T(t, 'value')) + '</option>';
+      }).join('');
+    },
+    /** An entry date, "MM/DD/YYYY HH:MM" (always month first), in the page language. */
+    _fmtDate: function(s) {
+      if (!I18N_LANG || I18N_LANG === 'en') return s || '';
+      var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*$/.exec(s || '');
+      if (!m) return s || '';
+      return fmtDateTimeNum({y: +m[3], mo: +m[1], d: +m[2], h: +m[4], mi: +m[5], s: 0}) || s;
+    },
+    _fmtHours: function(h) {
+      return I18N_LANG && I18N_LANG !== 'en' ? fmtNum(String(h)) + ' ' + TU('hrs') : String(h) + ' hrs';
+    },
     _renderList: function() {
       var all = Pages.journal._data;
       if (!all.length) {
-        $('#j-list').html('<div class="text-muted text-center">No journal entries.</div>');
+        $('#j-list').html('<div class="text-muted text-center">' + esc(T('No journal entries.')) + '</div>');
         return;
       }
       var indices = Pages.journal._visibleIndices();
       if (!indices.length) {
-        $('#j-list').html('<div class="text-muted text-center">No matching entries.</div>');
+        $('#j-list').html('<div class="text-muted text-center">' + esc(T('No matching entries.')) + '</div>');
         return;
       }
 
@@ -5003,21 +5021,21 @@ var Pages = {
       indices.forEach(function(i) {
         var e = all[i];
         var cmt = Pages.journal._commentHtml(e.comment);
-        var hrs = e.hours ? ' &middot; ' + esc(String(e.hours)) + ' hrs' : '';
+        var hrs = e.hours ? ' &middot; ' + esc(Pages.journal._fmtHours(e.hours)) : '';
         h += '<div class="journal-entry">' +
-          '<div class="journal-date">'+esc(e.date)+'</div>' +
-          '<div class="journal-text"><strong>'+esc(e.type)+'</strong>' + hrs + '<br>'+cmt+'</div>' +
+          '<div class="journal-date">'+esc(Pages.journal._fmtDate(e.date))+'</div>' +
+          '<div class="journal-text"><strong>'+esc(T(e.type, 'value'))+'</strong>' + hrs + '<br>'+cmt+'</div>' +
           '<div class="journal-actions">' +
-          '<button class="btn btn-sm btn-outline j-edit" data-idx="'+i+'" title="Edit">' +
+          '<button class="btn btn-sm btn-outline j-edit" data-idx="'+i+'" title="'+esc(T('Edit'))+'">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
           '<path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>' +
           '<path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
-          '<button class="btn btn-sm btn-danger j-del" data-idx="'+i+'" title="Delete">&times;</button></div></div>';
+          '<button class="btn btn-sm btn-danger j-del" data-idx="'+i+'" title="'+esc(T('Delete'))+'">&times;</button></div></div>';
       });
       var $l = $('#j-list').html(h);
       $l.off('click','.j-del').on('click','.j-del', function() {
         var idx = $(this).data('idx');
-        Modal.confirm('Delete','Delete this journal entry?', function() {
+        Modal.confirm(T('Delete'), T('Delete this journal entry?'), function() {
           API.set('delete_row_maint_log', idx).done(function(){
             API.get('get_maint_log_json').done(function(d){ Pages.journal._list(d); });
           });
@@ -5043,24 +5061,21 @@ var Pages = {
         '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/>' +
         '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
       var cmt = (e.comment||'').replace(/<br\s*\/?>/gi, '\n');
-      var body = '<div class="form-group"><label class="form-label">Date</label>' +
+      var body = '<div class="form-group"><label class="form-label">'+esc(T('Date'))+'</label>' +
         DateTimeInput.html('je-date', dtVal, calIcon) + '</div>' +
-        '<div class="form-group"><label class="form-label">Type</label>' +
-        '<select class="form-select" id="je-type">' +
-        ['Maintenance','Repair','Check','Observation','Note'].map(function(t){
-          return '<option'+(t===e.type?' selected':'')+'>'+t+'</option>';
-        }).join('') + '</select></div>' +
-        '<div class="form-group"><label class="form-label">Engine Hours</label>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Type'))+'</label>' +
+        '<select class="form-select" id="je-type">' + Pages.journal._typeOptions(e.type) + '</select></div>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Engine Hours'))+'</label>' +
         '<input class="form-input" type="number" id="je-hours" min="0" step="0.1" value="'+esc(String(e.hours||0))+'"></div>' +
-        '<div class="form-group"><label class="form-label">Comment</label>' +
+        '<div class="form-group"><label class="form-label">'+esc(T('Comment'))+'</label>' +
         '<textarea class="form-textarea" id="je-cmt" rows="3">'+esc(cmt)+'</textarea></div>';
-      Modal.show('Edit Journal Entry', Modal.html(body), [
-        {text:'Cancel', action:'close'},
-        {text:'Save', cls:'btn-primary', action:'save'}
+      Modal.show(T('Edit Journal Entry'), Modal.html(body), [
+        {text:T('Cancel'), action:'close'},
+        {text:T('Save'), cls:'btn-primary', action:'save'}
       ]).onAction(function(a) {
         if (a !== 'save') return;
         var d = new Date(DateTimeInput.get('je-date'));
-        if (isNaN(d.getTime())) { Modal.alert('Error','Please enter a valid date.'); return; }
+        if (isNaN(d.getTime())) { Modal.alert(T('Error'), T('Please enter a valid date.')); return; }
         var entry = {
           date: String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+'/'+
                 d.getFullYear()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),
@@ -5073,7 +5088,7 @@ var Pages = {
         Modal.close();
         API.set('edit_row_maint_log', payload).done(function() {
           API.get('get_maint_log_json').done(function(d){ Pages.journal._list(d); });
-        }).fail(function(){ Modal.alert('Error','Failed to save entry.'); });
+        }).fail(function(){ Modal.alert(T('Error'), T('Failed to save entry.')); });
       });
     },
     /** Print the entries shown (search and sort order applied) as a plain table in a new window */
@@ -5081,31 +5096,38 @@ var Pages = {
       var all = Pages.journal._data;
       var indices = Pages.journal._visibleIndices();
       if (!indices.length) {
-        Modal.alert('Print', all.length ? 'No entries match the search.' : 'There are no journal entries to print.');
+        Modal.alert(T('Print'), all.length ? T('No entries match the search.') : T('There are no journal entries to print.'));
         return;
       }
       var win = window.open('', '_blank');
-      if (!win) { Modal.alert('Print', 'The print window was blocked. Allow pop-ups for this page and try again.'); return; }
+      if (!win) { Modal.alert(T('Print'), T('The print window was blocked. Allow pop-ups for this page and try again.')); return; }
 
       var si = S.startInfo || {};
       var sub = [];
       if (si.sitename) sub.push(esc(si.sitename));
-      if (si.model && si.model !== 'Unknown') sub.push(esc(si.model) + (si.nominalKW ? ' (' + esc(String(si.nominalKW)) + ' kW)' : ''));
+      if (si.model && si.model !== 'Unknown') sub.push(esc(si.model) + (si.nominalKW ? ' (' + esc(fmtNum(String(si.nominalKW)) + ' ' + TU('kW')) + ')' : ''));
       var q = ($('#j-search').val() || '').trim();
-      var meta = indices.length + (indices.length === 1 ? ' entry' : ' entries') +
-        (q ? ' matching &ldquo;' + esc(q) + '&rdquo;' : '') +
-        ' &middot; printed ' + esc(new Date().toLocaleString());
+      var nonEn = I18N_LANG && I18N_LANG !== 'en';
+      /* Same form as the entry dates: no seconds, 12 or 24 hours as set */
+      var now = new Date();
+      var printed = nonEn
+        ? fmtDateTimeNum({y: now.getFullYear(), mo: now.getMonth() + 1, d: now.getDate(),
+                          h: now.getHours(), mi: now.getMinutes(), s: 0})
+        : now.toLocaleString();
+      var meta = esc(T({one: '{n} entry', other: '{n} entries'}, {n: indices.length})) +
+        (q ? ' ' + esc(T('matching “{search}”', {search: q})) : '') +
+        ' &middot; ' + esc(T('printed {date}', {date: printed}));
 
       var rows = '';
       indices.forEach(function(i) {
         var e = all[i];
-        rows += '<tr><td class="nw">' + esc(e.date) + '</td><td class="nw">' + esc(e.type) + '</td>' +
-          '<td class="num">' + (e.hours ? esc(String(e.hours)) : '') + '</td>' +
+        rows += '<tr><td class="nw">' + esc(Pages.journal._fmtDate(e.date)) + '</td><td class="nw">' + esc(T(e.type, 'value')) + '</td>' +
+          '<td class="num">' + (e.hours ? esc(nonEn ? fmtNum(String(e.hours)) : String(e.hours)) : '') + '</td>' +
           '<td>' + Pages.journal._commentHtml(e.comment) + '</td></tr>';
       });
 
-      var title = 'Service Journal' + (si.sitename ? ' — ' + si.sitename : '');
-      win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' +
+      var title = T('Service Journal') + (si.sitename ? ' — ' + si.sitename : '');
+      win.document.write('<!DOCTYPE html><html lang="' + esc(I18N_LANG || 'en') + '"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' +
         'body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#000;margin:24px;font-size:11pt}' +
         'h1{font-size:16pt;margin:0 0 4px}.sub{font-size:11pt;margin:0 0 2px}.meta{font-size:9pt;color:#444;margin:0 0 14px}' +
         'table{width:100%;border-collapse:collapse}thead{display:table-header-group}' +
@@ -5114,10 +5136,11 @@ var Pages = {
         '.nw{white-space:nowrap}.num{text-align:right;white-space:nowrap}' +
         '@page{margin:15mm}@media print{body{margin:0}}' +
         '</style></head><body>' +
-        '<h1>Service Journal</h1>' +
+        '<h1>' + esc(T('Service Journal')) + '</h1>' +
         (sub.length ? '<p class="sub">' + sub.join(' &middot; ') + '</p>' : '') +
         '<p class="meta">' + meta + '</p>' +
-        '<table><thead><tr><th>Date</th><th>Type</th><th class="num">Engine Hours</th><th>Comment</th></tr></thead>' +
+        '<table><thead><tr><th>' + esc(T('Date')) + '</th><th>' + esc(T('Type')) + '</th><th class="num">' + esc(T('Engine Hours')) +
+        '</th><th>' + esc(T('Comment')) + '</th></tr></thead>' +
         '<tbody>' + rows + '</tbody></table></body></html>');
       win.document.close();
       win.focus();
