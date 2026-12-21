@@ -4,6 +4,8 @@
 flask
 cheroot
 pyotp
+# genserv passkey login (test_genserv_auth.py PasskeyLoginTests), the version of ../requirements.txt
+webauthn==2.7.0
 pyopenssl
 # genserv LDAP login (test_genserv_auth.py LDAPTests; the LDAP server is a mock)
 ldap3

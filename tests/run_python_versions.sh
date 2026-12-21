@@ -14,6 +14,11 @@
 #              tests/run_python_versions.sh 3.9 3.14   these versions
 #          with GENMON_CAPTURES set (see test_genmon_sim.py) the simulator tests
 #          run too.
+#
+#          Only Pythons uv installs itself are used (uv python install, then
+#          uv python find --system --managed-python), never the computer's own
+#          Python or an activated environment (VIRTUAL_ENV, or one on the
+#          PATH), so no other libraries leak into the tests.
 # -------------------------------------------------------------------------------
 
 VERSIONS="${*:-3.9 3.11 3.13}"
@@ -36,7 +41,14 @@ cd "$GENMON" || exit 2
 FAILED=""
 for VERSION in $VERSIONS; do
   echo "=== Python $VERSION"
-  if ! uv run --no-project --python "$VERSION" --with-requirements "$REQUIREMENTS" \
+  if ! uv python install -q "$VERSION" ||
+     ! PYTHON="$(uv python find --system --managed-python "$VERSION")"; then
+    echo "no uv-managed Python $VERSION"
+    FAILED="$FAILED $VERSION"
+    continue
+  fi
+  echo "$PYTHON"
+  if ! uv run --no-project --python "$PYTHON" --with-requirements "$REQUIREMENTS" \
        python -m unittest discover -s tests; then
     FAILED="$FAILED $VERSION"
   fi
