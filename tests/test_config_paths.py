@@ -47,8 +47,23 @@ FAKE_COMMANDS = {
     # in GENMON_TEST_SUDO_LOG if set
     "sudo": '#!/bin/bash\n'
             '[ -n "$GENMON_TEST_SUDO_LOG" ] && echo "$*" >> "$GENMON_TEST_SUDO_LOG"\n'
-            'if [ "$1" = "-u" ]; then shift 2; fi\n'
+            'if [ "$1" = "-u" ]; then\n'
+            '  shift 2\n'
+            '  # genmon\'s user can not reach a folder (a private home folder)\n'
+            '  if [ -n "$GENMON_TEST_UNREACHABLE" ] && [ "$1" = "test" ]; then exit 1; fi\n'
+            'fi\n'
             'exec "$@"\n',
+    # -S user: the user genmon exists if GENMON_TEST_USER_EXISTS is set; the
+    # groups dialout and gpio exist; useradd, usermod and chown are recorded
+    # in GENMON_TEST_USER_LOG; visudo too, and fails if GENMON_TEST_VISUDO_FAIL
+    "id": '#!/bin/bash\n'
+          'if [ "$1" = "-un" ]; then exec "$GENMON_TEST_REAL_PYTHON" -c \'import getpass; print(getpass.getuser())\'; fi\n'
+          '[ -n "$GENMON_TEST_USER_EXISTS" ]\n',
+    "getent": '#!/bin/bash\n[ "$1" = group ] && { [ "$2" = dialout ] || [ "$2" = gpio ]; }\n',
+    "useradd": '#!/bin/bash\necho "useradd $*" >> "$GENMON_TEST_USER_LOG"\n',
+    "usermod": '#!/bin/bash\necho "usermod $*" >> "$GENMON_TEST_USER_LOG"\n',
+    "chown": '#!/bin/bash\necho "chown $*" >> "$GENMON_TEST_USER_LOG"\n',
+    "visudo": '#!/bin/bash\necho "visudo $*" >> "$GENMON_TEST_USER_LOG"\n[ -z "$GENMON_TEST_VISUDO_FAIL" ]\n',
     # A Python of version GENMON_TEST_PYTHON_VERSION (3.11.2, or 3.7.3 with
     # GENMON_TEST_OLD_PYTHON set). The scripts ask python3 for its version (to
     # find a managed Python install); 0.0 is never one. The version check
@@ -135,7 +150,9 @@ class ShellScriptTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
                         GENMON_TEST_RECORD=self.record, GENMON_TEST_REAL_PYTHON=sys.executable,
                         GENMON_SYSTEMD_DIR=self.systemd_dir, GENMON_TEST_SYSTEMCTL_LOG=self.systemctl_log,
-                        GENMON_TEST_CRONTAB=self.crontab)
+                        GENMON_TEST_CRONTAB=self.crontab, GENMON_SUDOERS_DIR=self.path("sudoers.d"),
+                        GENMON_TEST_USER_LOG=self.path("user.txt"),
+                        GENMON_SERVICE_LOG_FOLDER=self.path("log", "genmon") + "/")
 
     def path(self, *names):
         return os.path.join(self.root, *names)
@@ -401,6 +418,129 @@ class ShellScriptTests(unittest.TestCase):
         code, output = self.run_script("genmonmaint.sh", "-S", "off", "-c", config, returncode=True)
         self.assertEqual(code, 0, output)
         self.assertIn("No genmon systemd service is installed", output)
+
+    # ---- -S user: genmon as a user of its own --------------------------------
+    def user_config(self):
+        # a copy started from crontab, with genmon's Python environment; the
+        # config folder has a "-" (\x2d in the service name)
+        config, _ = self.service_config()
+        config = os.path.join(config, "genmon-conf")
+        os.mkdir(config)
+        with open(os.path.join(config, "genmon.conf"), "w") as f:
+            f.write("[GenMon]\nsitename = Test\n")
+        with open(os.path.join(config, "genlog.conf"), "w") as f:
+            f.write("[genlog]\nfilename = /home/pi/genmon/LogFile.csv\n")
+        os.makedirs(os.path.join(self.genmon, "genenv", "bin"))
+        shutil.copy(self.path("bin", "python3"), os.path.join(self.genmon, "genenv", "bin", "python"))
+        self.write_crontab([self.crontab_line(config), "0 3 * * * /usr/local/bin/backup.sh"])
+        service = "genmon@" + config.strip("/").replace("-", "\\x2d").replace("/", "-") + ".service"
+        return config, service
+
+    def sudoers_path(self, service):
+        name = service[:-len(".service")]
+        return self.path("sudoers.d", "".join(c if c.isalnum() or c in "_-" else "_" for c in name))
+
+    def assert_unchanged(self, config, service):
+        self.assertEqual(self.read_lines(self.crontab)[0], self.crontab_line(config))
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, service + ".d")))
+        self.assertFalse(os.path.exists(self.path("sudoers.d")))
+        self.assertFalse([c for c in self.read_lines(self.path("user.txt")) if c.startswith("chown")])
+
+    def test_service_user(self):
+        config, service = self.user_config()
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        logs = self.path("log", "genmon") + "/"
+        # the user made, in the groups that exist; genmon's folders given to it
+        self.assertEqual(self.read_lines(self.path("user.txt"))[:4], [
+            "useradd --system --user-group --create-home --home-dir /var/lib/genmon --shell /usr/sbin/nologin genmon",
+            "usermod -aG dialout genmon", "usermod -aG gpio genmon",
+            "chown -R genmon:genmon " + self.genmon + " " + config + "/ " + logs])
+        self.assertTrue(os.path.isdir(logs))
+        # the logs moved from /var/log/ (not set) to a folder of their own
+        with open(os.path.join(config, "genmon.conf")) as f:
+            self.assertEqual(f.read(), "[GenMon]\nloglocation = " + logs + "\nsitename = Test\n")
+        with open(os.path.join(self.systemd_dir, service + ".d", "genmon.conf")) as f:
+            settings = f.read().splitlines()
+        self.assertIn('Environment="GENMON_DIR=' + self.genmon + '" "GENMON_PYTHON='
+                      + os.path.join(self.genmon, "genenv", "bin", "python") + '"', settings)
+        for line in ["User=genmon", "Group=genmon", "AmbientCapabilities=CAP_NET_BIND_SERVICE"]:
+            self.assertIn(line, settings)
+        # the sudoers rule: checked, then installed read only
+        sudoers = self.sudoers_path(service)
+        self.assertEqual(oct(os.stat(sudoers).st_mode & 0o777), "0o440")
+        with open(sudoers) as f:
+            rule = f.read().splitlines()[-1]
+        unit = service.replace("\\", "\\\\")
+        self.assertRegex(rule, r'^genmon ALL=\(root\) NOPASSWD: \S+/reboot "", \S+/shutdown -h, ')
+        for action in ["start", "stop", "restart", "kill --signal\\=SIGKILL"]:
+            self.assertIn("systemctl " + action + " " + unit, rule)
+        self.assertIn("\\\\x2d", rule)
+        self.assertTrue([c for c in self.read_lines(self.path("user.txt")) if c.startswith("visudo -cqf ")])
+        # restarted (it may run as root already); crontab line removed
+        self.assertEqual(self.read_lines(self.systemctl_log), ["daemon-reload", "enable " + service, "restart " + service])
+        self.assertEqual(self.read_lines(self.crontab), ["0 3 * * * /usr/local/bin/backup.sh"])
+        self.assertIn("NOTE: filename in genlog.conf is /home/pi/genmon/LogFile.csv: genmon can not write there", output)
+        self.assertIn("genmon now runs as the user genmon", output)
+        return config, service
+
+    def test_service_user_then_off(self):
+        config, service = self.test_service_user()
+        code, output = self.run_script("genmonmaint.sh", "-S", "off", "-c", config, returncode=True)
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.sudoers_path(service)))
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, service + ".d")))
+        self.assertEqual(self.read_lines(self.crontab)[-1], self.crontab_line(config))
+
+    def test_service_user_genmopeka(self):
+        # Bluetooth for genmopeka; an existing user is not made again
+        config, service = self.user_config()
+        with open(os.path.join(config, "genloader.conf"), "w") as f:
+            f.write("[genmopeka]\nmodule = genmopeka.py\nenable = True\n[gentemp]\nenable = False\n")
+        env = dict(self.env, GENMON_TEST_USER_EXISTS="1")
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, env=env, returncode=True)
+        self.assertEqual(code, 0, output)
+        with open(os.path.join(self.systemd_dir, service + ".d", "genmon.conf")) as f:
+            self.assertIn("AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN\n", f.read())
+        self.assertFalse([c for c in self.read_lines(self.path("user.txt")) if c.startswith("useradd")])
+
+    def test_service_user_in_a_home_folder(self):
+        # genmon in a home folder: its user can not reach it, nothing changed
+        config, service = self.user_config()
+        env = dict(self.env, GENMON_TEST_UNREACHABLE="1")
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, env=env, returncode=True)
+        self.assertEqual(code, 1, output)
+        self.assertIn("ERROR: the user genmon can not reach " + self.genmon, output)
+        self.assertIn("sudo git clone https://github.com/jgyates/genmon.git /opt/genmon", output)
+        self.assert_unchanged(config, service)
+
+    def test_service_user_shared_folders(self):
+        # a log folder that is not genmon's own is never given to its user;
+        # and genmon's Python environment is needed
+        config, service = self.user_config()
+        shared = os.path.realpath(tempfile.mkdtemp(prefix="shared_logs_"))
+        self.addCleanup(shutil.rmtree, shared, ignore_errors=True)
+        with open(os.path.join(config, "genmon.conf"), "w") as f:
+            f.write("[GenMon]\nloglocation = " + shared + "/\n")
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, returncode=True)
+        self.assertEqual(code, 1, output)
+        self.assertIn("is not a folder of genmon's own", output)
+        self.assert_unchanged(config, service)
+        shutil.rmtree(os.path.join(self.genmon, "genenv"))
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, returncode=True)
+        self.assertEqual(code, 1, output)
+        self.assertIn("ERROR: -S user needs genmon's Python environment", output)
+
+    def test_service_user_invalid_sudoers(self):
+        # visudo rejects the rule: back to crontab, no rule installed
+        config, service = self.user_config()
+        env = dict(self.env, GENMON_TEST_VISUDO_FAIL="1")
+        code, output = self.run_script("genmonmaint.sh", "-S", "user", "-c", config, env=env, returncode=True)
+        self.assertEqual(code, 1, output)
+        self.assertIn("ERROR: the sudoers rule for genmon is not valid", output)
+        self.assertFalse(os.path.exists(self.sudoers_path(service)))
+        self.assertFalse(os.path.exists(os.path.join(self.systemd_dir, service + ".d", "genmon.conf")))
+        self.assertEqual(self.read_lines(self.crontab)[0], self.crontab_line(config))
 
     def test_service_off_keeps_the_template_for_other_copies(self):
         config, service = self.service_on()
