@@ -214,5 +214,12 @@ eq(m.TV('Generator Monitor running for 5 days, 3:04:05.'), 'Genmon работа�
 eq(m.TV('0.25 MB of 5.00 MB'), '0,25 из 5,00 МБ', 'TV ru log size');
 eq(m.TV('Has occurred. Undervoltage Detected. '), 'Было. Пониженное питание сейчас.', 'TV ru Pi throttling');
 
+// Service Journal: printed entry count
+m.set('ru', {'{n} entries': {one: '{n} запись', few: '{n} записи', many: '{n} записей', other: '{n} записи'}});
+eq(m.T({one: '{n} entry', other: '{n} entries'}, {n: 21}), '21 запись', 'T ru 21 entries');
+eq(m.T({one: '{n} entry', other: '{n} entries'}, {n: 5}), '5 записей', 'T ru 5 entries');
+m.set('en', {});
+eq(m.T({one: '{n} entry', other: '{n} entries'}, {n: 1}), '1 entry', 'T en 1 entry');
+
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
