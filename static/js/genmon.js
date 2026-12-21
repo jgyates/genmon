@@ -363,6 +363,16 @@ function TV(v) {
     if (os) return T('System in outage since {date}', {date: fmtSpaceISO(os[1])});
     var lo = /^Last outage occurred at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) and lasted (.+)\.$/.exec(v);
     if (lo) return T('Last outage occurred at {date} and lasted {duration}.', {date: fmtSpaceISO(lo[1]), duration: fmtDuration(lo[2])});
+    /* Monitor: "Generator Monitor running for 2 days, 3:04:05." */
+    var rt = /^(.+?) running for ((?:\d+ days?, )?\d+:\d{2}:\d{2})\.$/.exec(v);
+    if (rt) return T('{program} running for {time}.', {program: T(rt[1]), time: fmtDuration(rt[2])});
+    /* Monitor: power log size "0.25 MB of 5.00 MB" */
+    var mb = /^([\d.]+) MB of ([\d.]+) MB$/.exec(v);
+    if (mb) return T('{used} MB of {max} MB', {used: fmtNum(mb[1]), max: fmtNum(mb[2])});
+    /* Raspberry Pi throttling: "Has occurred. Undervoltage Detected. " */
+    if (/^(?:(?:Has occurred|Throttling Active|ARM frequency capped|Undervoltage Detected)\.\s*)+$/.test(v)) {
+      return v.trim().split(/\.\s*/).filter(Boolean).map(function(x) { return T(x + '.'); }).join(' ');
+    }
     if (/^\s*\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}\s+\d{1,2}:\d{2}:\d{2}\s+\S/.test(v)) {
       var le = logEntry(v);
       return le.time + ' ' + le.msg;
@@ -4608,8 +4618,8 @@ var Pages = {
   monitor: {
     cmd: 'monitor_json',
     render: function($c) {
-      $c.html('<div class="page-title">'+icon('monitor')+' Monitor</div>' +
-        '<div id="mon-data"><div class="text-muted text-center">Loading…</div></div>');
+      $c.html('<div class="page-title">'+icon('monitor')+' '+esc(T('Monitor'))+'</div>' +
+        '<div id="mon-data"><div class="text-muted text-center">'+esc(T('Loading…'))+'</div></div>');
     },
     update: function(d) {
       if (!d) return;
@@ -4661,7 +4671,7 @@ var Pages = {
                   if (v && typeof v === 'object') {
                     /* nested sub-section */
                     flushRows();
-                    body += '<div class="mon-subsec"><div class="mon-subsec-title">' + esc(k) + '</div>' +
+                    body += '<div class="mon-subsec"><div class="mon-subsec-title">' + esc(T(k)) + '</div>' +
                       Pages.monitor._renderObj(v) + '</div>';
                   } else {
                     rows += Pages.monitor._kvRow(k, v);
@@ -4676,7 +4686,7 @@ var Pages = {
             h += '<div class="ext-data-grid">';
             for (var edKey in items) {
               if (!items.hasOwnProperty(edKey)) continue;
-              h += '<div class="ext-data-card"><div class="ext-data-card-hdr">' + esc(edKey) + '</div>' +
+              h += '<div class="ext-data-card"><div class="ext-data-card-hdr">' + esc(T(edKey)) + '</div>' +
                 '<div class="ext-data-card-body">' + Pages.monitor._renderObj(items[edKey]) + '</div></div>';
             }
             h += '</div>';
@@ -4700,7 +4710,7 @@ var Pages = {
               var v = item[k];
               if (v && typeof v === 'object') {
                 flush();
-                h += '<div class="ext-data-nested"><div class="ext-data-nested-hdr">' + esc(k) + '</div>' +
+                h += '<div class="ext-data-nested"><div class="ext-data-nested-hdr">' + esc(T(k)) + '</div>' +
                   Pages.monitor._renderObj(v) + '</div>';
               } else {
                 pending += Pages.monitor._kvRow(k, v);
@@ -4716,7 +4726,7 @@ var Pages = {
           var v = obj[k];
           if (v && typeof v === 'object') {
             flush();
-            h += '<div class="ext-data-nested"><div class="ext-data-nested-hdr">' + esc(k) + '</div>' +
+            h += '<div class="ext-data-nested"><div class="ext-data-nested-hdr">' + esc(T(k)) + '</div>' +
               Pages.monitor._renderObj(v) + '</div>';
           } else {
             pending += Pages.monitor._kvRow(k, v);
@@ -4745,6 +4755,8 @@ var Pages = {
         var vl = val.toLowerCase();
         cls = (vl === 'ok' || vl === 'sleeping' || vl === 'mppt') ? ' mon-val-ok' : ' mon-val-warn';
       }
+      /* a bare decimal ("Packets/Second": 182.75) with the page's decimal sign */
+      if (/^-?\d+\.\d+$/.test(val)) val = fmtNum(val);
       return UI.kvRow(k, val, cls);
     }
   },
