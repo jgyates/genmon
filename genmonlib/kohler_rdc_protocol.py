@@ -832,6 +832,11 @@ class KohlerRDCProtocol(ProtocolBase):
     def GetCommStats(self):
         stats = super(KohlerRDCProtocol, self).GetCommStats()
         try:
+            # the base class's "M: x, S: y" is modbus master / slave: here the
+            # messages from the controller and from the Kohler cloud (keep the
+            # name, the Home Assistant add-on reads Packet Count)
+            stats[0] = {"Packet Count": "Controller: %d, Cloud: %d"
+                        % (self.RxPacketCount, self.TxPacketCount)}
             stats.append({"Connection Mode": self.Mode})
             stats.append({"Cloud Setting": self.CloudMode})
             if self.InputFile is None:

@@ -54,8 +54,10 @@ STATUS = {"Status": [
                 {"Battery Voltage": num(13.1, "V")}, {"Unlisted Sensor": num(5.5, "V")}]},
     {"Line": [{"Utility Voltage": num(241, "V", "int")}]},
 ]}
-MAINT = {"Maintenance": [{"Model": "Test 22kW"}]}
-OUTAGE = {"Outage": [{"System In Outage": "No"}, {"Utility Voltage": num(241, "V", "int")}]}
+MAINT = {"Maintenance": [{"Model": "Test 22kW"}, {"Phase": 1},
+                         {"Nominal Frequency": num(60, "Hz", "int")}]}
+OUTAGE = {"Outage": [{"System In Outage": "No"}, {"Utility Voltage": num(241, "V", "int")},
+                     {"Outage Log": ""}]}
 
 
 def monitor(health="OK"):
@@ -395,6 +397,12 @@ class LinkTests(object):
         names = [s["name"] for s in entities["sensors"].values()]
         self.assertEqual(names.count("Utility Voltage"), 1)
         self.assertNotIn("Outage/Utility Voltage", self.addon.LastValues)
+        # a fixed count is not a measurement (Home Assistant would show 1.0)
+        self.assertNotIn("state_class", entities["sensors"]["maintenance_phase"])
+        frequency = entities["sensors"]["maintenance_nominal_frequency"]
+        self.assertEqual((frequency["unit"], frequency["state_class"]), ("Hz", "measurement"))
+        # an empty Outage Log (no outages yet) is not a sensor
+        self.assertNotIn("outage_outage_log", entities["sensors"])
 
     async def test_command(self):
         self.start()

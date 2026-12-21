@@ -227,7 +227,8 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         stats = {k: v for entry in protocol.GetCommStats() for k, v in entry.items()}
         self.assertEqual(stats["Connection Mode"], "proxy")
         self.assertEqual(stats["Kohler Cloud"], "127.0.0.1")
-        self.assertIn("Packet Count", stats)
+        # named for the controller and the cloud, not modbus master / slave
+        self.assertRegex(stats["Packet Count"], r"^Controller: [1-9][0-9]*, Cloud: [0-9]+$")
 
     def test_proxy_recorded(self):
         # the kohler_rdc_capture setting (see also test_kohler_rdc_capture.py)
@@ -480,6 +481,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(maintenance["Next Exercise"], "February 12, 2025 11:00")
         self.assertEqual(maintenance["Maintenance Period"], "365 days")
         self.assertEqual(maintenance["Total Operation Hours"], "20050.60 h")
+        self.assertEqual(maintenance["Nominal Frequency"], "60 Hz")
 
     def test_base_status(self):
         controller = self.controller()
@@ -494,6 +496,11 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertTrue(controller.OutageSupported())
         outage = self.flatten(controller.DisplayOutage(DictOut=True)["Outage"])
         self.assertEqual(outage["Utility Voltage"], "251.00 V")
+        # the controller file has no threshold and pickup voltages (0): the
+        # values the outage check uses are shown, from the nominal 240 V
+        self.assertEqual(controller.GetOutageVoltages(), (144, 192))
+        self.assertEqual(outage["Utility Threshold Voltage"], "144 V")
+        self.assertEqual(outage["Utility Pickup Voltage"], "192 V")
 
     def test_values_not_kept(self):
         controller = self.controller()

@@ -66,6 +66,9 @@ except ImportError:
 class GenHubitat(MySupport):
     """REST + WebSocket API server bridging genmon to Hubitat."""
 
+    # numbers that are fixed counts, not measurements
+    FIXED_NUMBER_PATHS = {"Maintenance/Phase"}
+
     def __init__(
         self,
         log=None,
@@ -1044,6 +1047,10 @@ class GenHubitat(MySupport):
                 # Skip indexed collection entries (e.g. Outage Log/0/Date)
                 if any(seg.isdigit() for seg in path.split("/")):
                     continue
+                # an empty Outage Log is an empty string: not a sensor (with
+                # entries it is a collection, skipped above)
+                if path == "Outage/Outage Log":
+                    continue
                 if not self.IncludeMonitorStats and path.startswith("Monitor/"):
                     continue
                 if not self.IncludeWeather and "Weather" in path:
@@ -1076,7 +1083,9 @@ class GenHubitat(MySupport):
                         # the raw dict carried a unit
                         unit = num_json_units.get(path)
                         # Even without a unit, mark as numeric measurement
-                        if not unit:
+                        # (not a fixed count such as the phase: it would be
+                        # shown as 1.0)
+                        if not unit and path not in self.FIXED_NUMBER_PATHS:
                             self.DynamicSensors[entity_id]["state_class"] = "measurement"
 
                     if unit:

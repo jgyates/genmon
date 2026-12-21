@@ -128,7 +128,7 @@
     "Rated kW": "20"
    },
    {
-    "Nominal Frequency": 60
+    "Nominal Frequency": "60 Hz"
    },
    {
     "Phase": 3

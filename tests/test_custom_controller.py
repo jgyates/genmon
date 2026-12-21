@@ -538,7 +538,7 @@ class CumminsPCC1302Tests(ControllerTestCase):
         self.assertEqual(maint["Alternator Nominal Voltage"], "208 V")
         self.assertEqual(maint["Connection Type"], "Wye")
         # the rated frequency and phase are shown by genmon (not repeated)
-        self.assertEqual(maint["Nominal Frequency"], 60)
+        self.assertEqual(maint["Nominal Frequency"], "60 Hz")
         self.assertEqual(maint["Phase"], 3)
         self.assertNotIn("Alternator Frequency", maint)
         self.assertNotIn("Output Connection", maint)

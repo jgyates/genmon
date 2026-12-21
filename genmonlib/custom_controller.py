@@ -845,21 +845,28 @@ class CustomController(GeneratorController):
             ReturnValue, UtilityVolts = self.GetSingleEntry("linevoltage")
             if not ReturnValue or UtilityVolts == None:
                 return
-            ReturnValue, ThresholdVoltage = self.GetSingleEntry("thresholdvoltage")
-            if not ReturnValue or ThresholdVoltage == 0 or ThresholdVoltage == None:
-                ThresholdVoltage = int(self.NominalLineVolts * 0.60)
-
-            ReturnValue, PickupVoltage = self.GetSingleEntry("pickupvoltage")
-            if not ReturnValue or PickupVoltage == 0 or PickupVoltage == None:
-                PickupVoltage = int(self.NominalLineVolts * 0.80)
-
-            ThresholdVoltage = int(ThresholdVoltage)
-            PickupVoltage = int(PickupVoltage)
+            ThresholdVoltage, PickupVoltage = self.GetOutageVoltages()
 
             self.CheckForOutageCommon(UtilityVolts, ThresholdVoltage, PickupVoltage)
 
         except Exception as e1:
             self.LogErrorLine("Error in CheckForOutage: " + str(e1))
+
+    # ------------ CustomController:GetOutageVoltages ---------------------------
+    # the threshold and pickup voltages the outage check uses: the controller's
+    # values, or 60% and 80% of the nominal line voltage when the controller
+    # file has none (0) or they have not been read
+    def GetOutageVoltages(self):
+
+        ReturnValue, ThresholdVoltage = self.GetSingleEntry("thresholdvoltage")
+        if not ReturnValue or ThresholdVoltage == 0 or ThresholdVoltage == None:
+            ThresholdVoltage = int(self.NominalLineVolts * 0.60)
+
+        ReturnValue, PickupVoltage = self.GetSingleEntry("pickupvoltage")
+        if not ReturnValue or PickupVoltage == 0 or PickupVoltage == None:
+            PickupVoltage = int(self.NominalLineVolts * 0.80)
+
+        return int(ThresholdVoltage), int(PickupVoltage)
 
     # ------------ CustomController:CheckForAlarms ------------------------------
     def CheckForAlarms(self):
@@ -1282,7 +1289,7 @@ class CustomController(GeneratorController):
             )
             Maintenance["Maintenance"].append({"Nominal RPM": self.NominalRPM})
             Maintenance["Maintenance"].append({"Rated kW": self.NominalKW})
-            Maintenance["Maintenance"].append({"Nominal Frequency": self.NominalFreq})
+            Maintenance["Maintenance"].append({"Nominal Frequency": self.ValueOut(self.NominalFreq, "Hz", JSONNum)})
             Maintenance["Maintenance"].append({"Phase": self.Phase})
             Maintenance["Maintenance"].append({"Fuel Type": self.FuelType})
 
@@ -2218,24 +2225,16 @@ class CustomController(GeneratorController):
                 }
             )
 
-            bSuccess, ThresholdVoltage = self.GetSingleEntry("thresholdvoltage")
-            if bSuccess:
+            # the voltages the outage check uses (the defaults when the
+            # controller file's value is 0 or not read yet)
+            ThresholdVoltage, PickupVoltage = self.GetOutageVoltages()
+            if "thresholdvoltage" in self.controllerimport.keys():
                 Outage["Outage"].append(
-                    {
-                        "Utility Threshold Voltage": self.ValueOut(
-                            int(ThresholdVoltage), "V", JSONNum
-                        )
-                    }
+                    {"Utility Threshold Voltage": self.ValueOut(ThresholdVoltage, "V", JSONNum)}
                 )
-
-            bSuccess, PickupVoltage = self.GetSingleEntry("pickupvoltage")
-            if bSuccess:
+            if "pickupvoltage" in self.controllerimport.keys():
                 Outage["Outage"].append(
-                    {
-                        "Utility Pickup Voltage": self.ValueOut(
-                            int(PickupVoltage), "V", JSONNum
-                        )
-                    }
+                    {"Utility Pickup Voltage": self.ValueOut(PickupVoltage, "V", JSONNum)}
                 )
 
             Outage["Outage"].append({"Outage Log": self.DisplayOutageHistory(JSONNum=JSONNum)})
