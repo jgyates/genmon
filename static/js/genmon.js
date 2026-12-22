@@ -169,7 +169,10 @@ function TU(u) {
 function serverText(m) {
   if (typeof m !== 'string') return m;
   var pre = [['Error sending test email : ', 'Error sending test email: {error}'],
-             ['Error Initializing email: ', 'Error Initializing email: {error}']];
+             ['Error Initializing email: ', 'Error Initializing email: {error}'],
+             ['Register data could not be sent: ', 'Register data could not be sent: {error}'],
+             ['Log files could not be sent: ', 'Log files could not be sent: {error}'],
+             ['Archive contains links or files outside genmon_backup/: ', 'Archive contains links or files outside genmon_backup/: {error}']];
   for (var i = 0; i < pre.length; i++) {
     if (m.indexOf(pre[i][0]) === 0) return T(pre[i][1], {error: m.slice(pre[i][0].length)});
   }
@@ -6887,36 +6890,36 @@ var Pages = {
     cmd: null,
     render: function($c) {
       var info = S.startInfo || {};
-      var h = '<div class="page-title">'+icon('about')+' About</div>';
+      var h = '<div class="page-title">'+icon('about')+' '+esc(T('About'))+'</div>';
 
       /* --- Update available banner --- */
       if (S.updateAvailable) {
         h += '<div class="about-update-banner">' +
           '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
-          '<span>A software update is available!</span>' +
-          '<button class="btn btn-sm about-update-btn" id="a-update-banner">Update Now</button>' +
+          '<span>' + esc(T('A software update is available!')) + '</span>' +
+          '<button class="btn btn-sm about-update-btn" id="a-update-banner">' + esc(T('Update Now')) + '</button>' +
         '</div>';
       }
 
       /* --- Logo hero + credits --- */
       h += '<div class="about-hero">' +
         '<div class="about-logo-placeholder"></div>' +
-        '<div class="about-tagline">Generator Monitoring &amp; Management</div>' +
-        '<div class="about-version">Version ' + esc(info.version || CFG.version) + '</div>' +
+        '<div class="about-tagline">' + esc(T('Generator Monitoring & Management')) + '</div>' +
+        '<div class="about-version">' + esc(T('Version {version}', {version: info.version || CFG.version})) + '</div>' +
         '<div class="about-credits">' +
-          '<span>Developed by <a href="https://github.com/jgyates" target="_blank" rel="noopener">@jgyates</a></span>' +
+          '<span>' + TH('Developed by {author}', {author: '<a href="https://github.com/jgyates" target="_blank" rel="noopener">@jgyates</a>'}) + '</span>' +
           '<span class="about-sep">&middot;</span>' +
-          '<span>UI by <a href="https://github.com/MichaelB2018" target="_blank" rel="noopener">@MichaelB2018</a></span>' +
+          '<span>' + TH('UI by {author}', {author: '<a href="https://github.com/MichaelB2018" target="_blank" rel="noopener">@MichaelB2018</a>'}) + '</span>' +
           '<span class="about-sep">&middot;</span>' +
-          '<span>Published under the <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener">GNU GPL v2.0</a></span>' +
+          '<span>' + TH('Published under the {license}', {license: '<a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener">GNU GPL v2.0</a>'}) + '</span>' +
           '<span class="about-sep">&middot;</span>' +
-          '<span>Source on <a href="https://github.com/jgyates/genmon" target="_blank" rel="noopener">GitHub</a></span>' +
+          '<span>' + TH('Source on {github}', {github: '<a href="https://github.com/jgyates/genmon" target="_blank" rel="noopener">GitHub</a>'}) + '</span>' +
         '</div>' +
-        '<div class="about-built">Built with Python &amp; JavaScript</div>' +
+        '<div class="about-built">' + esc(T('Built with Python & JavaScript')) + '</div>' +
       '</div>';
 
       /* --- Software & Info card --- */
-      h += '<div class="card mb-2"><div class="card-header">' + icon('cpu') + ' Software</div><div class="card-body">';
+      h += '<div class="card mb-2"><div class="card-header">' + icon('cpu') + ' ' + esc(T('Software')) + '</div><div class="card-body">';
       var softRows = '';
       [['Genmon Version', info.version],
        ['Code Hash', info.code_hash],
@@ -6927,13 +6930,13 @@ var Pages = {
       });
       h += UI.kvDl(softRows);
       h += '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' +
-        '<button class="btn btn-outline btn-sm" id="a-changelog">'+btnIcon('logs')+' View Changelog</button>';
+        '<button class="btn btn-outline btn-sm" id="a-changelog">'+btnIcon('logs')+' '+esc(T('View Changelog'))+'</button>';
       if (S.writeAccess || !info.LoginActive)
-        h += '<button class="btn btn-primary btn-sm" id="a-update">'+btnIcon('refresh')+' Update Software</button>';
+        h += '<button class="btn btn-primary btn-sm" id="a-update">'+btnIcon('refresh')+' '+esc(T('Update Software'))+'</button>';
       h += '</div></div></div>';
 
       /* --- Generator card --- */
-      h += '<div class="card mb-2"><div class="card-header">' + icon('zap') + ' Generator</div><div class="card-body">';
+      h += '<div class="card mb-2"><div class="card-header">' + icon('zap') + ' ' + esc(T('Generator')) + '</div><div class="card-body">';
       var genRows = '';
       [['Model', info.model||info.Controller], ['Controller', info.Controller],
        ['Firmware', info.Firmware], ['Hardware', info.Hardware],
@@ -6946,33 +6949,32 @@ var Pages = {
       h += UI.kvDl(genRows) + '</div></div>';
 
       /* --- Request Help card --- */
-      h += '<div class="card mb-2"><div class="card-header">' + icon('mail') + ' Request Help</div><div class="card-body">' +
+      h += '<div class="card mb-2"><div class="card-header">' + icon('mail') + ' ' + esc(T('Request Help')) + '</div><div class="card-body">' +
         '<p style="margin:0 0 10px;font-size:.85rem;color:var(--text-2)">' +
-        'If you are experiencing issues, you can submit your generator registers or log files to the developer for analysis. ' +
-        'Outbound email must be configured and working in genmon for these buttons to function.</p>' +
+        esc(T('If you are experiencing issues, you can submit your generator registers or log files to the developer for analysis. Outbound email must be configured and working in genmon for these buttons to function.')) + '</p>' +
         '<p style="margin:0 0 10px;font-size:.85rem;color:var(--text-2)">' +
-        'To raise a support ticket, please open an issue on ' +
-        '<a href="https://github.com/jgyates/genmon/issues/" target="_blank" rel="noopener noreferrer" ' +
-        'style="color:var(--accent)">GitHub Issues</a>. ' +
-        'See <a href="https://github.com/jgyates/genmon/issues/16" target="_blank" rel="noopener noreferrer" ' +
-        'style="color:var(--accent)">issue #16</a> for guidelines on how to submit a helpful report.</p>' +
+        TH('To raise a support ticket, please open an issue on {issues}. See {issue16} for guidelines on how to submit a helpful report.', {
+          issues: '<a href="https://github.com/jgyates/genmon/issues/" target="_blank" rel="noopener noreferrer" ' +
+            'style="color:var(--accent)">GitHub Issues</a>',
+          issue16: '<a href="https://github.com/jgyates/genmon/issues/16" target="_blank" rel="noopener noreferrer" ' +
+            'style="color:var(--accent)">issue #16</a>'}) + '</p>' +
         '<p style="margin:0 0 10px;font-size:.85rem;color:var(--text-2)">' +
-        'For questions, installation help, or general discussion, visit the ' +
-        '<a href="https://github.com/jgyates/genmon/discussions" target="_blank" rel="noopener noreferrer" ' +
-        'style="color:var(--accent)">GitHub Discussions</a> forum.</p>' +
+        TH('For questions, installation help, or general discussion, visit the {discussions} forum.', {
+          discussions: '<a href="https://github.com/jgyates/genmon/discussions" target="_blank" rel="noopener noreferrer" ' +
+            'style="color:var(--accent)">GitHub Discussions</a>'}) + '</p>' +
         '<div class="btn-group">' +
-        '<button class="btn btn-outline btn-sm" id="a-submit-regs">'+btnIcon('upload')+' Submit Registers</button>' +
-        '<button class="btn btn-outline btn-sm" id="a-submit-logs">'+btnIcon('upload')+' Submit Logs</button></div></div></div>';
+        '<button class="btn btn-outline btn-sm" id="a-submit-regs">'+btnIcon('upload')+' '+esc(T('Submit Registers'))+'</button>' +
+        '<button class="btn btn-outline btn-sm" id="a-submit-logs">'+btnIcon('upload')+' '+esc(T('Submit Logs'))+'</button></div></div></div>';
 
       /* --- Actions card --- */
       if (S.writeAccess || !info.LoginActive) {
-        h += '<div class="card mb-2"><div class="card-header">' + icon('settings') + ' Actions</div><div class="card-body">' +
+        h += '<div class="card mb-2"><div class="card-header">' + icon('settings') + ' ' + esc(T('Actions')) + '</div><div class="card-body">' +
           '<div class="btn-group flex-wrap">' +
-          '<button class="btn btn-outline btn-sm" id="a-backup">'+btnIcon('archive')+' Export Configuration</button>' +
-          '<button class="btn btn-outline btn-sm" id="a-restore">'+btnIcon('upload')+' Import Configuration</button>' +
+          '<button class="btn btn-outline btn-sm" id="a-backup">'+btnIcon('archive')+' '+esc(T('Export Configuration'))+'</button>' +
+          '<button class="btn btn-outline btn-sm" id="a-restore">'+btnIcon('upload')+' '+esc(T('Import Configuration'))+'</button>' +
           '<input type="file" id="a-restore-file" accept=".tar.gz,.gz" style="display:none">' +
-          '<button class="btn btn-outline btn-sm" id="a-logs">'+btnIcon('download')+' Download Logs</button>' +
-          '<button class="btn btn-danger btn-sm" id="a-restart">'+btnIcon('power')+' Restart Genmon</button></div></div></div>';
+          '<button class="btn btn-outline btn-sm" id="a-logs">'+btnIcon('download')+' '+esc(T('Download Logs'))+'</button>' +
+          '<button class="btn btn-danger btn-sm" id="a-restart">'+btnIcon('power')+' '+esc(T('Restart Genmon'))+'</button></div></div></div>';
       }
 
       $c.html(h);
@@ -7009,8 +7011,8 @@ var Pages = {
               if (!$('#a-update-banner').length) {
                 var ban = '<div class="about-update-banner">' +
                   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
-                  '<span>A software update is available! (v' + esc(S.updateVersion) + ')</span>' +
-                  '<button class="btn btn-sm about-update-btn" id="a-update-banner">Update Now</button>' +
+                  '<span>' + esc(T('A software update is available! (v{version})', {version: S.updateVersion})) + '</span>' +
+                  '<button class="btn btn-sm about-update-btn" id="a-update-banner">' + esc(T('Update Now')) + '</button>' +
                 '</div>';
                 $c.find('.page-title').after(ban);
                 $('#a-update-banner').on('click', function() { $('#a-update').trigger('click'); });
@@ -7024,53 +7026,55 @@ var Pages = {
       });
       /* genmon answers "OK: ..." (queued for sending) or "Error: ..." (e.g.
          outbound email is not set up); "Retry" or nothing if genmon is not running */
-      function submitResult(what) {
+      function submitResult(noAnswer) {
         return function(resp) {
           var msg = String(resp == null ? '' : resp).trim();
           try { var j = JSON.parse(msg); msg = (j == null) ? '' : String(j).trim(); } catch (e) { /* plain text */ }
           if (/^OK\b/i.test(msg)) {
-            Modal.alert('Submitted', msg.replace(/^OK:?\s*/i, ''));
+            Modal.alert(T('Submitted'), serverText(msg.replace(/^OK:?\s*/i, '')));
           } else if (!msg || msg === 'Retry') {
-            Modal.alert('Error', 'Failed to submit ' + what + ': genmon did not answer. Check that genmon is running.');
+            Modal.alert(T('Error'), noAnswer);
           } else {
-            Modal.alert('Error', msg.replace(/^Error:?\s*/i, ''));
+            Modal.alert(T('Error'), serverText(msg.replace(/^Error:?\s*/i, '')));
           }
         };
       }
       $('#a-submit-regs').on('click', function(){
-        Modal.confirm('Submit Registers', 'Send your generator register data to the developer via email?', function(){
+        Modal.confirm(T('Submit Registers'), T('Send your generator register data to the developer via email?'), function(){
           API.set('sendregisters', '', 15000)
-            .done(submitResult('register data'))
-            .fail(function(){ Modal.alert('Error', 'Failed to submit register data: no answer from the web server.'); });
+            .done(submitResult(T('Failed to submit register data: genmon did not answer. Check that genmon is running.')))
+            .fail(function(){ Modal.alert(T('Error'), T('Failed to submit register data: no answer from the web server.')); });
         });
       });
       $('#a-submit-logs').on('click', function(){
-        Modal.confirm('Submit Logs', 'Send your log files to the developer via email? This may take a moment.', function(){
+        Modal.confirm(T('Submit Logs'), T('Send your log files to the developer via email? This may take a moment.'), function(){
           API.set('sendlogfiles', '', 30000)
-            .done(submitResult('log files'))
-            .fail(function(){ Modal.alert('Error', 'Failed to submit log files: no answer from the web server.'); });
+            .done(submitResult(T('Failed to submit log files: genmon did not answer. Check that genmon is running.')))
+            .fail(function(){ Modal.alert(T('Error'), T('Failed to submit log files: no answer from the web server.')); });
         });
       });
-      $('#a-backup').on('click', function(){ Pages.about._download('backup', 'Export Configuration'); });
+      $('#a-backup').on('click', function(){ Pages.about._download('backup', T('Export Configuration')); });
       $('#a-restore').on('click', function(){ $('#a-restore-file').val('').click(); });
       $('#a-restore-file').on('change', function() {
         var file = this.files && this.files[0];
         if (!file) return;
         if (!file.name.toLowerCase().endsWith('.tar.gz')) {
-          Modal.alert('Invalid File', 'Please select a .tar.gz backup archive (e.g. genmon_backup.tar.gz).'); return;
+          Modal.alert(T('Invalid File'), T('Please select a .tar.gz backup archive (e.g. genmon_backup.tar.gz).')); return;
         }
         if (file.size > 10 * 1024 * 1024) {
-          Modal.alert('File Too Large', 'Maximum upload size is 10 MB.'); return;
+          Modal.alert(T('File Too Large'), T('Maximum upload size is 10 MB.')); return;
         }
-        Modal.confirm('Import Configuration',
-          Modal.html('This will <strong>overwrite</strong> your current genmon configuration files with the contents of <em>' + esc(file.name) + '</em>.<br><br>' +
-          'You will need to <strong>restart genmon</strong> for the restored settings to take effect.<br><br>' +
-          'Are you sure you want to continue?'),
+        Modal.confirm(T('Import Configuration'),
+          Modal.html(TH('This will {overwrite} your current genmon configuration files with the contents of {file}.', {
+              overwrite: '<strong>' + esc(T('overwrite')) + '</strong>', file: '<em>' + esc(file.name) + '</em>'}) + '<br><br>' +
+            TH('You will need to {restart} for the restored settings to take effect.', {
+              restart: '<strong>' + esc(T('restart genmon')) + '</strong>'}) + '<br><br>' +
+            esc(T('Are you sure you want to continue?'))),
           function() {
-            Modal.show('Importing', Modal.html(
+            Modal.show(T('Importing'), Modal.html(
               '<div class="restart-modal">' +
                 '<div class="restart-spinner"></div>' +
-                '<p class="restart-msg">Uploading &amp; restoring configuration\u2026</p>' +
+                '<p class="restart-msg">' + esc(T('Uploading & restoring configuration\u2026')) + '</p>' +
               '</div>'), []);
             var fd = new FormData();
             fd.append('file', file);
@@ -7078,18 +7082,18 @@ var Pages = {
               return resp.json();
             }).then(function(data) {
               if (data.status === 'ok') {
-                Modal.restart(data.message || 'Configuration restored. Service is restarting…');
+                Modal.restart(data.message ? serverText(data.message) : T('Configuration restored. Service is restarting\u2026'));
               } else {
                 Modal.close();
-                Modal.alert('Error', data.message || 'Restore failed.');
+                Modal.alert(T('Error'), data.message ? serverText(data.message) : T('Restore failed.'));
               }
             }).catch(function() {
               Modal.close();
-              Modal.alert('Error', 'Upload failed. Please try again.');
+              Modal.alert(T('Error'), T('Upload failed. Please try again.'));
             });
           });
       });
-      $('#a-logs').on('click', function(){ Pages.about._download('get_logs', 'Download Logs'); });
+      $('#a-logs').on('click', function(){ Pages.about._download('get_logs', T('Download Logs')); });
       $('#a-update').on('click', function(){
         /* Fetch upgrade warnings before confirming */
         var _doUpdate = function(data) {
@@ -7114,23 +7118,23 @@ var Pages = {
               msgs.push('<b>v' + esc(ver) + ':</b> ' + esc(warnings[ver]));
             }
           });
-          var body = 'Download and install the latest version of Genmon? The service will restart automatically when done.';
+          var body = T('Download and install the latest version of Genmon? The service will restart automatically when done.');
           if (msgs.length) {
             body = Modal.html(
-              '<p>' + esc('Download and install the latest version of Genmon? The service will restart automatically when done.') + '</p>' +
+              '<p>' + esc(body) + '</p>' +
               '<div style="background:var(--bg-2);border-left:3px solid var(--warning);padding:10px 12px;border-radius:var(--radius);margin-top:10px;font-size:.85rem">' +
-              '<strong>' + btnIcon('warning', 14) + ' Upgrade Notes:</strong><br>' +
+              '<strong>' + btnIcon('warning', 14) + ' ' + esc(T('Upgrade Notes:')) + '</strong><br>' +
               msgs.join('<br>') +
               '</div>');
           }
-          Modal.confirm('Update Software', body,
+          Modal.confirm(T('Update Software'), body,
             function(){
               /* Phase 1: show downloading progress */
-              Modal.show('Updating', Modal.html(
+              Modal.show(T('Updating'), Modal.html(
                 '<div class="restart-modal">' +
                   '<div class="restart-spinner"></div>' +
-                  '<p class="restart-msg">Downloading &amp; installing update\u2026</p>' +
-                  '<p class="restart-countdown" style="font-size:.82rem;color:var(--text-2)">This may take a minute. Do not close the browser.</p>' +
+                  '<p class="restart-msg">' + esc(T('Downloading & installing update\u2026')) + '</p>' +
+                  '<p class="restart-countdown" style="font-size:.82rem;color:var(--text-2)">' + esc(T('This may take a minute. Do not close the browser.')) + '</p>' +
                   '<div class="restart-bar-track"><div class="restart-bar-fill" id="upd-bar" style="width:0%"></div></div>' +
                 '</div>'), []);
               /* Indeterminate progress animation */
@@ -7146,20 +7150,20 @@ var Pages = {
                   clearInterval(updTimer);
                   Modal.close();
                   if (resp === 'OK') {
-                    Modal.restart('Update installed. Service is restarting\u2026', null, true);
+                    Modal.restart(T('Update installed. Service is restarting\u2026'), null, true);
                   } else if (resp && resp.error) {
                     /* the update stopped before changing anything (i.e. the new
                        version needs a newer Python); genmon keeps running */
-                    Modal.alert('Update Not Installed', resp.error);
+                    Modal.alert(T('Update Not Installed'), serverText(resp.error));
                   } else {
-                    Modal.alert('Note', 'Genmon may not have updated. Please verify manually or try again.');
+                    Modal.alert(T('Note'), T('Genmon may not have updated. Please verify manually or try again.'));
                   }
                 })
                 .fail(function(){
                   /* Expected — server restarted; switch to restart modal */
                   clearInterval(updTimer);
                   Modal.close();
-                  Modal.restart('Update installed. Service is restarting\u2026', null, true);
+                  Modal.restart(T('Update installed. Service is restarting\u2026'), null, true);
                 });
             });
         };
@@ -7173,9 +7177,9 @@ var Pages = {
         });
       });
       $('#a-restart').on('click', function(){
-        Modal.confirm('Restart','Restart the genmon service?', function(){
+        Modal.confirm(T('Restart'), T('Restart the genmon service?'), function(){
           $.ajax({ url: CFG.baseUrl + 'restart', method: 'POST', dataType: 'json', timeout: 0, cache: false });
-          Modal.restart('Service is restarting\u2026');
+          Modal.restart(T('Service is restarting\u2026'));
         });
       });
     },
@@ -7183,7 +7187,7 @@ var Pages = {
       Modal.show(title, Modal.html(
         '<div class="restart-modal">' +
           '<div class="restart-spinner"></div>' +
-          '<p class="restart-msg">Preparing download\u2026</p>' +
+          '<p class="restart-msg">' + esc(T('Preparing download\u2026')) + '</p>' +
         '</div>'), []);
       /* POST with the CSRF token: these commands run a script on the Pi */
       fetch(CFG.baseUrl + cmd, { method: 'POST', headers: { 'X-CSRFToken': CFG.csrfToken } }).then(function(resp) {
@@ -7215,10 +7219,10 @@ var Pages = {
     },
     _showChangelog: function(){
       var url = 'https://raw.githubusercontent.com/jgyates/genmon/master/changelog.md';
-      Modal.show('Changelog', Modal.html(
-        '<div class="changelog-body" role="region" aria-label="Changelog" ' +
+      Modal.show(T('Changelog'), Modal.html(
+        '<div class="changelog-body" role="region" aria-label="' + esc(T('Changelog')) + '" ' +
         'style="padding:8px;font-size:.85rem;color:var(--text-1)">' +
-        '<div class="text-muted text-center">Loading changelog…</div></div>'), []);
+        '<div class="text-muted text-center">' + esc(T('Loading changelog\u2026')) + '</div></div>'), []);
       $.get(url).done(function(md){
         var html = md
           .replace(/^# (.+)$/gm, '<h3 style="margin:16px 0 8px;color:var(--accent)">$1</h3>')
@@ -7228,7 +7232,7 @@ var Pages = {
           .replace(/\n{2,}/g, '<br>');
         $('.changelog-body').html(html);
       }).fail(function(){
-        $('.changelog-body').html('<div style="color:var(--danger)">Failed to load changelog.</div>');
+        $('.changelog-body').html('<div style="color:var(--danger)">' + esc(T('Failed to load changelog.')) + '</div>');
       });
     },
     update: function() {}
