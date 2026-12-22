@@ -67,7 +67,7 @@ class LangFileTests(unittest.TestCase):
             "forms without other": {"strings": {"{n} entries": {"one": "{n} запись", "many": "{n} записей"}}},
             "new placeholder": {"strings": {"Off": "{x} выкл"}},
             "placeholder left out": {"strings": {"In {d} days": "Через несколько дней"}},
-            "unknown context": {"strings": {"vaule|Off": "Выключен"}},
+            "unknown context": {"strings": {"valve|Off": "Выключен"}},
         }
         for what, data in cases.items():
             with self.subTest(case=what):
