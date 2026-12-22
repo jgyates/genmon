@@ -368,6 +368,56 @@ class PushoverTests(unittest.TestCase):
         self.assertEqual(down, ["u" * 30, "e" * 30])
         self.assertEqual(fixture.addon.Queue.MessageQueue, [])
 
+    # ----- the language of the web interface (genmonlib/mytranslate.py)
+    def start_in(self, language, **settings):
+        conf = dict(self.settings)
+        conf.update(settings)
+        fixture = AddOnFixture("genpushover", "GenPushover", conf, modules={"chump": self.chump},
+                               extra_config={"genmon.conf": {"GenMon": {"language": language}}})
+        self.addCleanup(fixture.stop)
+        return fixture.start()
+
+    def messages(self, fixture, **state):
+        fixture.state.update(state)
+        fixture.poll()
+        fixture.send_queued()
+        messages = [s[1].replace("Test Site: ", "", 1) for s in self.sent]
+        self.sent.clear()
+        return messages
+
+    def test_every_text_translated(self):
+        fixture = self.start_in("ru")
+        messages = self.messages(fixture)
+        for state in [dict(base=b) for b in ("EXERCISING", "RUNNING", "RUNNING-MANUAL", "ALARM",
+                                             "SERVICEDUE", "OFF", "MANUAL", "READY")] + [
+                dict(outage="Yes"), dict(outage="No"), dict(update="Yes"),
+                dict(fuel="Low"), dict(fuel="OK"),
+                dict(health=" Threads are dead.  Not receiving data. "),
+                dict(throttling="Has occurred. Throttling Active. ",
+                     undervoltage="Undervoltage Detected. ")]:
+            with self.subTest(state=state):
+                new = self.messages(fixture, **state)
+                self.assertEqual(len(new), 1)
+                messages += new
+        for message in messages:
+            words = message.replace("genmon", "").replace("OFF", "").replace("MANUAL", "").replace("Pi", "")
+            self.assertNotRegex(words, "[A-Za-z]")
+        self.assertIn("Пропала электросеть", messages)
+        self.assertIn("Состояние монитора: Внутренние потоки остановились. Нет данных от контроллера.",
+                      messages)
+
+    def test_english_unchanged(self):
+        # English, and a language without a file: the texts as before
+        for language in ("en", "xx", "../ru"):
+            with self.subTest(language=language):
+                fixture = self.start_in(language)
+                self.messages(fixture)
+                self.assertEqual(self.messages(fixture, health=" Threads are dead. "),
+                                 ["System Health :  Threads are dead. "])
+                self.assertEqual(self.messages(fixture, throttling="Has occurred. "),
+                                 ["Pi Health : Pi CPU Frequency Throttling: Has occurred. "])
+
+
 # -------------------------------------------------------------------------------
 class CallMeBotTests(unittest.TestCase):
     """gencallmebot.py"""

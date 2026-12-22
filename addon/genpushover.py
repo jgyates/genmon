@@ -28,6 +28,7 @@ try:
     from genmonlib.mymsgqueue import MyMsgQueue
     from genmonlib.mynotify import GenNotify
     from genmonlib.mysupport import MySupport
+    from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
 except Exception as e1:
     print(
@@ -78,6 +79,8 @@ class GenPushover(MySupport):
         self.Generator = None
         self.Queue = None
         self.Notify = None
+        # the language of the web interface
+        self.Translate = Translate(ConfigFilePath, log=self.log)
 
         if self.MonitorAddress != None:
             self.MonitorAddress = self.MonitorAddress.strip()
@@ -304,7 +307,7 @@ class GenPushover(MySupport):
     def NotifyState(self, Active, Message, priority, category):
 
         if Active:
-            self.QueueNotice(Message, priority=priority, category=category)
+            self.QueueNotice(self.Translate.T(Message), priority=priority, category=category)
         else:
             self.LogConsole(Message + " End")
 
@@ -351,24 +354,28 @@ class GenPushover(MySupport):
             Message = "Utility Service is Down"
         else:
             Message = "Utility Service is Up"
-        self.QueueNotice(Message, priority=self.OutagePriority, category="outage")
+        self.QueueNotice(
+            self.Translate.T(Message), priority=self.OutagePriority, category="outage"
+        )
 
     # ----------  GenPushover::OnSoftwareUpdate ---------------------------------
     def OnSoftwareUpdate(self, Active):
 
         if Active:
             self.QueueNotice(
-                "Software Update Available",
+                self.Translate.T("Software Update Available"),
                 priority=self.SWUpdatePriority,
                 category="sw_update",
             )
         else:
-            self.QueueNotice("Software Is Up To Date", category="sw_update")
+            self.QueueNotice(
+                self.Translate.T("Software Is Up To Date"), category="sw_update"
+            )
 
     # ----------  GenPushover::OnSystemHealth -----------------------------------
     def OnSystemHealth(self, Notice):
         self.QueueNotice(
-            "System Health : " + Notice,
+            self.Translate.T("System Health : {state}", state=self.Translate.TState(Notice)),
             priority=self.SystemHealthPriority,
             category="info",
         )
@@ -380,12 +387,16 @@ class GenPushover(MySupport):
             Message = "Fuel Level is OK"
         else:  # False = Low
             Message = "Fuel Level is Low"
-        self.QueueNotice(Message, priority=self.FuelPriority, category="warn")
+        self.QueueNotice(
+            self.Translate.T(Message), priority=self.FuelPriority, category="warn"
+        )
 
     # ----------  GenPushover::OnPiState ----------------------------------------
     def OnPiState(self, Notice):
         self.QueueNotice(
-            "Pi Health : " + Notice, priority=self.PiStatePriority, category="pi_state"
+            self.Translate.T("Pi Health : {state}", state=self.Translate.TState(Notice)),
+            priority=self.PiStatePriority,
+            category="pi_state",
         )
 
     # ----------GenPushover::SignalClose-----------------------------------------
