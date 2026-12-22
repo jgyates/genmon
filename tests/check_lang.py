@@ -187,14 +187,17 @@ def is_short(text):
 # "title" inside a '...' JS string is found too
 WHOLE = [re.compile(r"'((?:\\.|[^'\\\n])*)'"), re.compile(r'"((?:\\.|[^"\\\n])*)"'),
          re.compile(r"`([^`\n]*)`"), re.compile(r">([^<>\n]*)<")]
+# "Batt volt Level 1 :", a ComAp alarm: controllerAlarm() in genmon.js looks up
+# the name alone
+ALARM_NAME = re.compile(r"(\S.*?)\s+(?:Level [12]|Sensor Failure)\s*:")
 _whole_cache = {}
 
 
 def whole_strings(sources):
     """Every whole string in the sources: a string literal, the text of an
     HTML element (>text<), a line, a field of a line split at "," or "="
-    (alarm lists), or the text after "=" (tooltips); with the spaces around
-    it removed (padded values)."""
+    (alarm lists), the text after "=" (tooltips), or the name in a ComAp
+    alarm; with the spaces around it removed (padded values)."""
     if id(sources) not in _whole_cache:
         found = set()
         for pattern in WHOLE:
@@ -204,6 +207,7 @@ def whole_strings(sources):
             found.update(f.strip() for f in re.split(r"[,=]", line))
             if "=" in line:
                 found.add(line.split("=", 1)[1].strip())
+        found.update([m.group(1) for m in map(ALARM_NAME.fullmatch, found) if m])
         _whole_cache.clear()
         _whole_cache[id(sources)] = (sources, found)
     return _whole_cache[id(sources)][1]
