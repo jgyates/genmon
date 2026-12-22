@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, rowValue: rowValue, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -269,6 +269,37 @@ eq(m.T('Install {title}', {title: 'Gen & Co'}), 'Установка дополн
 eq(m.TH('Do you want to install {title}?', {title: '<strong>Gen &amp; Co</strong>'}), 'Установить <strong>Gen &amp; Co</strong>?', 'TH ru add-on install');
 m.set('en', {});
 eq(m.TH('Do you want to install {title}?', {title: '<strong>X</strong>'}), 'Do you want to install <strong>X</strong>?', 'TH en add-on install');
+
+// A decimal without a unit in a key/value row, but not a version number
+eq(m.rowValue('Coolant Temperature', '46.58'), '46.58', 'rowValue en');
+m.set('ru', {'Open': 'Открыт'});
+eq(m.rowValue('Coolant Temperature', '46.58'), '46,58', 'rowValue ru');
+eq(m.rowValue('Total Run Hours', ' 94.90 '), '94,90', 'rowValue ru padded');
+eq(m.rowValue('Firmware Version', '1.07'), '1.07', 'rowValue ru version');
+eq(m.rowValue('Controller Firmware', '7.04'), '7.04', 'rowValue ru firmware');
+eq(m.rowValue('Breaker', 'Open'), 'Открыт', 'rowValue ru text');
+eq(m.rowValue('Count', 5), 5, 'rowValue ru number');
+
+// The Intl formatters are kept: another language or option gets its own
+eq(m.fmtNum('13.00'), '13,00', 'kept ru');
+eq(m.fmtNum('13.0'), '13,0', 'kept ru decimals');
+m.set('ja', {});
+eq(m.fmtNum('13.00'), '13.00', 'kept ja');
+
+// English stays exactly as it is sent: every value of the simulator snapshots
+m.set('en', {});
+const path = require('path');
+const dir = path.join(__dirname, 'sim', 'captures', 'snapshots');
+let values = 0;
+function same(key, v) {
+  if (v && typeof v === 'object') { for (const k of Object.keys(v)) same(Array.isArray(v) ? key : k, v[k]); return; }
+  if (typeof v !== 'string') return;
+  values++;
+  eq(m.TV(v), v, 'en snapshot value');
+  eq(m.rowValue(key, v), v, 'en snapshot row ' + key);
+}
+for (const f of fs.readdirSync(dir)) if (f.endsWith('.json')) same('', JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+if (!values) { fail++; console.log('FAIL no snapshot values'); }
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);

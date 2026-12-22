@@ -88,6 +88,9 @@ function safeHtml(s) {
    name inside a sentence goes in as {name} (with TH() when it is HTML).
    Spaces around the text are not part of the key: a value a controller pads
    ("Stopped             ") is translated as "Stopped".
+   Units: TU('V') looks up "unit|V". A reading ("13.00 V") gets the decimal
+   sign of the page language only when its unit has a key, so add the key even
+   for a unit that stays the same: "unit|V": "V".
    Values: T('Next service in {days} days', {days: 12}) puts the values into
    {name} after translating, so the language file keeps the placeholders and
    may move them: "Обслуживание через {days} дн.".
@@ -181,6 +184,15 @@ function serverText(m) {
   return T(m);
 }
 /* ---- Dates and numbers in the page language (Intl) ---- */
+/** The Intl formatter for these options, kept for the next call: making one
+    takes far longer than using it, and the Logs page formats hundreds of dates
+    at every poll. Throws in a browser that does not have it. */
+var _intlKept = {};
+function intlFormat(type, opts) {
+  var lang = I18N_LANG || 'en';
+  var k = type + '|' + lang + '|' + JSON.stringify(opts);
+  return _intlKept[k] || (_intlKept[k] = new Intl[type](lang, opts));
+}
 /** 12- or 24-hour times: null leaves it to the language; set from the
     "Use 24 Hour Time" setting. */
 var I18N_HOUR12 = null;
@@ -212,7 +224,7 @@ function fmtDate(p, opts) {
   for (var k in opts) if (opts.hasOwnProperty(k)) o[k] = opts[k];
   if (o.hour && I18N_HOUR12 !== null) o.hour12 = I18N_HOUR12;
   try {
-    return new Intl.DateTimeFormat(I18N_LANG || 'en', o)
+    return intlFormat('DateTimeFormat', o)
       .format(new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h || 0, p.mi || 0, p.s || 0)));
   } catch (e) { return null; }
 }
@@ -250,7 +262,7 @@ function weekdayName(wd, width) {
 /** "AM" or "PM" for an hour (0-23) in the page language. */
 function dayPeriod(h) {
   try {
-    var parts = new Intl.DateTimeFormat(I18N_LANG || 'en', {hour: 'numeric', hour12: true, timeZone: 'UTC'})
+    var parts = intlFormat('DateTimeFormat', {hour: 'numeric', hour12: true, timeZone: 'UTC'})
       .formatToParts(new Date(Date.UTC(2001, 0, 1, h)));
     for (var i = 0; i < parts.length; i++) if (parts[i].type === 'dayPeriod') return parts[i].value;
   } catch (e) { /* old browser */ }
@@ -265,7 +277,7 @@ function fmtNum(s) {
   if (!m || !m[3]) return s;
   var dec = m[3] ? m[3].length : 0;
   try {
-    return new Intl.NumberFormat(I18N_LANG, {minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false})
+    return intlFormat('NumberFormat', {minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false})
       .format(parseFloat(s));
   } catch (e) { return s; }
 }
@@ -380,7 +392,7 @@ function fmtSpaceISO(s) {
     "24 ч". Falls back to the English short form in old browsers. */
 function fmtUnit(n, unit) {
   try {
-    return new Intl.NumberFormat(I18N_LANG || 'en', {style: 'unit', unit: unit, unitDisplay: 'narrow'}).format(n);
+    return intlFormat('NumberFormat', {style: 'unit', unit: unit, unitDisplay: 'narrow'}).format(n);
   } catch (e) { return n + ({hour: 'h', day: 'd'}[unit] || ' ' + unit); }
 }
 /** The weather in words, as OpenWeatherMap sends it ("broken clouds"; "Broken
@@ -460,6 +472,15 @@ function TV(v) {
     }
   }
   return T(v, 'value');
+}
+/** The value of a key/value row. A decimal without a unit ("Coolant
+    Temperature": "46.58") gets the decimal sign of the page language too,
+    unless the name says it is not a reading ("Firmware Version": "1.07"). */
+function rowValue(key, v) {
+  if (/^\s*-?\d+\.\d+\s*$/.test(v) && !/version|firmware|release|revision|serial|model/i.test(key)) {
+    return fmtNum(String(v).trim());
+  }
+  return TV(v);
 }
 /** Console helpers for translators: Genmon.i18n.debug(true), .missing(), .dump(). */
 var I18nDebug = {
@@ -1506,7 +1527,7 @@ var UI = {
     return '<div class="kv-row">' +
       '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? (key === 'Conditions' ? weatherText(val) : TV(val)) : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? (key === 'Conditions' ? weatherText(val) : rowValue(key, val)) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1565,7 +1586,7 @@ var UI = {
       } else {
         pending += '<div class="kv-row">' +
           '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
-          '<dd class="kv-val">' + esc(v != null ? TV(v) : '') + '</dd></div>';
+          '<dd class="kv-val">' + esc(v != null ? rowValue(key, v) : '') + '</dd></div>';
       }
     }
     flushScalars();
@@ -4831,104 +4852,8 @@ var Pages = {
         var vl = val.toLowerCase();
         cls = (vl === 'ok' || vl === 'sleeping' || vl === 'mppt') ? ' mon-val-ok' : ' mon-val-warn';
       }
-      /* a bare decimal ("Packets/Second": 182.75) with the page's decimal sign */
-      if (/^-?\d+\.\d+$/.test(val)) val = fmtNum(val);
       return UI.kvRow(k, val, cls);
     }
-  },
-
-  /* ========== NOTIFICATIONS ========== */
-  notifications: {
-    cmd: null, // manual fetch
-    render: function($c) {
-      $c.html('<div class="page-title">'+icon('notifications')+' Notifications</div>' +
-        '<div id="notif-wrap"><div class="text-muted text-center">Loading…</div></div>');
-      API.get('notifications').done(function(d){ Pages.notifications._build(d); });
-    },
-    _build: function(data) {
-      if (!data) return;
-      var CATS = ['outage','error','warn','info','software_update','fuel'];
-      var CAT_LABELS = {outage:'Outage',error:'Error',warn:'Warning',info:'Info',software_update:'Updates',fuel:'Fuel'};
-      var sorted = [];
-      for (var em in data) {
-        if (!data.hasOwnProperty(em)) continue;
-        var raw = data[em][1];
-        var cats = (raw && raw.length) ? raw.split(',') : CATS.slice();
-        sorted.push({ email:em, order:data[em][0], cats:cats });
-      }
-      sorted.sort(function(a,b){return a.order-b.order;});
-
-      function recipientCard(r) {
-        var c = '<div class="notif-card">' +
-          '<div class="notif-card-top">' +
-          '<input class="form-input n-email" type="email" name="notif_email" autocomplete="email" value="'+esc(r.email)+'" placeholder="email@example.com">' +
-          '<button class="btn btn-sm btn-danger n-del" title="'+esc(T('Remove'))+'" aria-label="'+esc(T('Remove'))+'">&times;</button></div>' +
-          '<div class="notif-cats">';
-        CATS.forEach(function(cat) {
-          var checked = r.cats.indexOf(cat) >= 0 ? ' checked' : '';
-          c += '<label class="notif-cat-label"><input type="checkbox" class="n-cat sr-only" data-cat="'+esc(cat)+'"'+checked+'>' +
-            '<span class="notif-cat-chip">'+(CAT_LABELS[cat]||cat)+'</span></label>';
-        });
-        c += '</div></div>';
-        return c;
-      }
-
-      var h = '<div class="card"><div class="card-header">' + icon('mail') + ' Email Recipients</div><div class="card-body">' +
-        '<div id="notif-list" class="notif-list">';
-      sorted.forEach(function(r) { h += recipientCard(r); });
-      h += '</div>' +
-        '<div class="form-actions" style="border:none;margin-top:12px">' +
-        '<button class="btn btn-sm btn-outline" id="n-add">'+btnIcon('plus')+' Add Recipient</button>' +
-        '<button class="btn btn-sm btn-primary" id="n-save">'+btnIcon('save')+' Save</button></div></div></div>';
-
-      var $w = $('#notif-wrap').html(h);
-
-      /* Add */
-      $('#n-add').on('click', function() {
-        var card = recipientCard({email:'', cats:[]});
-        $('#notif-list').append(card);
-      });
-      /* Delete */
-      $w.on('click', '.n-del', function(){ $(this).closest('.notif-card').remove(); });
-      /* Save */
-      $('#n-save').on('click', function() {
-        var parts = [];
-        $w.find('.notif-card').each(function() {
-          var em = $(this).find('.n-email').val().trim();
-          if (!em) return;
-          var cats = [];
-          $(this).find('.n-cat:checked').each(function(){ cats.push($(this).data('cat')); });
-          parts.push(em+'='+cats.join(','));
-        });
-        Modal.restart(T('Notification settings saved. Service is restarting\u2026'));
-        $.ajax({ url: CFG.baseUrl + 'setnotifications', method: 'POST',
-          data: { setnotifications: parts.join('&') } });
-        delete S.dirty['notifications'];
-      });
-
-      /* Dirty tracking for notifications */
-      function _notifSnap() {
-        var parts = [];
-        $w.find('.notif-card').each(function() {
-          var em = $(this).find('.n-email').val().trim();
-          var cats = [];
-          $(this).find('.n-cat:checked').each(function(){ cats.push($(this).data('cat')); });
-          parts.push(em+'='+cats.join(','));
-        });
-        return parts.join('&');
-      }
-      var _notifInitial = _notifSnap();
-      $w.on('change input', '.n-email, .n-cat', function() {
-        S.dirty['notifications'] = (_notifSnap() !== _notifInitial);
-      });
-      $w.on('click', '.n-del', function() {
-        setTimeout(function() { S.dirty['notifications'] = (_notifSnap() !== _notifInitial); }, 0);
-      });
-      $('#n-add').on('click', function() {
-        setTimeout(function() { S.dirty['notifications'] = (_notifSnap() !== _notifInitial); }, 0);
-      });
-    },
-    update: function() {}
   },
 
   /* ========== SERVICE JOURNAL ========== */
