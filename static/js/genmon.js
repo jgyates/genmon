@@ -428,6 +428,8 @@ function TV(v) {
     /* Monitor: "Generator Monitor running for 2 days, 3:04:05." */
     var rt = /^(.+?) running for ((?:\d+ days?, )?\d+:\d{2}:\d{2})\.$/.exec(v);
     if (rt) return T('{program} running for {time}.', {program: T(rt[1]), time: fmtDuration(rt[2])});
+    /* Monitor: system uptime "1 day, 14:15:15" (Python's timedelta) */
+    if (/^\d+ days?, \d+:\d{2}:\d{2}$/.test(v)) return fmtDuration(v);
     /* Monitor: power log size "0.25 MB of 5.00 MB" */
     var mb = /^([\d.]+) MB of ([\d.]+) MB$/.exec(v);
     if (mb) return T('{used} MB of {max} MB', {used: fmtNum(mb[1]), max: fmtNum(mb[2])});
@@ -494,7 +496,7 @@ function roundNum(v) {
 }
 function formatVal(v, u) {
   if (v == null || v === '') return '--';
-  return esc(roundNum(v)) + (u ? ' <span class="unit">' + esc(TU(u)) + '</span>' : '');
+  return esc(fmtNum(String(roundNum(v)))) + (u ? ' <span class="unit">' + esc(TU(u)) + '</span>' : '');
 }
 function statusKey(bs) {
   if (!bs) return 'ready';

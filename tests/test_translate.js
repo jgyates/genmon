@@ -233,12 +233,16 @@ m.altDate(false); m.hour12(null);
 m.set('en', {});
 eq(m.TV('Generator Monitor running for 2 days, 3:04:05.'), 'Generator Monitor running for 2 days, 3:04:05.', 'TV en run time unchanged');
 eq(m.TV('0.25 MB of 5.00 MB'), '0.25 MB of 5.00 MB', 'TV en log size unchanged');
+eq(m.TV('1 day, 14:15:15'), '1 day, 14:15:15', 'TV en system uptime unchanged');
 m.set('ru', { 'Generator Monitor': 'Genmon', '{program} running for {time}.': '{program} работает {time}.',
   '{n} days, {time}': {one: '{n} день {time}', few: '{n} дня {time}', many: '{n} дней {time}', other: '{n} дня {time}'},
   '{used} MB of {max} MB': '{used} из {max} МБ', 'Has occurred.': 'Было.', 'Undervoltage Detected.': 'Пониженное питание сейчас.' });
 eq(m.TV('Generator Monitor running for 0:00:19.'), 'Genmon работает 0:00:19.', 'TV ru run time');
 eq(m.TV('Generator Monitor running for 5 days, 3:04:05.'), 'Genmon работает 5 дней 3:04:05.', 'TV ru run time with days');
 eq(m.TV('0.25 MB of 5.00 MB'), '0,25 из 5,00 МБ', 'TV ru log size');
+eq(m.TV('1 day, 14:15:15'), '1 день 14:15:15', 'TV ru system uptime');
+eq(m.TV('3 days, 0:01:02'), '3 дня 0:01:02', 'TV ru system uptime, days');
+eq(m.TV('14:15:15'), '14:15:15', 'TV ru uptime under a day unchanged');
 eq(m.TV('Has occurred. Undervoltage Detected. '), 'Было. Пониженное питание сейчас.', 'TV ru Pi throttling');
 
 // Service Journal: printed entry count
