@@ -311,7 +311,36 @@ function logMsg(msg) {
   }
   var r = /^(Running|Stopped)\s*-?\s*(\S.*)$/.exec(msg);
   if (r && _i18nHas(r[1] + ' - ' + r[2])) return T(r[1] + ' - ' + r[2]);
-  return T(msg);
+  return controllerAlarm(msg) || T(msg);
+}
+/** The compound alarm lines of two controllers, or null for any other text and
+    when the language file has no sentence for them:
+      H-100: "Shutdown BATTERY VOLTS(Low )" - what happened, the input, the limit
+      ComAp: "Gen V L1-N Level 2 : confirmed" - the protection, its level, its state
+    A name without a translation (ComAp's "Gen V L1-N") stays as the controller
+    shows it. The H-100 writes its log itself, so no genmon source has these
+    texts; they are listed here for tests/check_lang.py:
+      "BATTERY VOLTS", "Throttle Stuck", "O2 SENSOR", "GEN READY TO RUN",
+      "READY FOR LOAD", "CRANKING", "IN WARM UP", "TOTAL POWER KW"
+    and the H-100 transfer switch labels, put together in generac_HPanel.py:
+      "Utility Voltage L1-N", "Utility Voltage L2-N", "Utility Voltage L1-L2"
+    and short words check_lang.py does not look for inside a longer text:
+      "High", "Low Water", "Start fail", "System error", "Wrong config" */
+function controllerAlarm(msg) {
+  function fill(text, values) { return _i18nHas(text) ? T(text, values) : null; }
+  var h = /^(Shutdown|Warning|Alarm)\s+(\S.*?)\s*\((Low|High)\s*\)$/.exec(msg);
+  if (h) {
+    var v = {alarm: T(h[2], 'h100'), limit: T(h[3], 'limit')};
+    if (h[1] === 'Shutdown') return fill('{alarm} ({limit}) — shutdown', v);
+    if (h[1] === 'Warning') return fill('{alarm} ({limit}) — warning', v);
+    return fill('{alarm} ({limit}) — alarm', v);
+  }
+  var c = /^(\S.*?)\s+(?:Level ([12])|Sensor Failure)\s*:\s*(\S.*)$/.exec(msg);
+  if (c) {
+    var p = {alarm: T(c[1], 'comap'), level: c[2], state: T(c[3], 'alarm state')};
+    return c[2] ? fill('{alarm}, level {level}: {state}', p) : fill('{alarm}, sensor failure: {state}', p);
+  }
+  return null;
 }
 /** A log line "07/08/20 13:18:46 Overcrank : Alarm Code: 1100" as {time, msg}
     in the page language; time is '' when the line has no date. */

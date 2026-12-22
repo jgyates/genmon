@@ -188,7 +188,23 @@ eq(m.logMsg('Low Battery : Alarm Code: 0000'), 'Батарея разряжен�
 eq(m.logMsg('Overcrank: Alarm Code 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg Power Zone form');
 eq(m.logMsg('Running-Manual'), 'Запущен вручную', 'logMsg Running-Manual');
 eq(m.logMsg('Running Manual'), 'Запущен вручную', 'logMsg Running Manual');
-eq(m.logMsg('Shutdown Overcrank(Low )'), 'Shutdown Overcrank(Low )', 'logMsg unknown stays');
+eq(m.logMsg('Some New Event'), 'Some New Event', 'logMsg unknown stays');
+/* H-100 and ComAp compound lines: unchanged without the sentences, then with them */
+eq(m.logMsg('Shutdown Overcrank(Low )'), 'Shutdown Overcrank(Low )', 'logMsg H-100 without a translation');
+eq(m.logMsg('Gen V L1-N Level 2 : confirmed'), 'Gen V L1-N Level 2 : confirmed', 'logMsg ComAp without a translation');
+m.set('ru', Object.assign({}, LOGRU, {
+  '{alarm} ({limit}) — shutdown': '{alarm} ({limit}) — аварийная остановка',
+  '{alarm} ({limit}) — warning': '{alarm} ({limit}) — предупреждение',
+  '{alarm}, level {level}: {state}': '{alarm}, уровень {level}: {state}',
+  '{alarm}, sensor failure: {state}': '{alarm}, неисправность датчика: {state}',
+  'h100|BATTERY VOLTS': 'Напряжение батареи', 'limit|Low': 'низк.', 'limit|High': 'выс.',
+  'alarm state|confirmed': 'подтверждена' }));
+eq(m.logMsg('Warning BATTERY VOLTS(Low )'), 'Напряжение батареи (низк.) — предупреждение', 'logMsg H-100 warning');
+eq(m.logMsg('Shutdown NEW INPUT (High)'), 'NEW INPUT (выс.) — аварийная остановка', 'logMsg H-100 unknown name stays');
+eq(m.logMsg('Alarm BATTERY VOLTS(Low )'), 'Alarm BATTERY VOLTS(Low )', 'logMsg H-100 without the alarm sentence');
+eq(m.logMsg('Gen V L1-N Level 2 : confirmed'), 'Gen V L1-N, уровень 2: подтверждена', 'logMsg ComAp');
+eq(m.logMsg('Low Water Sensor Failure: confirmed'), 'Low Water, неисправность датчика: подтверждена', 'logMsg ComAp sensor');
+m.set('ru', LOGRU);
 eq(m.logEntry('07/08/20 13:18:46 Overcrank').time, '08.07.2020, 13:18:46', 'logEntry ru date, two-digit year');
 eq(m.logEntry('01-14-2020 13:18:46 Overcrank').time, '14.01.2020, 13:18:46', 'logEntry ru date with dashes');
 eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '08.07.2020, 13:18:46 Не запустился (OVERCRANK) — авария, код 1100', 'TV ru log line');
