@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -188,7 +188,34 @@ eq(m.logMsg('Low Battery : Alarm Code: 0000'), 'Батарея разряжен�
 eq(m.logMsg('Overcrank: Alarm Code 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg Power Zone form');
 eq(m.logMsg('Running-Manual'), 'Запущен вручную', 'logMsg Running-Manual');
 eq(m.logMsg('Running Manual'), 'Запущен вручную', 'logMsg Running Manual');
-eq(m.logMsg('Shutdown Overcrank(Low )'), 'Shutdown Overcrank(Low )', 'logMsg unknown stays');
+/* Weather: English unchanged, the text found in either case, unknown text kept */
+m.set('en', {});
+eq(m.weatherText('Broken Clouds'), 'Broken Clouds', 'weatherText en unchanged');
+eq(m.TV('NW (315 Degrees), 3.6 mph'), 'NW (315 Degrees), 3.6 mph', 'TV en wind unchanged');
+m.set('ru', { 'weather|broken clouds': 'Облачно с прояснениями', 'wind|NW': 'СЗ', 'unit|mph': 'миль/ч',
+  '{direction} ({degrees} Degrees), {speed}': '{direction} ({degrees}°), {speed}' });
+eq(m.weatherText('broken clouds'), 'Облачно с прояснениями', 'weatherText lower case');
+eq(m.weatherText('Broken Clouds'), 'Облачно с прояснениями', 'weatherText title case');
+eq(m.weatherText('Frogs Falling'), 'Frogs Falling', 'weatherText unknown kept');
+eq(m.TV('NW (315 Degrees), 3.6 mph'), 'СЗ (315°), 3,6 миль/ч', 'TV ru wind');
+m.set('ru', LOGRU);
+eq(m.logMsg('Some New Event'), 'Some New Event', 'logMsg unknown stays');
+/* H-100 and ComAp compound lines: unchanged without the sentences, then with them */
+eq(m.logMsg('Shutdown Overcrank(Low )'), 'Shutdown Overcrank(Low )', 'logMsg H-100 without a translation');
+eq(m.logMsg('Gen V L1-N Level 2 : confirmed'), 'Gen V L1-N Level 2 : confirmed', 'logMsg ComAp without a translation');
+m.set('ru', Object.assign({}, LOGRU, {
+  '{alarm} ({limit}) — shutdown': '{alarm} ({limit}) — аварийная остановка',
+  '{alarm} ({limit}) — warning': '{alarm} ({limit}) — предупреждение',
+  '{alarm}, level {level}: {state}': '{alarm}, уровень {level}: {state}',
+  '{alarm}, sensor failure: {state}': '{alarm}, неисправность датчика: {state}',
+  'h100|BATTERY VOLTS': 'Напряжение батареи', 'limit|Low': 'низк.', 'limit|High': 'выс.',
+  'alarm state|confirmed': 'подтверждена' }));
+eq(m.logMsg('Warning BATTERY VOLTS(Low )'), 'Напряжение батареи (низк.) — предупреждение', 'logMsg H-100 warning');
+eq(m.logMsg('Shutdown NEW INPUT (High)'), 'NEW INPUT (выс.) — аварийная остановка', 'logMsg H-100 unknown name stays');
+eq(m.logMsg('Alarm BATTERY VOLTS(Low )'), 'Alarm BATTERY VOLTS(Low )', 'logMsg H-100 without the alarm sentence');
+eq(m.logMsg('Gen V L1-N Level 2 : confirmed'), 'Gen V L1-N, уровень 2: подтверждена', 'logMsg ComAp');
+eq(m.logMsg('Low Water Sensor Failure: confirmed'), 'Low Water, неисправность датчика: подтверждена', 'logMsg ComAp sensor');
+m.set('ru', LOGRU);
 eq(m.logEntry('07/08/20 13:18:46 Overcrank').time, '08.07.2020, 13:18:46', 'logEntry ru date, two-digit year');
 eq(m.logEntry('01-14-2020 13:18:46 Overcrank').time, '14.01.2020, 13:18:46', 'logEntry ru date with dashes');
 eq(m.TV('07/08/20 13:18:46 Overcrank : Alarm Code: 1100'), '08.07.2020, 13:18:46 Не запустился (OVERCRANK) — авария, код 1100', 'TV ru log line');

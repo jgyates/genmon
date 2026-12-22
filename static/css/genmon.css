@@ -1258,8 +1258,10 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 .wthr-cond {
   text-align: center; font-size: .78rem; font-weight: 500;
-  color: var(--text-2); margin-top: 2px; text-transform: capitalize;
+  color: var(--text-2); margin-top: 2px;
 }
+/* English comes in lower case ("broken clouds"); translations are written as shown */
+:lang(en) .wthr-cond { text-transform: capitalize; }
 .wthr-details {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px;
   margin-top: 8px; font-size: .72rem; color: var(--text-3);

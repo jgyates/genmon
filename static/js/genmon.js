@@ -311,7 +311,36 @@ function logMsg(msg) {
   }
   var r = /^(Running|Stopped)\s*-?\s*(\S.*)$/.exec(msg);
   if (r && _i18nHas(r[1] + ' - ' + r[2])) return T(r[1] + ' - ' + r[2]);
-  return T(msg);
+  return controllerAlarm(msg) || T(msg);
+}
+/** The compound alarm lines of two controllers, or null for any other text and
+    when the language file has no sentence for them:
+      H-100: "Shutdown BATTERY VOLTS(Low )" - what happened, the input, the limit
+      ComAp: "Gen V L1-N Level 2 : confirmed" - the protection, its level, its state
+    A name without a translation (ComAp's "Gen V L1-N") stays as the controller
+    shows it. The H-100 writes its log itself, so no genmon source has these
+    texts; they are listed here for tests/check_lang.py:
+      "BATTERY VOLTS", "Throttle Stuck", "O2 SENSOR", "GEN READY TO RUN",
+      "READY FOR LOAD", "CRANKING", "IN WARM UP", "TOTAL POWER KW"
+    and the H-100 transfer switch labels, put together in generac_HPanel.py:
+      "Utility Voltage L1-N", "Utility Voltage L2-N", "Utility Voltage L1-L2"
+    and short words check_lang.py does not look for inside a longer text:
+      "High", "Low Water", "Start fail", "System error", "Wrong config" */
+function controllerAlarm(msg) {
+  function fill(text, values) { return _i18nHas(text) ? T(text, values) : null; }
+  var h = /^(Shutdown|Warning|Alarm)\s+(\S.*?)\s*\((Low|High)\s*\)$/.exec(msg);
+  if (h) {
+    var v = {alarm: T(h[2], 'h100'), limit: T(h[3], 'limit')};
+    if (h[1] === 'Shutdown') return fill('{alarm} ({limit}) — shutdown', v);
+    if (h[1] === 'Warning') return fill('{alarm} ({limit}) — warning', v);
+    return fill('{alarm} ({limit}) — alarm', v);
+  }
+  var c = /^(\S.*?)\s+(?:Level ([12])|Sensor Failure)\s*:\s*(\S.*)$/.exec(msg);
+  if (c) {
+    var p = {alarm: T(c[1], 'comap'), level: c[2], state: T(c[3], 'alarm state')};
+    return c[2] ? fill('{alarm}, level {level}: {state}', p) : fill('{alarm}, sensor failure: {state}', p);
+  }
+  return null;
 }
 /** A log line "07/08/20 13:18:46 Overcrank : Alarm Code: 1100" as {time, msg}
     in the page language; time is '' when the line has no date. */
@@ -352,6 +381,33 @@ function fmtUnit(n, unit) {
     return new Intl.NumberFormat(I18N_LANG || 'en', {style: 'unit', unit: unit, unitDisplay: 'narrow'}).format(n);
   } catch (e) { return n + ({hour: 'h', day: 'd'}[unit] || ' ' + unit); }
 }
+/** The weather in words, as OpenWeatherMap sends it ("broken clouds"; "Broken
+    Clouds" with an older pyowm). genmon passes it on in English: the weather
+    icon, MQTT and Home Assistant use that text. The texts OpenWeatherMap has
+    (openweathermap.org/weather-conditions), listed for tests/check_lang.py:
+      "thunderstorm with light rain", "thunderstorm with rain",
+      "thunderstorm with heavy rain", "light thunderstorm", "thunderstorm",
+      "heavy thunderstorm", "ragged thunderstorm",
+      "thunderstorm with light drizzle", "thunderstorm with drizzle",
+      "thunderstorm with heavy drizzle", "light intensity drizzle", "drizzle",
+      "heavy intensity drizzle", "light intensity drizzle rain",
+      "drizzle rain", "heavy intensity drizzle rain",
+      "shower rain and drizzle", "heavy shower rain and drizzle",
+      "shower drizzle", "light rain", "moderate rain", "heavy intensity rain",
+      "very heavy rain", "extreme rain", "freezing rain",
+      "light intensity shower rain", "shower rain",
+      "heavy intensity shower rain", "ragged shower rain", "light snow",
+      "snow", "heavy snow", "sleet", "light shower sleet", "shower sleet",
+      "light rain and snow", "rain and snow", "light shower snow",
+      "shower snow", "heavy shower snow", "mist", "smoke", "haze",
+      "sand/dust whirls", "fog", "sand", "dust", "volcanic ash", "squalls",
+      "tornado", "clear sky", "few clouds", "scattered clouds",
+      "broken clouds", "overcast clouds" */
+function weatherText(s) {
+  if (typeof s !== 'string' || !I18N_LANG || I18N_LANG === 'en') return s;
+  var low = s.trim().toLowerCase(), t = T(low, 'weather');
+  return t === low ? s : t;
+}
 /** A value shown to the user. "13.00 V": the number stays, the unit goes
     through TU(). Anything else is looked up with the "value" context. */
 function TV(v) {
@@ -362,6 +418,9 @@ function TV(v) {
     var sd = /^\s*(\d+) hrs or (\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(v);
     if (sd) return T('{hours} hrs or {date}', {hours: sd[1], date: fmtDateNum(sd[2])});
     if (parseNumericDate(v)) return fmtDateNum(v);
+    /* Weather: "NW (315 Degrees), 3.6 mph" */
+    var wd = /^([NESW]{1,3}) \((\d+(?:\.\d+)?) Degrees\), (\S+ \S+)$/.exec(v);
+    if (wd) return T('{direction} ({degrees} Degrees), {speed}', {direction: T(wd[1], 'wind'), degrees: fmtNum(wd[2]), speed: TV(wd[3])});
     var os = /^System in outage since (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$/.exec(v);
     if (os) return T('System in outage since {date}', {date: fmtSpaceISO(os[1])});
     var lo = /^Last outage occurred at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) and lasted (.+)\.$/.exec(v);
@@ -1433,7 +1492,7 @@ var UI = {
     return '<div class="kv-row">' +
       '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? TV(val) : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? (key === 'Conditions' ? weatherText(val) : TV(val)) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1820,7 +1879,7 @@ var UI = {
     var cond = m['Conditions'] || '';
     if (!temp) { if ($pill.length) $pill.remove(); return; }
     var ico = Pages.status._weatherConditionIcon(cond);
-    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond || T('Weather')) + '">' +
+    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond ? weatherText(cond) : T('Weather')) + '">' +
       '<span class="weather-pill-icon">' + ico + '</span>' +
       '<span class="weather-pill-temp">' + esc(fmtNumIn(temp)) + '</span></div>';
     if ($pill.length) {
@@ -3363,11 +3422,11 @@ var Pages = {
         '<div class="wthr-icon-wrap">' + Pages.status._weatherConditionIcon(cond) + '</div>' +
         '<div class="wthr-temp">' + esc(fmtNumIn(temp)) + '</div>' +
         '</div>';
-      if (cond) h += '<div class="wthr-cond">' + esc(cond) + '</div>';
+      if (cond) h += '<div class="wthr-cond">' + esc(weatherText(cond)) + '</div>';
       var details = [];
-      if (humidity) details.push('<span>' + icon('droplet') + ' ' + esc(humidity) + '</span>');
-      if (wind) details.push('<span>' + icon('wind') + ' ' + esc(wind) + '</span>');
-      if (clouds) details.push('<span>' + icon('cloud') + ' ' + esc(clouds) + '</span>');
+      if (humidity) details.push('<span>' + icon('droplet') + ' ' + esc(TV(humidity)) + '</span>');
+      if (wind) details.push('<span>' + icon('wind') + ' ' + esc(TV(wind)) + '</span>');
+      if (clouds) details.push('<span>' + icon('cloud') + ' ' + esc(TV(clouds)) + '</span>');
       if (details.length) h += '<div class="wthr-details">' + details.join('') + '</div>';
       $body.html(h);
     },
@@ -7246,14 +7305,14 @@ var Pages = {
     _chartInst: null,
 
     render: function($c) {
-      $c.html('<div class="page-title">'+icon('modbus')+' Modbus Registers</div>' +
+      $c.html('<div class="page-title">'+icon('modbus')+' '+esc(T('Modbus Registers'))+'</div>' +
         '<div class="reg-toolbar">' +
-        '<span class="text-muted" style="font-size:.82rem">Polling every 1 s &mdash; ' +
-        '<span style="color:var(--danger)">&#9632;</span> just changed &nbsp;' +
-        '<span style="color:var(--warning)">&#9632;</span> changed recently &nbsp;' +
-        '<span style="color:rgba(96,165,250,.8)">&#9632;</span> changed since load</span>' +
+        '<span class="text-muted" style="font-size:.82rem">'+esc(T('Polling every 1 s'))+' &mdash; ' +
+        '<span style="color:var(--danger)">&#9632;</span> '+esc(T('just changed'))+' &nbsp;' +
+        '<span style="color:var(--warning)">&#9632;</span> '+esc(T('changed recently'))+' &nbsp;' +
+        '<span style="color:rgba(96,165,250,.8)">&#9632;</span> '+esc(T('changed since load'))+'</span>' +
         '<span id="reg-stats" class="reg-stats"></span></div>' +
-        '<div id="reg-grid" class="reg-grid"><div class="text-muted text-center">Loading\u2026</div></div>');
+        '<div id="reg-grid" class="reg-grid"><div class="text-muted text-center">'+esc(T('Loading\u2026'))+'</div></div>');
       if (!S.regLabels)
         API.get('getreglabels').done(function(d){ S.regLabels = d||{}; });
       /* Preserve history across page navigations */
@@ -7314,11 +7373,11 @@ var Pages = {
         ? S.regLabels[bank][addr] : (S.regLabels && S.regLabels[addr] ? S.regLabels[addr] : '');
       var title = (lbl ? lbl + ' ' : '') + '(' + bank + ':' + addr + ')';
       var body = '<div class="reg-chart-tabs">' +
-        '<button class="reg-tab active" data-range="10m">10 min</button>' +
-        '<button class="reg-tab" data-range="60m">1 hr</button>' +
-        '<button class="reg-tab" data-range="24h">24 hr</button></div>' +
+        '<button class="reg-tab active" data-range="10m">'+esc(T('10 min'))+'</button>' +
+        '<button class="reg-tab" data-range="60m">'+esc(T('1 hr'))+'</button>' +
+        '<button class="reg-tab" data-range="24h">'+esc(T('24 hr'))+'</button></div>' +
         '<div style="position:relative;height:220px"><canvas id="reg-chart-cv"></canvas></div>';
-      Modal.show(title, Modal.html(body), [{text:'Close',cls:'btn-outline',action:'close'}]);
+      Modal.show(title, Modal.html(body), [{text:T('Close'),cls:'btn-outline',action:'close'}]);
 
       var self = this;
       function buildData(key) {
@@ -7356,7 +7415,7 @@ var Pages = {
           if (isNaN(dec)) dec = 0;
           vals.push(dec);
           var minsAgo = -(i * sps / 60);
-          labels.push(minsAgo.toFixed(sps < 60 ? 1 : 0));
+          labels.push(fmtNum(minsAgo.toFixed(sps < 60 ? 1 : 0)));
         }
         return { labels: labels, vals: vals };
       }
@@ -7380,7 +7439,7 @@ var Pages = {
             responsive: true, maintainAspectRatio: false,
             scales: {
               x: { display: true, grid: {color: gridC},
-                title: { display: true, text: 'Minutes ago', color: tickC, font:{size:10} },
+                title: { display: true, text: T('Minutes ago'), color: tickC, font:{size:10} },
                 ticks: { color: tickC, maxTicksLimit: 8, maxRotation: 0, autoSkip: true, font:{size:9} }},
               y: { display: true, grid: {color: gridC}, ticks: { color: tickC, font:{size:9} } }
             },
@@ -7406,18 +7465,19 @@ var Pages = {
       /* Stats summary */
       if (root['Num Regs'] != null) {
         $('#reg-stats').html(
-          '<span><b>Regs:</b> '+esc(String(root['Num Regs']))+'</span>' +
-          '<span><b>Changed:</b> '+esc(String(root['Changed']||0))+'</span>' +
-          '<span><b>Total:</b> '+esc(String(root['Total Changed']||0))+'</span>');
+          '<span><b>'+esc(T('Regs:'))+'</b> '+esc(String(root['Num Regs']))+'</span>' +
+          '<span><b>'+esc(T('Changed:'))+'</b> '+esc(String(root['Changed']||0))+'</span>' +
+          '<span><b>'+esc(T('Total:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
       }
 
       var flat = {};
       var self = this;
+      var bankTitle = {Holding: T('Holding Registers'), Inputs: T('Inputs Registers'), Coils: T('Coils Registers')};
       ['Holding','Inputs','Coils'].forEach(function(bank) {
         var regs = self._flatten(root[bank]);
         if (!regs) return;
         flat[bank] = regs;
-        h += '<div class="reg-bank-hdr">'+esc(bank)+' Registers</div>';
+        h += '<div class="reg-bank-hdr">'+esc(bankTitle[bank])+'</div>';
         for (var addr in regs) {
           if (!regs.hasOwnProperty(addr)) continue;
           var val = regs[addr], fk = bank+':'+addr, cls = 'stale';
@@ -7442,8 +7502,8 @@ var Pages = {
           var lo = isNaN(dec) ? '?' : String(dec & 0xff);
 
           h += '<div class="reg-cell kb-click '+cls+'" data-fk="'+esc(fk)+'" role="button" tabindex="0"' +
-            ' aria-label="'+esc((lbl ? lbl + ' ' : '') + fk + ', ' + val + ', show history')+'">' +
-            (lbl ? '<div class="reg-label" title="'+esc(lbl)+'">'+esc(lbl)+'</div>' : '<div class="reg-label reg-label-empty">Register</div>') +
+            ' aria-label="'+esc(T('{register}, show history', {register: (lbl ? lbl + ' ' : '') + fk + ', ' + val}))+'">' +
+            (lbl ? '<div class="reg-label" title="'+esc(lbl)+'">'+esc(lbl)+'</div>' : '<div class="reg-label reg-label-empty">'+esc(T('Register'))+'</div>') +
             '<div class="reg-sub">('+esc(bank)+':'+esc(addr)+')</div>' +
             '<div class="reg-hex">HEX: '+esc(val)+'</div>' +
             '<div class="reg-dec">DEC: '+esc(decStr)+' | HI:LO: '+esc(hi)+':'+esc(lo)+'</div>' +
@@ -7454,7 +7514,7 @@ var Pages = {
       this._record(flat);
       /* rebuilt on every poll: keep keyboard focus on the same register */
       var focusFk = $(document.activeElement).closest('#reg-grid .reg-cell').data('fk');
-      $('#reg-grid').html(h || '<div class="text-muted text-center">No register data.</div>');
+      $('#reg-grid').html(h || '<div class="text-muted text-center">'+esc(T('No register data.'))+'</div>');
       if (focusFk) UI.refocus($('#reg-grid .reg-cell').filter(function(){ return $(this).data('fk') === focusFk; }));
     }
   },
