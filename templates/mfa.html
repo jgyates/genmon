@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ theme|default('dark') }}">
+<html lang="{{ lang|default('en') }}" data-theme="{{ theme|default('dark') }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Genmon &mdash; Multi-Factor Authentication</title>
+  <title>Genmon &mdash; {{ T('Multi-Factor Authentication') }}</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -82,44 +82,44 @@
          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
     </svg>
-    <h2>Multi-Factor Authentication</h2>
-    <p class="subtitle" id="mfa-subtitle">Enter the code from your authenticator app</p>
+    <h2>{{ T('Multi-Factor Authentication') }}</h2>
+    <p class="subtitle" id="mfa-subtitle">{{ T('Enter the code from your authenticator app') }}</p>
     <form action="/mfa" method="POST" id="mfa-form">
       <div class="field" id="totp-field">
-        <label for="code">Verification Code</label>
+        <label for="code">{{ T('Verification Code') }}</label>
         <input type="text" id="code" name="code" autocomplete="one-time-code" inputmode="numeric"
                maxlength="6" pattern="[0-9]*" required autofocus>
       </div>
       <div class="field" id="backup-field" style="display:none">
-        <label for="backup-input">Backup Code</label>
+        <label for="backup-input">{{ T('Backup Code') }}</label>
         <input type="text" id="backup-input" name="code" autocomplete="off"
                maxlength="8" pattern="[0-9a-fA-F]*" disabled>
       </div>
       {% if trust_enabled %}
       <div class="trust">
         <input type="checkbox" id="trust_browser" name="trust_browser" value="1" checked>
-        <label for="trust_browser">Trust this browser for {{ trust_days }} days</label>
+        <label for="trust_browser">{{ T('Trust this browser for {days} days', days=trust_days) }}</label>
       </div>
       {% endif %}
-      <button class="btn" type="submit">Verify</button>
+      <button class="btn" type="submit">{{ T('Verify') }}</button>
     </form>
 
     <div class="alt-actions">
-      {% if email_available %}<button type="button" id="send-otp-btn" onclick="sendOTP(this)">Email me a code</button>{% endif %}
+      {% if email_available %}<button type="button" id="send-otp-btn" onclick="sendOTP(this)">{{ T('Email me a code') }}</button>{% endif %}
       {% if email_available and has_backup_codes %}<span class="alt-sep">|</span>{% endif %}
-      {% if has_backup_codes %}<a href="#" id="toggle-backup" onclick="toggleBackup(event)">Use a backup code</a>{% endif %}
+      {% if has_backup_codes %}<a href="#" id="toggle-backup" onclick="toggleBackup(event)">{{ T('Use a backup code') }}</a>{% endif %}
     </div>
     <div class="otp-status" id="otp-status"></div>
   </div>
   <script>
   function sendOTP(btn) {
     btn.disabled = true;
-    document.getElementById('otp-status').textContent = 'Sending\u2026';
+    document.getElementById('otp-status').textContent = {{ T('Sending…')|tojson }};
     fetch('/send_otp', {method:'POST', headers:{'X-CSRFToken': {{ csrf_token()|tojson }}}}).then(function(r){return r.json()}).then(function(d){
-      document.getElementById('otp-status').textContent = d.status === 'ok' ? 'Code sent! Check your email.' : (d.msg || 'Error sending code');
+      document.getElementById('otp-status').textContent = d.status === 'ok' ? {{ T('Code sent! Check your email.')|tojson }} : (d.msg || {{ T('Error sending code')|tojson }});
       setTimeout(function(){ btn.disabled = false; }, 60000);
     }).catch(function(){
-      document.getElementById('otp-status').textContent = 'Network error';
+      document.getElementById('otp-status').textContent = {{ T('Network error')|tojson }};
       btn.disabled = false;
     });
   }
@@ -137,20 +137,20 @@
       tf.style.display = 'none'; totpIn.disabled = true; totpIn.removeAttribute('required');
       bf.style.display = ''; backIn.disabled = false; backIn.setAttribute('required','');
       backIn.focus();
-      link.textContent = 'Use authenticator code';
-      sub.textContent = 'Enter one of your backup codes';
+      link.textContent = {{ T('Use authenticator code')|tojson }};
+      sub.textContent = {{ T('Enter one of your backup codes')|tojson }};
     } else {
       bf.style.display = 'none'; backIn.disabled = true; backIn.removeAttribute('required');
       tf.style.display = ''; totpIn.disabled = false; totpIn.setAttribute('required','');
       totpIn.focus();
-      link.textContent = 'Use a backup code';
-      sub.textContent = 'Enter the code from your authenticator app';
+      link.textContent = {{ T('Use a backup code')|tojson }};
+      sub.textContent = {{ T('Enter the code from your authenticator app')|tojson }};
     }
   }
 
   </script>
 {% else %}
-  <div class="card"><p class="msg">You must login first!</p></div>
+  <div class="card"><p class="msg">{{ T('You must login first!') }}</p></div>
 {% endif %}
 {% endblock %}
 </body>

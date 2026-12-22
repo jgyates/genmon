@@ -1214,9 +1214,9 @@ var TimeInput = {
       return '<input class="form-input" type="time" id="' + id + '" value="' + esc(value) + '">';
     var t = value.split(':');
     return '<div class="time24" id="' + id + '">' +
-      '<select class="form-select" id="' + id + '-h" aria-label="Hour">' + TimeInput._options(24, parseInt(t[0], 10) || 0) + '</select>' +
+      '<select class="form-select" id="' + id + '-h" aria-label="' + esc(T('Hour')) + '">' + TimeInput._options(24, parseInt(t[0], 10) || 0) + '</select>' +
       '<span class="time24-sep">:</span>' +
-      '<select class="form-select" id="' + id + '-m" aria-label="Minute">' + TimeInput._options(60, parseInt(t[1], 10) || 0) + '</select></div>';
+      '<select class="form-select" id="' + id + '-m" aria-label="' + esc(T('Minute')) + '">' + TimeInput._options(60, parseInt(t[1], 10) || 0) + '</select></div>';
   },
   get: function(id) {
     var $el = $('#' + id);

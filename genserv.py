@@ -322,6 +322,7 @@ class GenServ(MySupport):
         self.MfaTrustDays = 90
         self.bMfaTrustExtend = False
         self.LastOTPSendTime = None
+        self.TranslationCache = (None, {})  # (file, its strings), see GetTranslations
         self.PASSKEYS_PATH = None
 
         # HTTP / HTTPS
@@ -2726,7 +2727,8 @@ class GenServ(MySupport):
             except Exception:
                 return "1"
 
-        return dict(asset_ver=asset_ver, csrf_token=self.CSRFToken)
+        return dict(asset_ver=asset_ver, csrf_token=self.CSRFToken, T=self.T,
+                    lang=self.get_language_pref())
 
     def _is_static_asset_request(self, path):
         # sw.js must always revalidate so service-worker updates propagate quickly.
@@ -2833,6 +2835,37 @@ class GenServ(MySupport):
         except Exception:
             pass
         return "en"
+
+    # -------------------------------------------------------------------------------
+    def GetTranslations(self):
+        """The strings of static/lang/<language>.json for the language setting,
+        {} for English. Read again only when the file changes."""
+        language = self.get_language_pref()
+        if language == "en":
+            return {}
+        try:
+            path = os.path.join(app.static_folder, "lang", language + ".json")
+            stamp = (path, os.path.getmtime(path))
+            if self.TranslationCache[0] != stamp:
+                with open(path, encoding="utf-8") as f:
+                    self.TranslationCache = (stamp, json.load(f)["strings"])
+            return self.TranslationCache[1]
+        except Exception as e1:
+            self.LogErrorLine("Error in GetTranslations: " + str(e1))
+            return {}
+
+    # -------------------------------------------------------------------------------
+    def T(self, text, **values):
+        """text in the language of the web interface, like T() in genmon.js, for
+        the pages that do not load genmon.js (login, MFA, locked) and the page
+        frame in index.html. Text without a translation is returned as it is;
+        {name} is filled in from values after translating."""
+        translated = self.GetTranslations().get(text, text)
+        if not isinstance(translated, str):  # plural forms are for genmon.js
+            translated = text
+        for name, value in values.items():
+            translated = translated.replace("{" + name + "}", str(value))
+        return translated
 
     # -------------------------------------------------------------------------------
     def upload(self):
@@ -3568,18 +3601,18 @@ class GenServ(MySupport):
         try:
             # only during the MFA step of a login (password already accepted)
             if not session.get("provisional_login"):
-                return jsonify(status="error", msg="Not authorized"), 403
+                return jsonify(status="error", msg=self.T("Not authorized")), 403
             if self.mail is None:
-                return jsonify(status="error", msg="Email is not configured"), 500
+                return jsonify(status="error", msg=self.T("Email is not configured")), 500
             if self.mail.DisableEmail or self.mail.DisableSMTP:
-                return jsonify(status="error", msg="Email sending is disabled in config"), 500
+                return jsonify(status="error", msg=self.T("Email sending is disabled in config")), 500
             with self.CriticalLock:  # thread-safe rate limiting to prevent concurrent bypass
                 now = time.time()
                 if self.LastOTPSendTime and (now - self.LastOTPSendTime) < 60:
-                    return jsonify(status="error", msg="Please wait before requesting another code")
+                    return jsonify(status="error", msg=self.T("Please wait before requesting another code"))
                 self.LastOTPSendTime = now
             if not self.bUseMFA:
-                return jsonify(status="error", msg="MFA is not enabled"), 400
+                return jsonify(status="error", msg=self.T("MFA is not enabled")), 400
             TimeOTP = self.MakeTOTP()
             OTP = TimeOTP.now()
             msgbody = "\nThis password will expire in 30 seconds: " + str(OTP)
@@ -3590,11 +3623,11 @@ class GenServ(MySupport):
                 msgbody,
             )
             if not sent:
-                return jsonify(status="error", msg="SMTP send failed — check email settings and server logs")
+                return jsonify(status="error", msg=self.T("SMTP send failed — check email settings and server logs"))
             return jsonify(status="ok")
         except Exception as e1:
             self.LogErrorLine("Error in send_otp: " + str(e1))
-            return jsonify(status="error", msg="Failed to send code"), 500  # generic; details logged server-side only
+            return jsonify(status="error", msg=self.T("Failed to send code")), 500  # generic; details logged server-side only
 
     # ---------------------Backup Codes----------------------------------------------
     def _backup_codes_path(self):
@@ -3889,9 +3922,9 @@ class GenServ(MySupport):
     def passkey_login_begin(self):
         try:
             if self.WebUILocked:  # shared lockout with password login
-                return jsonify(error="Too many failed attempts, try again later"), 429
+                return jsonify(error=self.T("Too many failed attempts, try again later")), 429
             if not (self.bUseMFA and self.bUseSecureHTTP):
-                return jsonify(error="Passkeys require MFA and HTTPS"), 400
+                return jsonify(error=self.T("Passkeys require MFA and HTTPS")), 400
             from webauthn import generate_authentication_options, options_to_json
             from webauthn.helpers.structs import PublicKeyCredentialDescriptor
             import base64
@@ -3904,7 +3937,7 @@ class GenServ(MySupport):
                         id=base64.urlsafe_b64decode(pk["credential_id"] + "==")
                     ))
             if not allow_creds:
-                return jsonify(error="No passkeys registered"), 400
+                return jsonify(error=self.T("No passkeys registered")), 400
             rp_id = request.host.split(":")[0]
             options = generate_authentication_options(
                 rp_id=rp_id,
@@ -3914,22 +3947,22 @@ class GenServ(MySupport):
             return app.response_class(options_to_json(options), mimetype="application/json")
         except Exception as e1:
             self.LogErrorLine("Error in passkey_login_begin: " + str(e1))
-            return jsonify(error="Authentication failed"), 500
+            return jsonify(error=self.T("Authentication failed")), 500
 
     # --------------------------------------------------------------------------
     def passkey_login_complete(self):
         try:
             if self.WebUILocked:  # shared lockout with password login
-                return jsonify(error="Too many failed attempts, try again later"), 429
+                return jsonify(error=self.T("Too many failed attempts, try again later")), 429
             self.CheckLockOutDuration()
             if not (self.bUseMFA and self.bUseSecureHTTP):
-                return jsonify(error="Passkeys require MFA and HTTPS"), 400
+                return jsonify(error=self.T("Passkeys require MFA and HTTPS")), 400
             from webauthn import verify_authentication_response
             import base64
             rp_id = request.host.split(":")[0]
             challenge_b64 = session.pop("webauthn_login_challenge", None)
             if not challenge_b64:
-                return jsonify(error="No pending authentication"), 400
+                return jsonify(error=self.T("No pending authentication")), 400
             challenge_b64 += "=" * (4 - len(challenge_b64) % 4)
             expected_challenge = base64.urlsafe_b64decode(challenge_b64)
             body = request.get_json()
@@ -3939,7 +3972,7 @@ class GenServ(MySupport):
             cred_id_raw = base64.urlsafe_b64decode(body.get("rawId", "") + "==")
             username, matched_key, data = self._find_user_by_credential(cred_id_raw)
             if not matched_key:
-                return jsonify(error="Verification failed"), 400  # generic error to prevent credential enumeration
+                return jsonify(error=self.T("Verification failed")), 400  # generic error to prevent credential enumeration
             public_key = base64.urlsafe_b64decode(matched_key["public_key"] + "==")
             verification = verify_authentication_response(
                 credential=body,
@@ -3969,7 +4002,7 @@ class GenServ(MySupport):
         except Exception as e1:
             self.LogErrorLine("Error in passkey_login_complete: " + str(e1))
             self.CheckFailedLogin()
-            return jsonify(error="Passkey verification failed"), 500
+            return jsonify(error=self.T("Passkey verification failed")), 500
 
 
 # -------------------------------------------------------------------------------

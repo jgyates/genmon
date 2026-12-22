@@ -81,9 +81,12 @@ def read_sources(repo_dir=REPO_DIR):
     return text + "\n" + decoded(text)
 
 
-# --used: text that reaches T() today. genserv.py (messages of the web server)
-# and the templates are translated in a later step.
-USED_SKIP = {"genserv.py"}
+# --used: text that reaches T() today. In these files only the literals given
+# to T() count: the page scripts, the templates and self.T() in genserv.py.
+def t_calls_only(rel):
+    return rel.startswith(("static/js/", "templates/")) or rel == "genserv.py"
+
+
 JS_STRING = r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\""
 T_FORMS = r"\{(?:\s*\w+\s*:\s*(?:" + JS_STRING + r")\s*,?)+\s*\}"
 T_CALL = re.compile(r"\bTH?\(\s*(" + T_FORMS + "|" + JS_STRING + r")")
@@ -93,13 +96,12 @@ T_FORM = re.compile(JS_STRING)
 def read_used_sources(repo_dir=REPO_DIR):
     parts = []
     for path in source_files(repo_dir):
-        name = os.path.basename(path)
         rel = os.path.relpath(path, repo_dir).replace(os.sep, "/")
-        if name in USED_SKIP or rel.startswith("templates/") or rel.startswith("addon/"):
+        if rel.startswith("addon/"):
             continue
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        if rel.startswith("static/js/"):
+        if t_calls_only(rel):
             # only the literals given to T() or TH(): T('Off'), T({one: '{n} entry', other: '{n} entries'})
             literals = []
             for m in T_CALL.finditer(text):

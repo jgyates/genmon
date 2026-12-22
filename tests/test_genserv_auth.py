@@ -243,6 +243,49 @@ class LockoutTests(unittest.TestCase):
 
 
 # -------------------------------------------------------------------------------
+class LoginLanguageTests(unittest.TestCase):
+    """The login, MFA and locked pages in the language of the web interface.
+    They do not load genmon.js, so genserv translates them (GenServ.T)."""
+
+    def page(self, mode, language, steps):
+        fixture = GenServFixture(mode, settings={"language": language}).start()
+        try:
+            return steps(fixture).get_data(as_text=True)
+        finally:
+            fixture.stop()
+
+    def test_login_page(self):
+        text = self.page("auth", "ru", lambda f: f.get("/"))
+        self.assertIn('<html lang="ru"', text)
+        self.assertIn("<h2>Вход</h2>", text)
+        self.assertIn(">Войти</button>", text)
+        text = self.page("auth", "en", lambda f: f.get("/"))
+        self.assertIn('<html lang="en"', text)
+        self.assertIn("<h2>Sign In</h2>", text)
+        self.assertIn(">Log In</button>", text)
+
+    def test_mfa_page(self):
+        text = self.page("auth_mfa", "ru", lambda f: f.login(ADMIN_USER, ADMIN_PASS))
+        self.assertIn("<h2>Многофакторная аутентификация</h2>", text)
+        text = self.page("auth_mfa", "en", lambda f: f.login(ADMIN_USER, ADMIN_PASS))
+        self.assertIn("<h2>Multi-Factor Authentication</h2>", text)
+
+    def test_locked_page(self):
+        text = self.page("auth", "ru", lambda f: f.get("/locked"))
+        self.assertIn("<h2>Вход заблокирован</h2>", text)
+
+    def test_send_code_answer(self):
+        def msg(language):
+            fixture = GenServFixture("auth_mfa", settings={"language": language}).start()
+            try:
+                return fixture.post("/send_otp", headers=fixture.csrf_headers()).get_json()["msg"]
+            finally:
+                fixture.stop()
+        self.assertEqual(msg("en"), "Not authorized")
+        self.assertEqual(msg("ru"), "Нет доступа")
+
+
+# -------------------------------------------------------------------------------
 class LDAPTests(unittest.TestCase):
     """LDAP login with an admin group, a read only group, or only one of them.
     The LDAP server is replaced by a mock that lists the user's groups."""
