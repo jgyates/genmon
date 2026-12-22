@@ -406,6 +406,37 @@ class PushoverTests(unittest.TestCase):
         self.assertIn("Состояние монитора: Внутренние потоки остановились. Нет данных от контроллера.",
                       messages)
 
+    def test_alarm_names(self):
+        evolution = {"Status": [{"Engine": [{"Engine State": "Stopped"},
+                                            {"System In Alarm": "Low Battery"}]}]}
+        h100 = {"Status": [{"Alarms": [{"Number of Active Alarms": "2"},
+                                       {"Alarm List": ["Low Oil Pressure", "Ground Fault"]}]}]}
+        custom = {"Status": [{"Alarm State": "System In Alarm"},
+                             {"Active Alarms": ["Low Fuel Level"]}]}
+        for language, status, message in [
+                ("en", evolution, "Generator Alarm: Low Battery"),
+                ("en", h100, "Generator Alarm: Low Oil Pressure, Ground Fault"),
+                ("en", custom, "Generator Alarm: Low Fuel Level"),
+                ("ru", h100, "Авария генератора: Низкое давление масла, Замыкание на землю"),
+                # a name without a translation
+                ("ru", {"Status": [{"Alarm List": ["No such 7c1f"]}]}, "Авария генератора: No such 7c1f"),
+                # no name, or no answer: the text without a name
+                ("en", {"Status": [{"Engine": [{"System In Alarm": ""}]}]}, "Generator Alarm"),
+                ("en", None, "Generator Alarm")]:
+            with self.subTest(language=language, status=status):
+                fixture = self.start_in(language)
+                self.messages(fixture)
+                fixture.state["answers"] = {"status_json": json.dumps(status) if status else "Error"}
+                self.assertEqual(self.messages(fixture, base="ALARM"), [message])
+
+    def test_alarm_names_limit(self):
+        fixture = self.start_in("en")
+        self.messages(fixture)
+        names = ["Alarm %d" % n for n in range(9)]
+        fixture.state["answers"] = {"status_json": json.dumps({"Status": [{"Alarm List": names}]})}
+        self.assertEqual(self.messages(fixture, base="ALARM"),
+                         ["Generator Alarm: " + ", ".join(names[:5])])
+
     def test_english_unchanged(self):
         # English, and a language without a file: the texts as before
         for language in ("en", "xx", "../ru"):
@@ -571,6 +602,121 @@ class VoipTests(unittest.TestCase):
         down = [s[0] for s in self.sent if s[1] == "Test Site: Utility Service is Down"]
         self.assertEqual(down, [15551111111, 5552222222])
         self.assertEqual(self.fixture.addon.Queue.MessageQueue, [])
+
+
+class LanguageTests(unittest.TestCase):
+    """The notification add-ons besides Pushover in the language of the web interface"""
+
+    def start(self, language, module, classname, settings, **kwargs):
+        fixture = AddOnFixture(module, classname, settings,
+                               extra_config={"genmon.conf": {"GenMon": {"language": language}}}, **kwargs)
+        self.addCleanup(fixture.stop)
+        return fixture.start()
+
+    def check(self, module, classname, settings, sent, prefix="Test Site: ", **kwargs):
+        """sent(): the texts sent since the last call"""
+        for language, down, health in [
+                ("ru", "Пропала электросеть", "Состояние монитора: Нет данных от контроллера."),
+                ("en", "Utility Service is Down", "System Health :  Not receiving data. ")]:
+            with self.subTest(language=language):
+                fixture = self.start(language, module, classname, settings, **kwargs)
+                first_poll_messages(fixture)
+                first = sent()
+                self.assertTrue(first)
+                if language == "ru":
+                    for text in first:
+                        text = text.replace(prefix, "", 1).replace("Pi", "").replace("OK", "")
+                        self.assertNotRegex(text.replace("genmon", ""), "[A-Za-z]")
+                fixture.state.update(outage="Yes")
+                first_poll_messages(fixture)
+                self.assertEqual(sent(), [prefix + down])
+                fixture.state.update(health=" Not receiving data. ")
+                first_poll_messages(fixture)
+                self.assertEqual(sent(), [prefix + health])
+
+    @staticmethod
+    def take(texts):
+        def sent():
+            result = list(texts)
+            texts.clear()
+            return result
+        return sent
+
+    def test_slack(self):
+        post = FakePost()
+
+        def sent():
+            texts = [json.loads(c[1]["data"])["attachments"][0]["fields"][0]["value"] for c in post.calls]
+            post.calls.clear()
+            return texts
+        self.check("genslack", "GenSlack", {"webhook_url": "https://hooks.example.com/x"}, sent,
+                   patches=[((requests, "post"), post)])
+
+    def test_callmebot(self):
+        post = FakePost()
+
+        def sent():
+            texts = [urllib.parse.unquote(c[0].split("&text=")[1]) for c in post.calls]
+            post.calls.clear()
+            return texts
+        self.check("gencallmebot", "GenCallMeBot", {"notification_type": "Telegram", "username": "@me"},
+                   sent, patches=[((requests, "post"), post)], loop_in_init=True)
+
+    def test_twilio(self):
+        texts = []
+
+        def create(to, from_, body):
+            texts.append(body)
+            return types.SimpleNamespace(sid="SM1")
+        rest = types.ModuleType("twilio.rest")
+        rest.Client = lambda account, token: types.SimpleNamespace(
+            messages=types.SimpleNamespace(create=create))
+        twilio = types.ModuleType("twilio")
+        twilio.rest = rest
+        self.check("gensms", "GenSMS", {"accountsid": "AC123", "authtoken": "token",
+                                        "from_number": "+15550000000", "to_number": "+15551111111"},
+                   self.take(texts), modules={"twilio": twilio, "twilio.rest": rest})
+
+    def test_voip(self):
+        texts = []
+
+        class FakeVoip(object):
+            def __init__(self, **kwargs):
+                pass
+
+            def SendSMS(self, destination, message):
+                texts.append(message)
+                return True
+        settings = {"username": "me@example.com", "password": "pw", "did": "555-000-0000",
+                    "destination": "5552222222"}
+        self.check("gensms_voip", "GenSMSVoip", settings, self.take(texts), patches=[("MyVoipMs", FakeVoip)])
+        # voip.ms takes 160 characters at most
+        fixture = self.start("ru", "gensms_voip", "GenSMSVoip", settings, patches=[("MyVoipMs", FakeVoip)])
+        texts.clear()
+        fixture.addon.SendNotice("x" * 200)
+        self.assertEqual([len(t) for t in texts], [160])
+
+    def test_email2sms(self):
+        texts = []
+
+        class FakeMail(object):
+            def __init__(self, **kwargs):
+                pass
+
+            def sendEmail(self, subject, message, recipient=None, **kwargs):
+                texts.append(message)
+
+            def Close(self):
+                pass
+        self.check("genemail2sms", "GenEmail2SMS", {"destination": "5551111111@sms.example.com"},
+                   self.take(texts), prefix="", patches=[("MyMail", FakeMail)])
+
+    def test_syslog(self):
+        texts = []
+        fake = types.SimpleNamespace(openlog=lambda ident: None, syslog=texts.append, closelog=lambda: None)
+        # gensyslog.py stops without the syslog module (Windows)
+        self.check("gensyslog", "GenSyslog", {}, self.take(texts), prefix="",
+                   modules={"syslog": types.ModuleType("syslog")}, patches=[("syslog", fake)])
 
 
 class SyslogTests(unittest.TestCase):

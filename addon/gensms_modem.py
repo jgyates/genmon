@@ -121,6 +121,8 @@ class GenSMSModem(MySupport):
             sys.exit(1)
 
     # ----------  GenSMSModem::SendNotice ---------------------------------------
+    # in English in every language: mymodem.py sends SMS in text mode, without
+    # switching the modem to Unicode (UCS2)
     def SendNotice(self, Message):
 
         try:

@@ -26,6 +26,7 @@ try:
     from genmonlib.mycommon import MyCommon
     from genmonlib.mynotify import GenNotify
     from genmonlib.mysupport import MySupport
+    from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
 except Exception as e1:
     print(
@@ -70,6 +71,8 @@ class GenSyslog(MySupport):
         self.debug = False
         self.SyslogIdent = "genmon"  # name messages are tagged with in the syslog
         self.Notify = None
+        # the language of the web interface
+        self.Translate = Translate(ConfigFilePath, log=self.log)
 
         if self.MonitorAddress != None:
             self.MonitorAddress = self.MonitorAddress.strip()
@@ -113,7 +116,7 @@ class GenSyslog(MySupport):
 
         try:
             syslog.openlog(self.SyslogIdent)
-            syslog.syslog("%s" % Message)
+            syslog.syslog("%s" % self.Translate.T(Message))
             syslog.closelog()
 
         except Exception as e1:
@@ -185,7 +188,10 @@ class GenSyslog(MySupport):
 
     # ----------  GenSyslog::OnSystemHealth -------------------------------------
     def OnSystemHealth(self, Notice):
-        self.LogNotice("System Health : " + Notice)
+        self.LogConsole("System Health : " + Notice)
+        self.SendNotice(
+            self.Translate.T("System Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------  GenSyslog::OnFuelState ----------------------------------------
     def OnFuelState(self, Active):
@@ -197,7 +203,10 @@ class GenSyslog(MySupport):
 
     # ----------  GenSyslog::OnPiState ------------------------------------------
     def OnPiState(self, Notice):
-        self.LogNotice("Pi Health : " + Notice)
+        self.LogConsole("Pi Health : " + Notice)
+        self.SendNotice(
+            self.Translate.T("Pi Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------GenSyslog::SignalClose-------------------------------------------
     def SignalClose(self, signum, frame):
