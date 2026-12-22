@@ -381,6 +381,33 @@ function fmtUnit(n, unit) {
     return new Intl.NumberFormat(I18N_LANG || 'en', {style: 'unit', unit: unit, unitDisplay: 'narrow'}).format(n);
   } catch (e) { return n + ({hour: 'h', day: 'd'}[unit] || ' ' + unit); }
 }
+/** The weather in words, as OpenWeatherMap sends it ("broken clouds"; "Broken
+    Clouds" with an older pyowm). genmon passes it on in English: the weather
+    icon, MQTT and Home Assistant use that text. The texts OpenWeatherMap has
+    (openweathermap.org/weather-conditions), listed for tests/check_lang.py:
+      "thunderstorm with light rain", "thunderstorm with rain",
+      "thunderstorm with heavy rain", "light thunderstorm", "thunderstorm",
+      "heavy thunderstorm", "ragged thunderstorm",
+      "thunderstorm with light drizzle", "thunderstorm with drizzle",
+      "thunderstorm with heavy drizzle", "light intensity drizzle", "drizzle",
+      "heavy intensity drizzle", "light intensity drizzle rain",
+      "drizzle rain", "heavy intensity drizzle rain",
+      "shower rain and drizzle", "heavy shower rain and drizzle",
+      "shower drizzle", "light rain", "moderate rain", "heavy intensity rain",
+      "very heavy rain", "extreme rain", "freezing rain",
+      "light intensity shower rain", "shower rain",
+      "heavy intensity shower rain", "ragged shower rain", "light snow",
+      "snow", "heavy snow", "sleet", "light shower sleet", "shower sleet",
+      "light rain and snow", "rain and snow", "light shower snow",
+      "shower snow", "heavy shower snow", "mist", "smoke", "haze",
+      "sand/dust whirls", "fog", "sand", "dust", "volcanic ash", "squalls",
+      "tornado", "clear sky", "few clouds", "scattered clouds",
+      "broken clouds", "overcast clouds" */
+function weatherText(s) {
+  if (typeof s !== 'string' || !I18N_LANG || I18N_LANG === 'en') return s;
+  var low = s.trim().toLowerCase(), t = T(low, 'weather');
+  return t === low ? s : t;
+}
 /** A value shown to the user. "13.00 V": the number stays, the unit goes
     through TU(). Anything else is looked up with the "value" context. */
 function TV(v) {
@@ -391,6 +418,9 @@ function TV(v) {
     var sd = /^\s*(\d+) hrs or (\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(v);
     if (sd) return T('{hours} hrs or {date}', {hours: sd[1], date: fmtDateNum(sd[2])});
     if (parseNumericDate(v)) return fmtDateNum(v);
+    /* Weather: "NW (315 Degrees), 3.6 mph" */
+    var wd = /^([NESW]{1,3}) \((\d+(?:\.\d+)?) Degrees\), (\S+ \S+)$/.exec(v);
+    if (wd) return T('{direction} ({degrees} Degrees), {speed}', {direction: T(wd[1], 'wind'), degrees: fmtNum(wd[2]), speed: TV(wd[3])});
     var os = /^System in outage since (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$/.exec(v);
     if (os) return T('System in outage since {date}', {date: fmtSpaceISO(os[1])});
     var lo = /^Last outage occurred at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) and lasted (.+)\.$/.exec(v);
@@ -1462,7 +1492,7 @@ var UI = {
     return '<div class="kv-row">' +
       '<dt class="kv-key">' + esc(T(key, 'label')) + '</dt>' +
       '<dd class="kv-val' + (valCls || '') + '">' +
-      esc(val != null && val !== '' ? TV(val) : '--') + '</dd></div>';
+      esc(val != null && val !== '' ? (key === 'Conditions' ? weatherText(val) : TV(val)) : '--') + '</dd></div>';
   },
   /** Wrap kv rows in a single definition list so AT separates labels from values. */
   kvDl: function(rowsHtml) {
@@ -1849,7 +1879,7 @@ var UI = {
     var cond = m['Conditions'] || '';
     if (!temp) { if ($pill.length) $pill.remove(); return; }
     var ico = Pages.status._weatherConditionIcon(cond);
-    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond || T('Weather')) + '">' +
+    var html = '<div class="hdr-ind hdr-weather-pill" id="weather-pill" title="' + esc(cond ? weatherText(cond) : T('Weather')) + '">' +
       '<span class="weather-pill-icon">' + ico + '</span>' +
       '<span class="weather-pill-temp">' + esc(fmtNumIn(temp)) + '</span></div>';
     if ($pill.length) {
@@ -3392,11 +3422,11 @@ var Pages = {
         '<div class="wthr-icon-wrap">' + Pages.status._weatherConditionIcon(cond) + '</div>' +
         '<div class="wthr-temp">' + esc(fmtNumIn(temp)) + '</div>' +
         '</div>';
-      if (cond) h += '<div class="wthr-cond">' + esc(cond) + '</div>';
+      if (cond) h += '<div class="wthr-cond">' + esc(weatherText(cond)) + '</div>';
       var details = [];
-      if (humidity) details.push('<span>' + icon('droplet') + ' ' + esc(humidity) + '</span>');
-      if (wind) details.push('<span>' + icon('wind') + ' ' + esc(wind) + '</span>');
-      if (clouds) details.push('<span>' + icon('cloud') + ' ' + esc(clouds) + '</span>');
+      if (humidity) details.push('<span>' + icon('droplet') + ' ' + esc(TV(humidity)) + '</span>');
+      if (wind) details.push('<span>' + icon('wind') + ' ' + esc(TV(wind)) + '</span>');
+      if (clouds) details.push('<span>' + icon('cloud') + ' ' + esc(TV(clouds)) + '</span>');
       if (details.length) h += '<div class="wthr-details">' + details.join('') + '</div>';
       $body.html(h);
     },
