@@ -170,6 +170,8 @@ function serverText(m) {
   if (typeof m !== 'string') return m;
   var pre = [['Error sending test email : ', 'Error sending test email: {error}'],
              ['Error Initializing email: ', 'Error Initializing email: {error}'],
+             ['Error getting parameters in email test: ', 'Error getting parameters in email test: {error}'],
+             ['Error parsing parameters in email test: ', 'Error parsing parameters in email test: {error}'],
              ['Register data could not be sent: ', 'Register data could not be sent: {error}'],
              ['Log files could not be sent: ', 'Log files could not be sent: {error}'],
              ['Archive contains links or files outside genmon_backup/: ', 'Archive contains links or files outside genmon_backup/: {error}']];
@@ -446,6 +448,16 @@ function TV(v) {
     var dp = parseEnglishDate(v);
     var ds = dp && fmtDateLong(dp);
     if (ds) return ds;
+    var ua = /^UNKNOWN ALARM: (\S+)$/.exec(v);
+    if (ua) return T('UNKNOWN ALARM: {code}', {code: ua[1]});
+    /* Several states or alarms in one value, "Running, Fuel Relay Open":
+       each on its own, when all of them have a translation */
+    if (v.indexOf(', ') > 0 && _i18nKey(v.trim(), 'value') === null) {
+      var states = v.trim().split(', ');
+      if (states.every(function(x) { return _i18nKey(x, 'value') !== null; })) {
+        return states.map(function(x) { return T(x, 'value'); }).join(', ');
+      }
+    }
   }
   return T(v, 'value');
 }
@@ -2998,7 +3010,7 @@ var Pages = {
         /* Dial view (radial gauge injected into #gw-idx by _initGauge) */
         '<div class="tile-gauge wifi-view-dial" id="gw-' + idx + '" aria-hidden="true"></div>' +
         '<div class="wifi-pct" id="wifi-pct-' + idx + '">--%</div>' +
-        '<div class="wifi-dbm" id="wifi-dbm-' + idx + '">-- dBm</div></div>';
+        '<div class="wifi-dbm" id="wifi-dbm-' + idx + '">-- ' + esc(TU('dBm')) + '</div></div>';
     },
 
     _editControlsHtml: function(showFontCtrl, tileKey) {
@@ -3200,12 +3212,12 @@ var Pages = {
               }
             }
           }
-          $el.text(TV(val));
+          $el.text(fmtNum(String(TV(val))));
         }
         /* Fallback: main value from outage data */
         if ($el.length && (val === '--' || val === '0V' || val === '0 V') && it.field === 'UtilityVoltage'
             && S._outageSubs && S._outageSubs.UtilityVoltage !== undefined) {
-          $el.text(TV(S._outageSubs.UtilityVoltage));
+          $el.text(fmtNum(String(TV(S._outageSubs.UtilityVoltage))));
         }
         /* Update sub-values */
         if (it.subs) {
@@ -3356,7 +3368,7 @@ var Pages = {
       $dot.toggleClass('wifi-arc-on', arcs > 0).toggleClass('wifi-arc-dim', arcs === 0);
       if (arcs > 0) { $dot.attr('fill', col); } else { $dot.removeAttr('fill'); }
       $('#wifi-pct-'+domIdx).text(pct + '%');
-      $('#wifi-dbm-'+domIdx).text(dbm + ' dBm');
+      $('#wifi-dbm-'+domIdx).text(dbm + ' ' + TU('dBm'));
       /* Dial view: move the needle and show dBm in the LCD */
       var g = (gaugeIdx != null) ? S.gauges[gaugeIdx] : null;
       if (g && g.set) { g.set(dbm); if (g.setLabel) g.setLabel(dbm + ''); }
@@ -3472,7 +3484,7 @@ var Pages = {
       S.chart = new Chart(ctx, {
         type:'line',
         data:{ datasets:[{
-          label:'kW', data:[], borderColor:'#3b82f6',
+          label:TU('kW'), data:[], borderColor:'#3b82f6',
           backgroundColor:'rgba(59,130,246,.1)', tension:0, fill:true,
           pointRadius:3, pointBackgroundColor:'#3b82f6', pointBorderColor:'#3b82f6'
         }]},
@@ -4094,12 +4106,12 @@ var Pages = {
           var hasInputs = inputs.length > 0;
           h += '<div class="custom-cmd-group mb-2">';
           h += '<div class="custom-cmd-row">';
-          h += '<button class="btn btn-outline btn-sm custom-btn" data-bi="'+idx+'">' + esc(b.title) + '</button>';
+          h += '<button class="btn btn-outline btn-sm custom-btn" data-bi="'+idx+'">' + esc(T(b.title, 'button')) + '</button>';
           if (hasInputs) {
             b.command_sequence.forEach(function(c, ci) {
               if (!c.input_title) return;
               h += ' <input type="text" class="input input-sm custom-cmd-input" id="cmd-input-'+idx+'-'+ci+'"' +
-                ' placeholder="' + esc(c.input_title) + '"' +
+                ' placeholder="' + esc(T(c.input_title)) + '"' +
                 ' style="width:140px;display:inline-block">';
             });
           }
@@ -4107,12 +4119,12 @@ var Pages = {
           /* Tooltips shown inline (like the Settings page) instead of as hover popups.
              A button-level tooltip (same level as onewordcommand) describes the whole
              command; each command_sequence input may also define its own tooltip. */
-          if (b.tooltip) h += '<div class="form-hint">' + esc(b.tooltip) + '</div>';
+          if (b.tooltip) h += '<div class="form-hint">' + esc(T(b.tooltip)) + '</div>';
           if (hasInputs) {
             b.command_sequence.forEach(function(c) {
               if (!c.input_title || !c.tooltip) return;
-              var prefix = inputs.length > 1 ? esc(c.input_title) + ': ' : '';
-              h += '<div class="form-hint">' + prefix + esc(c.tooltip) + '</div>';
+              var prefix = inputs.length > 1 ? esc(T(c.input_title)) + ': ' : '';
+              h += '<div class="form-hint">' + prefix + esc(T(c.tooltip)) + '</div>';
             });
           }
           h += '</div>';
@@ -4185,7 +4197,7 @@ var Pages = {
             if (c.bounds_regex) {
               try {
                 if (!new RegExp(c.bounds_regex).test(val)) {
-                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: c.input_title}));
+                  Modal.alert(T('Invalid Input'), T('Value for "{name}" does not match the required format.', {name: T(c.input_title)}));
                   valid = false;
                   return;
                 }
@@ -4198,13 +4210,13 @@ var Pages = {
             }
           });
           if (!valid) return;
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: T(b.title, 'button')}), function() {
             API.set('set_button_command', JSON.stringify([{onewordcommand: b.onewordcommand || b.title, command_sequence: seq}]))
               .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); })
               .fail(function(){ Modal.alert(T('Error'), T('Failed to send command.')); });
           });
         } else {
-          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: b.title}), function() {
+          Modal.confirm(T('Confirm'), T('Execute command: {command}?', {command: T(b.title, 'button')}), function() {
             API.set('set_button_command', JSON.stringify(b.onewordcommand||b.title))
               .done(function(r){ var msg = String(r).trim().replace(/^"+|"+$/g, ''); Modal.alert(T('Done'), msg === 'OK' ? T('Command executed.') : serverText(msg)); });
           });
