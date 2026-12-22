@@ -91,6 +91,9 @@ class LangFileTests(unittest.TestCase):
         # a padded value and a quoted word in a JS string are found
         self.assertTrue(check_lang.in_sources("Stopped", self.sources))
         self.assertTrue(check_lang.in_sources("Older", self.sources))
+        # the name in the ComAp alarm "Batt volt Level 1 :", not a part of it
+        self.assertTrue(check_lang.in_sources("Batt volt", self.sources))
+        self.assertFalse(check_lang.in_sources("Batt vol", self.sources))
 
     def test_stale_key(self):
         errors, stale, _count = self._check({"strings": {"No such text in genmon 7c1f": "x"}})
