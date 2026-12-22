@@ -46,6 +46,9 @@ import struct
 import threading
 import time
 
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
 from genmonlib import kohler_rdc_wire as wire
 from genmonlib.kohler_rdc_capture import CaptureRecorder
 from genmonlib.mylog import SetupLogger
@@ -66,6 +69,13 @@ HANDSHAKE_FILE = "kohler_rdc_handshake.json"
 CLOUD_HOST_PARAM = 0x2717  # the cloud name the controller is set up with
 ADDRESSES_PER_HOST = 3  # cloud addresses tried for each name
 CAPTURE_FOLDER = "kohler_rdc_captures"  # in the log folder
+# DNS over HTTPS (JSON), asked when the DNS answer for the cloud is genmon
+# itself: a router that answers all DNS queries (for example with ad blocking)
+# also answers the ones sent to the Kohler Cloud DNS Server. The servers are
+# given by address, so no DNS look up is needed to reach them (their
+# certificates hold these addresses).
+DOH_SERVERS = ["https://8.8.8.8/resolve", "https://1.1.1.1/dns-query"]
+DOH_CACHE_SECONDS = 600  # how long an answer is used before asking again
 
 
 # ---------- resolve_with_server -------------------------------------------------
@@ -124,6 +134,49 @@ def parse_dns_reply(reply, query_id):
         return []
 
 
+# ---------- resolve_with_doh ----------------------------------------------------
+# the IPv4 addresses of name from DNS over HTTPS (the JSON form that Google and
+# Cloudflare answer). The servers are tried in order. Returns a list (empty on
+# failure).
+def resolve_with_doh(name, servers=None, timeout=5.0):
+    for server in servers if servers is not None else DOH_SERVERS:
+        url = server + "?" + urlencode({"name": name, "type": "A"})
+        try:
+            request = Request(url, headers={"Accept": "application/dns-json"})
+            with urlopen(request, timeout=timeout) as reply:
+                data = json.loads(reply.read(65536).decode("utf-8"))
+        except Exception:  # no connection, certificate, HTTP error or not JSON
+            continue
+        addresses = parse_doh_reply(data)
+        if addresses:
+            return addresses
+    return []
+
+
+# ---------- parse_doh_reply -----------------------------------------------------
+def parse_doh_reply(data):
+    if not isinstance(data, dict) or data.get("Status") != 0:
+        return []
+    addresses = []
+    for answer in data.get("Answer") or []:
+        if not isinstance(answer, dict) or answer.get("type") != 1:
+            continue  # a CNAME on the way
+        address = answer.get("data")
+        if is_ipv4_address(address) and address not in addresses:
+            addresses.append(address)
+    return addresses
+
+
+# ---------- is_ipv4_address -----------------------------------------------------
+def is_ipv4_address(text):
+    if not isinstance(text, str) or text.count(".") != 3:
+        return False
+    try:
+        return socket.inet_ntoa(socket.inet_aton(text)) == text
+    except (OSError, ValueError):
+        return False
+
+
 # ---------- is_host_name --------------------------------------------------------
 def is_host_name(text):
     if not isinstance(text, str) or not 3 <= len(text) <= 253 or "." not in text:
@@ -179,6 +232,8 @@ class KohlerRDCProtocol(ProtocolBase):
         self.CloudAddress = None  # a fixed cloud address instead of a DNS look up
         self.CloudPort = wire.RDC_PORT
         self.DNSServer = "8.8.8.8"
+        self.DoHCache = {}  # name: (time, addresses) from DNS over HTTPS
+        self.OwnAddressReported = {}  # name: whether DNS over HTTPS found the cloud
         self.StableSeconds = 300  # internet up this long before relaying again
         self.HandshakeFile = handshake_file
         self.CaptureEnabled = False
@@ -427,12 +482,46 @@ class KohlerRDCProtocol(ProtocolBase):
         own = self.LocalAddresses()
         unique = []
         for name in self.CloudHostNames():
+            resolved = self.ResolveHost(name)
+            cloud = [a for a in resolved if a not in own]
+            if not cloud:
+                cloud = [a for a in self.ResolveHostOverHTTPS(name) if a not in own]
+                if resolved:  # the DNS answer was genmon itself
+                    self.ReportOwnAddress(name, len(cloud) > 0)
             count = 0
-            for address in self.ResolveHost(name):
-                if address not in own and address not in unique and count < ADDRESSES_PER_HOST:
+            for address in cloud:
+                if address not in unique and count < ADDRESSES_PER_HOST:
                     unique.append(address)
                     count += 1
         return unique
+
+    # ---------- KohlerRDCProtocol::ResolveHostOverHTTPS-------------------------
+    # DNS over HTTPS, for when the DNS answer is genmon itself or there is no
+    # answer. An answer is kept for DOH_CACHE_SECONDS.
+    def ResolveHostOverHTTPS(self, name):
+        cached = self.DoHCache.get(name)
+        if cached is not None and time.time() - cached[0] < DOH_CACHE_SECONDS:
+            return cached[1]
+        addresses = resolve_with_doh(name)
+        if addresses:
+            self.DoHCache[name] = (time.time(), addresses)
+        return addresses
+
+    # ---------- KohlerRDCProtocol::ReportOwnAddress-----------------------------
+    # the DNS answer for the cloud name is genmon itself, even from the Kohler
+    # Cloud DNS Server: logged once (again if the outcome changes)
+    def ReportOwnAddress(self, name, found):
+        if self.OwnAddressReported.get(name) == found:
+            return
+        self.OwnAddressReported[name] = found
+        message = ("The DNS answer for %s is this computer, even from the Kohler Cloud DNS Server (%s). "
+                   "The router probably answers all DNS queries itself (for example with ad blocking). "
+                   % (name, self.DNSServer or "the system's DNS server"))
+        if found:
+            self.LogError(message + "Using the address from DNS over HTTPS instead.")
+        else:
+            self.LogError(message + "DNS over HTTPS did not answer either: set Kohler Cloud Address, "
+                          "or see Appendix W in the genmon wiki.")
 
     # ---------- KohlerRDCProtocol::LocalAddresses-------------------------------
     def LocalAddresses(self):

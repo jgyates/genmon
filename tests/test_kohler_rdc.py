@@ -125,8 +125,11 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         # no internet checks from the tests: each test sets the state
         self.internet = False
         self.cloud_reachable = None
+        self.doh = {}  # name: addresses from DNS over HTTPS
+        self.doh_asked = []
         patches = [
             mock.patch.object(KohlerRDCProtocol, "InternetActive", lambda s: self.internet),
+            mock.patch.object(protocol_module, "resolve_with_doh", self.fake_doh),
             mock.patch.object(KohlerRDCProtocol, "CheckCloudReachable", lambda s: self.cloud_reachable),
             mock.patch.object(KohlerRDCProtocol, "InternetCheckSeconds", 0.1),
         ]
@@ -137,6 +140,10 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
 
     def update(self, register, value):
         self.values[register] = value
+
+    def fake_doh(self, name, servers=None, timeout=5.0):
+        self.doh_asked.append(name)
+        return list(self.doh.get(name, []))
 
     def start_protocol(self, cloud=None, handshake_file=True, saved_handshake=None, **settings):
         options = {"kohler_rdc_port": 0, "kohler_rdc_listen_address": "127.0.0.1",
@@ -337,6 +344,56 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
             protocol.CheckCloudHost(wire.Record(protocol_module.CLOUD_HOST_PARAM, b"x"))
             self.assertEqual(protocol.ReportedCloudHost, "devices.rehlko.com")
 
+    def test_dns_answer_is_genmon(self):
+        # a router that answers all DNS queries (ad blocking) gives genmon's
+        # own address even from the Kohler Cloud DNS Server: DNS over HTTPS
+        protocol = self.start_protocol(handshake_file=None, kohler_rdc_cloud_address="")
+        own = "127.0.0.1"
+        resolved = {"devices.kohler.com": [own], "devices.rehlko.com": [own]}
+        self.doh = {"devices.kohler.com": ["10.3.0.1", own], "devices.rehlko.com": ["10.3.0.2"]}
+        logged = []
+        with mock.patch.object(protocol, "ResolveHost", lambda name: resolved.get(name, [])), \
+                mock.patch.object(protocol, "LogError", logged.append):
+            self.assertEqual(protocol.CloudAddresses(), ["10.3.0.1", "10.3.0.2"])
+            self.assertEqual(len(logged), 2)  # once for each name
+            self.assertIn("devices.kohler.com is this computer", logged[0])
+            self.assertIn("ad blocking", logged[0])
+            self.assertIn("Using the address from DNS over HTTPS", logged[0])
+            # the answer is kept: no new request, nothing logged again
+            self.assertEqual(protocol.CloudAddresses(), ["10.3.0.1", "10.3.0.2"])
+            self.assertEqual(self.doh_asked, ["devices.kohler.com", "devices.rehlko.com"])
+            self.assertEqual(len(logged), 2)
+
+            # DNS over HTTPS does not answer either: say what to do, once
+            protocol.DoHCache.clear()
+            self.doh = {}
+            self.assertEqual(protocol.CloudAddresses(), [])
+            self.assertEqual(len(logged), 4)
+            self.assertIn("set Kohler Cloud Address", logged[2])
+            self.assertEqual(protocol.CloudAddresses(), [])
+            self.assertEqual(len(logged), 4)
+
+            # a normal DNS answer: DNS over HTTPS is not asked
+            self.doh_asked = []
+            resolved = {"devices.kohler.com": ["10.1.0.1"], "devices.rehlko.com": ["10.1.0.2"]}
+            self.assertEqual(protocol.CloudAddresses(), ["10.1.0.1", "10.1.0.2"])
+            self.assertEqual(self.doh_asked, [])
+
+    def test_no_dns_answer(self):
+        # no answer at all (DNS blocked): DNS over HTTPS, nothing logged
+        protocol = self.start_protocol(handshake_file=None, kohler_rdc_cloud_address="")
+        self.doh = {"devices.kohler.com": ["10.3.0.1"]}
+        logged = []
+        with mock.patch.object(protocol, "ResolveHost", lambda name: []), \
+                mock.patch.object(protocol, "LogError", logged.append):
+            self.assertEqual(protocol.CloudAddresses(), ["10.3.0.1"])
+        self.assertEqual(logged, [])
+
+    def test_fixed_cloud_address(self):
+        protocol = self.start_protocol(handshake_file=None, kohler_rdc_cloud_address=" 10.4.0.1 ")
+        self.assertEqual(protocol.CloudAddresses(), ["10.4.0.1"])
+        self.assertEqual(self.doh_asked, [])
+
     def test_cloud_names_setting(self):
         protocol = self.start_protocol(handshake_file=None,
                                        kohler_rdc_cloud_host=" Devices.Example.com , not a name ")
@@ -404,6 +461,54 @@ class DNSTests(unittest.TestCase):
     def test_cname_skipped(self):
         reply = self.reply(answers=[(5, b"\x03foo\xc0\x0c"), (1, b"\x0a\x00\x00\x07")])
         self.assertEqual(protocol_module.parse_dns_reply(reply, 0x1234), ["10.0.0.7"])
+
+    def test_doh_reply(self):
+        reply = {"Status": 0, "Answer": [
+            {"name": "devices.kohler.com.", "type": 5, "data": "kohler.example.net."},
+            {"name": "kohler.example.net.", "type": 1, "data": "10.0.0.8"},
+            {"name": "kohler.example.net.", "type": 1, "data": "10.0.0.9"},
+            {"name": "kohler.example.net.", "type": 1, "data": "10.0.0.8"}]}
+        self.assertEqual(protocol_module.parse_doh_reply(reply), ["10.0.0.8", "10.0.0.9"])
+        for bad in [None, [], {}, {"Status": 3, "Answer": reply["Answer"]}, {"Status": 0},
+                    {"Status": 0, "Answer": [{"type": 1, "data": "10.0.0"}, {"type": 1, "data": 5},
+                                             {"type": 1, "data": "1.2.3.4.5"}, "x"]}]:
+            self.assertEqual(protocol_module.parse_doh_reply(bad), [], bad)
+
+    def test_resolve_with_doh(self):
+        asked = []
+
+        class Reply(object):
+            def __init__(self, body):
+                self.body = body
+
+            def read(self, size=-1):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            asked.append((request.full_url, request.get_header("Accept"), timeout))
+            if request.full_url.startswith("https://first"):
+                raise OSError("no connection")
+            if request.full_url.startswith("https://second"):
+                return Reply(b"not json")
+            return Reply(json.dumps({"Status": 0, "Answer": [{"type": 1, "data": "10.0.0.8"}]}).encode())
+
+        with mock.patch.object(protocol_module, "urlopen", fake_urlopen):
+            servers = ["https://first/resolve", "https://second/resolve", "https://third/dns-query"]
+            self.assertEqual(protocol_module.resolve_with_doh("devices.kohler.com", servers, timeout=2), ["10.0.0.8"])
+            self.assertEqual(asked[2], ("https://third/dns-query?name=devices.kohler.com&type=A",
+                                        "application/dns-json", 2))
+            self.assertEqual(len(asked), 3)
+            self.assertEqual(protocol_module.resolve_with_doh("devices.kohler.com", servers[:2]), [])
+        # the servers are given by address: no DNS look up to reach them
+        for server in protocol_module.DOH_SERVERS:
+            host = server.split("/")[2]
+            self.assertTrue(server.startswith("https://") and protocol_module.is_ipv4_address(host), server)
 
     def test_wrong_reply(self):
         self.assertEqual(protocol_module.parse_dns_reply(self.reply(), 0x9999), [])
