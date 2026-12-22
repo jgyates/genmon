@@ -2839,19 +2839,26 @@ class GenServ(MySupport):
     # -------------------------------------------------------------------------------
     def GetTranslations(self):
         """The strings of static/lang/<language>.json for the language setting,
-        {} for English. Read again only when the file changes."""
+        {} for English and for a damaged file. Read again only when the file
+        changes, so a damaged one is logged once."""
         language = self.get_language_pref()
         if language == "en":
             return {}
+        stamp = None
         try:
             path = os.path.join(app.static_folder, "lang", language + ".json")
             stamp = (path, os.path.getmtime(path))
             if self.TranslationCache[0] != stamp:
                 with open(path, encoding="utf-8") as f:
-                    self.TranslationCache = (stamp, json.load(f)["strings"])
+                    strings = json.load(f)["strings"]
+                if not isinstance(strings, dict):
+                    raise ValueError('"strings" is not an object in ' + path)
+                self.TranslationCache = (stamp, strings)
             return self.TranslationCache[1]
         except Exception as e1:
             self.LogErrorLine("Error in GetTranslations: " + str(e1))
+            if stamp is not None:
+                self.TranslationCache = (stamp, {})
             return {}
 
     # -------------------------------------------------------------------------------

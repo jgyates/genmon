@@ -66,6 +66,8 @@ class LangFileTests(unittest.TestCase):
             "forms without {n}": {"strings": {"Off": {"one": "a", "other": "b"}}},
             "forms without other": {"strings": {"{n} entries": {"one": "{n} запись", "many": "{n} записей"}}},
             "new placeholder": {"strings": {"Off": "{x} выкл"}},
+            "placeholder left out": {"strings": {"In {d} days": "Через несколько дней"}},
+            "unknown context": {"strings": {"valve|Off": "Выключен"}},
         }
         for what, data in cases.items():
             with self.subTest(case=what):
@@ -110,6 +112,18 @@ class LangFileTests(unittest.TestCase):
             finally:
                 check_lang.LANG_DIR = old
         self.assertEqual((plain, strict), (0, 1))
+
+    def test_missing_mode(self):
+        literals = check_lang.t_literals()
+        # genmon.js: plural forms (the key is "other"); genserv.py; not a comment
+        self.assertIn("{n} entries", literals)
+        self.assertNotIn("{n} entry", literals)
+        self.assertIn("Email is not configured", literals)
+        self.assertNotIn("Next service in {days} days", literals)
+        strings = {"Off": "Apagado", "label|Status": "Estado"}
+        others = ["Off", "value|Off", "unit|V", "Battery Voltage", "Save", "wind|N"]
+        self.assertEqual(check_lang.missing_keys(strings, ["Off", "Status", "Save"], others),
+                         (["Save"], ["unit|V", "Battery Voltage", "wind|N"]))
 
     def test_used_mode(self):
         used = check_lang.read_used_sources()

@@ -24,6 +24,7 @@ import os
 import sys
 import re
 import struct
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -273,6 +274,25 @@ class LoginLanguageTests(unittest.TestCase):
     def test_locked_page(self):
         text = self.page("auth", "ru", lambda f: f.get("/locked"))
         self.assertIn("<h2>Вход заблокирован</h2>", text)
+
+    def test_damaged_language_file(self):
+        # the page is shown in English, and the error is logged once, not for every text
+        for content in ['{"strings": []}', '{"strings": null}', "[]", "{"]:
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as folder:
+                fixture = GenServFixture("auth", settings={"language": "ru"}).start()
+                try:
+                    os.mkdir(os.path.join(folder, "lang"))
+                    with open(os.path.join(folder, "lang", "ru.json"), "w") as f:
+                        f.write(content)
+                    fixture.app.static_folder = folder
+                    for _ in range(2):
+                        response = fixture.get("/")
+                        self.assertEqual(response.status_code, 200)
+                        self.assertIn("<h2>Sign In</h2>", response.get_data(as_text=True))
+                    with open(os.path.join(fixture.log_dir, "genserv.log")) as f:
+                        self.assertEqual(f.read().count("Error in GetTranslations"), 1)
+                finally:
+                    fixture.stop()
 
     def test_send_code_answer(self):
         def msg(language):
