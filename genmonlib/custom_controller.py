@@ -2177,7 +2177,7 @@ class CustomController(GeneratorController):
             Outage["Outage"] = []
 
             if not self.OutageSupported:
-                Outage["Outage"].append({"Status": "No Supported"})
+                Outage["Outage"].append({"Status": "Not Supported"})
                 if not DictOut:
                     return self.printToString(self.ProcessDispatch(Outage, ""))
                 return Outage

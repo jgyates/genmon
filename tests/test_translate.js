@@ -188,6 +188,17 @@ eq(m.logMsg('Low Battery : Alarm Code: 0000'), 'Батарея разряжен�
 eq(m.logMsg('Overcrank: Alarm Code 1100'), 'Не запустился (OVERCRANK) — авария, код 1100', 'logMsg Power Zone form');
 eq(m.logMsg('Running-Manual'), 'Запущен вручную', 'logMsg Running-Manual');
 eq(m.logMsg('Running Manual'), 'Запущен вручную', 'logMsg Running Manual');
+/* Joined states, unknown alarms, mail test answers */
+m.set('en', {});
+eq(m.TV('Running, Fuel Relay Open'), 'Running, Fuel Relay Open', 'TV en joined states unchanged');
+eq(m.TV('UNKNOWN ALARM: 00000099'), 'UNKNOWN ALARM: 00000099', 'TV en unknown alarm unchanged');
+m.set('ru', { 'Running': 'Работает', 'Fuel Relay Open': 'Топливное реле разомкнуто', 'Running, no Alarms': 'Работает, аварий нет',
+  'UNKNOWN ALARM: {code}': 'Неизвестная авария: {code}' });
+eq(m.TV('Running, Fuel Relay Open'), 'Работает, Топливное реле разомкнуто', 'TV ru joined states');
+eq(m.TV('Running, no Alarms'), 'Работает, аварий нет', 'TV ru whole key before its parts');
+eq(m.TV('Running, HUIO-1 Config 12'), 'Running, HUIO-1 Config 12', 'TV ru joined, one part unknown: unchanged');
+eq(m.TV('UNKNOWN ALARM: 00000099'), 'Неизвестная авария: 00000099', 'TV ru unknown alarm');
+m.set('ru', LOGRU);
 /* Weather: English unchanged, the text found in either case, unknown text kept */
 m.set('en', {});
 eq(m.weatherText('Broken Clouds'), 'Broken Clouds', 'weatherText en unchanged');
