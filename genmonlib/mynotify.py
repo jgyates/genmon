@@ -18,6 +18,35 @@ from genmonlib.mythread import MyThread
 from genmonlib.program_defaults import ProgramDefaults
 
 
+# ----------  GetAlarmNames -----------------------------------------------------
+def GetAlarmNames(statusdata):
+    """The names of the active alarms in the answer to "generator: status_json",
+    [] if there are none or the answer can not be read. Depending on the
+    controller they are the text "System In Alarm" (Evolution, Nexus) or the
+    list "Alarm List" (H-100, Power Zone) or "Active Alarms" (custom)."""
+    names = []
+
+    def Collect(item):
+        if isinstance(item, list):
+            for entry in item:
+                Collect(entry)
+        elif isinstance(item, dict):
+            for key, value in item.items():
+                if key in ("System In Alarm", "Alarm List", "Active Alarms"):
+                    for name in value if isinstance(value, list) else [value]:
+                        name = str(name).strip()
+                        if name and name not in names:
+                            names.append(name)
+                else:
+                    Collect(value)
+
+    try:
+        Collect(json.loads(statusdata))
+    except (TypeError, ValueError):
+        pass
+    return names
+
+
 # ----------  GenNotify::init--- ------------------------------------------------
 class GenNotify(MyCommon):
     def __init__(

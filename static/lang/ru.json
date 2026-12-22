@@ -3550,6 +3550,7 @@
     "Generator Off": "Генератор: режим OFF",
     "Generator Manual": "Генератор: режим MANUAL",
     "Generator Alarm": "Авария генератора",
+    "Generator Alarm: {alarms}": "Авария генератора: {alarms}",
     "Generator Service Due": "Пора выполнить обслуживание генератора",
     "Utility Service is Down": "Пропала электросеть",
     "Utility Service is Up": "Электросеть восстановлена",

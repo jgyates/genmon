@@ -26,7 +26,7 @@ try:
     from genmonlib.mycommon import MyCommon
     from genmonlib.myconfig import MyConfig
     from genmonlib.mymsgqueue import MyMsgQueue
-    from genmonlib.mynotify import GenNotify
+    from genmonlib.mynotify import GenNotify, GetAlarmNames
     from genmonlib.mysupport import MySupport
     from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
@@ -339,7 +339,30 @@ class GenPushover(MySupport):
 
     # ----------  GenPushover::OnAlarm ------------------------------------------
     def OnAlarm(self, Active):
-        self.NotifyState(Active, "Generator Alarm", self.AlarmPriority, "error")
+        # the first five names, to stay within the length Pushover accepts
+        Names = self.GetActiveAlarms()[:5] if Active else []
+        if len(Names):
+            self.QueueNotice(
+                self.Translate.T(
+                    "Generator Alarm: {alarms}",
+                    alarms=", ".join(self.Translate.T(Name, "value") for Name in Names),
+                ),
+                priority=self.AlarmPriority,
+                category="error",
+            )
+        else:
+            self.NotifyState(Active, "Generator Alarm", self.AlarmPriority, "error")
+
+    # ----------  GenPushover::GetActiveAlarms ----------------------------------
+    def GetActiveAlarms(self):
+
+        try:
+            return GetAlarmNames(
+                self.Generator.ProcessMonitorCommand("generator: status_json")
+            )
+        except Exception as e1:
+            self.LogErrorLine("Error in GetActiveAlarms: " + str(e1))
+            return []
 
     # ----------  GenPushover::OnService ----------------------------------------
     def OnService(self, Active):

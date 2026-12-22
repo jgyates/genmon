@@ -406,6 +406,37 @@ class PushoverTests(unittest.TestCase):
         self.assertIn("Состояние монитора: Внутренние потоки остановились. Нет данных от контроллера.",
                       messages)
 
+    def test_alarm_names(self):
+        evolution = {"Status": [{"Engine": [{"Engine State": "Stopped"},
+                                            {"System In Alarm": "Low Battery"}]}]}
+        h100 = {"Status": [{"Alarms": [{"Number of Active Alarms": "2"},
+                                       {"Alarm List": ["Low Oil Pressure", "Ground Fault"]}]}]}
+        custom = {"Status": [{"Alarm State": "System In Alarm"},
+                             {"Active Alarms": ["Low Fuel Level"]}]}
+        for language, status, message in [
+                ("en", evolution, "Generator Alarm: Low Battery"),
+                ("en", h100, "Generator Alarm: Low Oil Pressure, Ground Fault"),
+                ("en", custom, "Generator Alarm: Low Fuel Level"),
+                ("ru", h100, "Авария генератора: Низкое давление масла, Замыкание на землю"),
+                # a name without a translation
+                ("ru", {"Status": [{"Alarm List": ["No such 7c1f"]}]}, "Авария генератора: No such 7c1f"),
+                # no name, or no answer: the text without a name
+                ("en", {"Status": [{"Engine": [{"System In Alarm": ""}]}]}, "Generator Alarm"),
+                ("en", None, "Generator Alarm")]:
+            with self.subTest(language=language, status=status):
+                fixture = self.start_in(language)
+                self.messages(fixture)
+                fixture.state["answers"] = {"status_json": json.dumps(status) if status else "Error"}
+                self.assertEqual(self.messages(fixture, base="ALARM"), [message])
+
+    def test_alarm_names_limit(self):
+        fixture = self.start_in("en")
+        self.messages(fixture)
+        names = ["Alarm %d" % n for n in range(9)]
+        fixture.state["answers"] = {"status_json": json.dumps({"Status": [{"Alarm List": names}]})}
+        self.assertEqual(self.messages(fixture, base="ALARM"),
+                         ["Generator Alarm: " + ", ".join(names[:5])])
+
     def test_english_unchanged(self):
         # English, and a language without a file: the texts as before
         for language in ("en", "xx", "../ru"):
