@@ -28,6 +28,7 @@ try:
     from genmonlib.mymail import MyMail
     from genmonlib.mynotify import GenNotify
     from genmonlib.mysupport import MySupport
+    from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
 except Exception as e1:
     print(
@@ -68,6 +69,8 @@ class GenEmail2SMS(MySupport):
         self.DestinationEmail = ""
         self.Mail = None
         self.Notify = None
+        # the language of the web interface
+        self.Translate = Translate(ConfigFilePath, log=self.log)
 
         if self.MonitorAddress != None:
             self.MonitorAddress = self.MonitorAddress.strip()
@@ -160,7 +163,9 @@ class GenEmail2SMS(MySupport):
                 Subject = "Generator Notice at " + self.SiteName
             else:
                 Subject = "Generator Notice"
-            self.Mail.sendEmail(Subject, Message, recipient=self.DestinationEmail)
+            self.Mail.sendEmail(
+                Subject, self.Translate.T(Message), recipient=self.DestinationEmail
+            )
 
         except Exception as e1:
             self.LogErrorLine("Error in SendNotice: " + str(e1))
@@ -232,7 +237,9 @@ class GenEmail2SMS(MySupport):
     def OnSystemHealth(self, Notice):
 
         self.LogConsole("System Health : " + Notice)
-        self.SendNotice("System Health : " + Notice)
+        self.SendNotice(
+            self.Translate.T("System Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------  GenEmail2SMS::OnFuelState -------------------------------------
     def OnFuelState(self, Active):
@@ -248,7 +255,9 @@ class GenEmail2SMS(MySupport):
     def OnPiState(self, Notice):
 
         self.LogConsole("Pi Health : " + Notice)
-        self.SendNotice("Pi Health : " + Notice)
+        self.SendNotice(
+            self.Translate.T("Pi Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------GenEmail2SMS::SignalClose----------------------------------------
     def SignalClose(self, signum, frame):

@@ -29,6 +29,7 @@ try:
     from genmonlib.mymsgqueue import MyMsgQueue
     from genmonlib.mynotify import GenNotify
     from genmonlib.mysupport import MySupport
+    from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
 except Exception as e1:
     print(
@@ -79,6 +80,8 @@ class GenSMS(MySupport):
         self.Generator = None
         self.Queue = None
         self.Notify = None
+        # the language of the web interface
+        self.Translate = Translate(ConfigFilePath, log=self.log)
 
         if self.MonitorAddress != None:
             self.MonitorAddress = self.MonitorAddress.strip()
@@ -169,6 +172,7 @@ class GenSMS(MySupport):
         if pending is None:
             pending = list(self.ToNumberList)
         try:
+            Message = self.Translate.T(Message)
             if self.SiteName != None and len(self.SiteName):
                 Message = self.SiteName + ": " + Message
 
@@ -257,7 +261,9 @@ class GenSMS(MySupport):
 
     # ----------  GenSMS::OnSystemHealth ----------------------------------------
     def OnSystemHealth(self, Notice):
-        self.QueueNotice("System Health : " + Notice)
+        self.QueueNotice(
+            self.Translate.T("System Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------  GenSMS::OnFuelState -------------------------------------------
     def OnFuelState(self, Active):
@@ -269,7 +275,9 @@ class GenSMS(MySupport):
 
     # ----------  GenSMS::OnPiState ---------------------------------------------
     def OnPiState(self, Notice):
-        self.QueueNotice("Pi Health : " + Notice)
+        self.QueueNotice(
+            self.Translate.T("Pi Health : {state}", state=self.Translate.TState(Notice))
+        )
 
     # ----------GenSMS::SignalClose----------------------------------------------
     def SignalClose(self, signum, frame):

@@ -32,6 +32,7 @@ try:
     from genmonlib.mymsgqueue import MyMsgQueue
     from genmonlib.mynotify import GenNotify
     from genmonlib.mysupport import MySupport
+    from genmonlib.mytranslate import Translate
     from genmonlib.program_defaults import ProgramDefaults
 except Exception as e1:
     print(
@@ -63,6 +64,8 @@ class GenCallMeBot(MySupport):
             self.loglocation = loglocation
             self.ConfigFilePath = ConfigFilePath
             self.sitename = None
+            # the language of the web interface
+            self.Translate = Translate(ConfigFilePath, log=self.log)
             
             self.config = MyConfig(
                 filename=os.path.join(ConfigFilePath, "gencallmebot.conf"),
@@ -277,7 +280,9 @@ class GenCallMeBot(MySupport):
 
     # ----------  OnSystemHealth ----------------------------------------------------
     def OnSystemHealth(self, Notice):
-        self.Queue.SendMessage("System Health : " + Notice)
+        self.Queue.SendMessage(
+            self.Translate.T("System Health : {state}", state=self.Translate.TState(Notice))
+        )
         self.LogConsole("System Health : " + Notice)
 
 
@@ -293,7 +298,9 @@ class GenCallMeBot(MySupport):
 
     # ----------  OnPiState ---------------------------------------------------------
     def OnPiState(self, Notice):
-        self.Queue.SendMessage("Pi Health : " + Notice)
+        self.Queue.SendMessage(
+            self.Translate.T("Pi Health : {state}", state=self.Translate.TState(Notice))
+        )
         self.LogConsole("Pi Health : " + Notice)
 
 
@@ -301,6 +308,7 @@ class GenCallMeBot(MySupport):
     def SendNotice(self, Message):
 
         try:
+            Message = self.Translate.T(Message)
             # like the other notification add-ons, start with the site name
             if self.sitename != None and len(self.sitename):
                 Message = self.sitename + ": " + Message
