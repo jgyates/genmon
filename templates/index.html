@@ -42,7 +42,7 @@
     <!-- Loading overlay -->
     <div id="loader" class="loader active">
         <div class="loader-spinner"></div>
-        <div class="loader-text">Loading Genmon…</div>
+        <div class="loader-text">{{ T('Loading Genmon…') }}</div>
     </div>
 
     <!-- App shell -->
@@ -65,14 +65,14 @@
                 </svg>
                 </a>
             </div>
-            <nav id="nav-menu" class="nav-menu" aria-label="Main navigation"></nav>
+            <nav id="nav-menu" class="nav-menu" aria-label="{{ T('Main navigation') }}"></nav>
         </aside>
 
         <!-- Main area -->
         <main class="main">
             <!-- Header -->
             <header class="header">
-                <button id="menu-toggle" class="header-btn menu-toggle" aria-label="Toggle menu">
+                <button id="menu-toggle" class="header-btn menu-toggle" aria-label="{{ T('Toggle menu') }}">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="3" y1="6" x2="21" y2="6"/>
@@ -85,15 +85,15 @@
                     <span id="monitor-time" class="monitor-time"></span>
                 </div>
                 <div class="header-actions">
-                    <button id="customize-btn" class="header-btn" aria-label="Edit dashboard"
-                            title="Edit Dashboard" style="display:none">
+                    <button id="customize-btn" class="header-btn" aria-label="{{ T('Edit dashboard') }}"
+                            title="{{ T('Edit Dashboard') }}" style="display:none">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                         </svg>
                     </button>
-                    <button id="theme-toggle" class="header-btn" aria-label="Toggle theme" title="Toggle theme">
+                    <button id="theme-toggle" class="header-btn" aria-label="{{ T('Toggle theme') }}" title="{{ T('Toggle theme') }}">
                         <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="12" r="5"/>
@@ -109,7 +109,7 @@
                             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
                         </svg>
                     </button>
-                    <button id="logout-btn" class="header-btn" aria-label="Log out" title="Log out"
+                    <button id="logout-btn" class="header-btn" aria-label="{{ T('Log out') }}" title="{{ T('Log out') }}"
                             style="display:none">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

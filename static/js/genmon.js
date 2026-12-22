@@ -1214,9 +1214,9 @@ var TimeInput = {
       return '<input class="form-input" type="time" id="' + id + '" value="' + esc(value) + '">';
     var t = value.split(':');
     return '<div class="time24" id="' + id + '">' +
-      '<select class="form-select" id="' + id + '-h" aria-label="Hour">' + TimeInput._options(24, parseInt(t[0], 10) || 0) + '</select>' +
+      '<select class="form-select" id="' + id + '-h" aria-label="' + esc(T('Hour')) + '">' + TimeInput._options(24, parseInt(t[0], 10) || 0) + '</select>' +
       '<span class="time24-sep">:</span>' +
-      '<select class="form-select" id="' + id + '-m" aria-label="Minute">' + TimeInput._options(60, parseInt(t[1], 10) || 0) + '</select></div>';
+      '<select class="form-select" id="' + id + '-m" aria-label="' + esc(T('Minute')) + '">' + TimeInput._options(60, parseInt(t[1], 10) || 0) + '</select></div>';
   },
   get: function(id) {
     var $el = $('#' + id);
@@ -7469,7 +7469,7 @@ var Pages = {
         $('#reg-stats').html(
           '<span><b>'+esc(T('Regs:'))+'</b> '+esc(String(root['Num Regs']))+'</span>' +
           '<span><b>'+esc(T('Changed:'))+'</b> '+esc(String(root['Changed']||0))+'</span>' +
-          '<span><b>'+esc(T('Total:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
+          '<span><b>'+esc(T('Change ratio:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
       }
 
       var flat = {};
