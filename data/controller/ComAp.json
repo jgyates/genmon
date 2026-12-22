@@ -4048,7 +4048,7 @@
             "mask": "ffffffff",
             "type": "int",
             "title": "Total kW Hours",
-            "units": "h"
+            "units": "kWh"
           },
           {
             "reg": "0e04",
