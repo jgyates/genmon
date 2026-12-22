@@ -1741,7 +1741,7 @@
     "changed recently": "недавно менялся",
     "changed since load": "менялся после загрузки",
     "Changed:": "Изменено:",
-    "Total:": "Всего:",
+    "Change ratio:": "Коэффициент изменений:",
     "Inputs Registers": "Входные регистры (Inputs)",
     "Coils Registers": "Дискретные выходы (Coils)",
     "1 hr": "1 ч",

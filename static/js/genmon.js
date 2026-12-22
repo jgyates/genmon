@@ -7469,7 +7469,7 @@ var Pages = {
         $('#reg-stats').html(
           '<span><b>'+esc(T('Regs:'))+'</b> '+esc(String(root['Num Regs']))+'</span>' +
           '<span><b>'+esc(T('Changed:'))+'</b> '+esc(String(root['Changed']||0))+'</span>' +
-          '<span><b>'+esc(T('Total:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
+          '<span><b>'+esc(T('Change ratio:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
       }
 
       var flat = {};
