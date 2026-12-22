@@ -125,9 +125,9 @@ class LangFileTests(unittest.TestCase):
         self.assertTrue(check_lang.in_sources("Passkeys", used))
         # the certificate import guide: a sentence given to TH()
         self.assertTrue(check_lang.in_sources("Then go to {path}.", used))
-        # a page text: in the sources, not yet given to T()
-        self.assertTrue(check_lang.in_sources("No register data.", self.sources))
-        self.assertFalse(check_lang.in_sources("No register data.", used))
+        # a text in templates/index.html: in the sources, not yet given to T()
+        self.assertTrue(check_lang.in_sources("Toggle theme", self.sources))
+        self.assertFalse(check_lang.in_sources("Toggle theme", used))
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_translate_function(self):

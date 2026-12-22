@@ -1734,6 +1734,20 @@
     "Server error during upload.": "Ошибка сервера при загрузке.",
     "Downloading & installing update…": "Скачивание и установка обновления…",
     "The update did not run. See genserv.log for details.": "Обновление не запустилось. Подробности — в genserv.log.",
-    "Preparing download…": "Подготовка файла…"
+    "Preparing download…": "Подготовка файла…",
+    "Modbus Registers": "Регистры Modbus",
+    "Polling every 1 s": "Опрос раз в секунду",
+    "just changed": "только что изменился",
+    "changed recently": "недавно менялся",
+    "changed since load": "менялся после загрузки",
+    "Changed:": "Изменено:",
+    "Total:": "Всего:",
+    "Inputs Registers": "Входные регистры (Inputs)",
+    "Coils Registers": "Дискретные выходы (Coils)",
+    "1 hr": "1 ч",
+    "24 hr": "24 ч",
+    "Minutes ago": "Минут назад",
+    "{register}, show history": "{register}, показать историю",
+    "No register data.": "Нет данных регистров."
   }
 }

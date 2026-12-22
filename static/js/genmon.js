@@ -7246,14 +7246,14 @@ var Pages = {
     _chartInst: null,
 
     render: function($c) {
-      $c.html('<div class="page-title">'+icon('modbus')+' Modbus Registers</div>' +
+      $c.html('<div class="page-title">'+icon('modbus')+' '+esc(T('Modbus Registers'))+'</div>' +
         '<div class="reg-toolbar">' +
-        '<span class="text-muted" style="font-size:.82rem">Polling every 1 s &mdash; ' +
-        '<span style="color:var(--danger)">&#9632;</span> just changed &nbsp;' +
-        '<span style="color:var(--warning)">&#9632;</span> changed recently &nbsp;' +
-        '<span style="color:rgba(96,165,250,.8)">&#9632;</span> changed since load</span>' +
+        '<span class="text-muted" style="font-size:.82rem">'+esc(T('Polling every 1 s'))+' &mdash; ' +
+        '<span style="color:var(--danger)">&#9632;</span> '+esc(T('just changed'))+' &nbsp;' +
+        '<span style="color:var(--warning)">&#9632;</span> '+esc(T('changed recently'))+' &nbsp;' +
+        '<span style="color:rgba(96,165,250,.8)">&#9632;</span> '+esc(T('changed since load'))+'</span>' +
         '<span id="reg-stats" class="reg-stats"></span></div>' +
-        '<div id="reg-grid" class="reg-grid"><div class="text-muted text-center">Loading\u2026</div></div>');
+        '<div id="reg-grid" class="reg-grid"><div class="text-muted text-center">'+esc(T('Loading\u2026'))+'</div></div>');
       if (!S.regLabels)
         API.get('getreglabels').done(function(d){ S.regLabels = d||{}; });
       /* Preserve history across page navigations */
@@ -7314,11 +7314,11 @@ var Pages = {
         ? S.regLabels[bank][addr] : (S.regLabels && S.regLabels[addr] ? S.regLabels[addr] : '');
       var title = (lbl ? lbl + ' ' : '') + '(' + bank + ':' + addr + ')';
       var body = '<div class="reg-chart-tabs">' +
-        '<button class="reg-tab active" data-range="10m">10 min</button>' +
-        '<button class="reg-tab" data-range="60m">1 hr</button>' +
-        '<button class="reg-tab" data-range="24h">24 hr</button></div>' +
+        '<button class="reg-tab active" data-range="10m">'+esc(T('10 min'))+'</button>' +
+        '<button class="reg-tab" data-range="60m">'+esc(T('1 hr'))+'</button>' +
+        '<button class="reg-tab" data-range="24h">'+esc(T('24 hr'))+'</button></div>' +
         '<div style="position:relative;height:220px"><canvas id="reg-chart-cv"></canvas></div>';
-      Modal.show(title, Modal.html(body), [{text:'Close',cls:'btn-outline',action:'close'}]);
+      Modal.show(title, Modal.html(body), [{text:T('Close'),cls:'btn-outline',action:'close'}]);
 
       var self = this;
       function buildData(key) {
@@ -7356,7 +7356,7 @@ var Pages = {
           if (isNaN(dec)) dec = 0;
           vals.push(dec);
           var minsAgo = -(i * sps / 60);
-          labels.push(minsAgo.toFixed(sps < 60 ? 1 : 0));
+          labels.push(fmtNum(minsAgo.toFixed(sps < 60 ? 1 : 0)));
         }
         return { labels: labels, vals: vals };
       }
@@ -7380,7 +7380,7 @@ var Pages = {
             responsive: true, maintainAspectRatio: false,
             scales: {
               x: { display: true, grid: {color: gridC},
-                title: { display: true, text: 'Minutes ago', color: tickC, font:{size:10} },
+                title: { display: true, text: T('Minutes ago'), color: tickC, font:{size:10} },
                 ticks: { color: tickC, maxTicksLimit: 8, maxRotation: 0, autoSkip: true, font:{size:9} }},
               y: { display: true, grid: {color: gridC}, ticks: { color: tickC, font:{size:9} } }
             },
@@ -7406,18 +7406,19 @@ var Pages = {
       /* Stats summary */
       if (root['Num Regs'] != null) {
         $('#reg-stats').html(
-          '<span><b>Regs:</b> '+esc(String(root['Num Regs']))+'</span>' +
-          '<span><b>Changed:</b> '+esc(String(root['Changed']||0))+'</span>' +
-          '<span><b>Total:</b> '+esc(String(root['Total Changed']||0))+'</span>');
+          '<span><b>'+esc(T('Regs:'))+'</b> '+esc(String(root['Num Regs']))+'</span>' +
+          '<span><b>'+esc(T('Changed:'))+'</b> '+esc(String(root['Changed']||0))+'</span>' +
+          '<span><b>'+esc(T('Total:'))+'</b> '+esc(fmtNum(String(root['Total Changed']||0)))+'</span>');
       }
 
       var flat = {};
       var self = this;
+      var bankTitle = {Holding: T('Holding Registers'), Inputs: T('Inputs Registers'), Coils: T('Coils Registers')};
       ['Holding','Inputs','Coils'].forEach(function(bank) {
         var regs = self._flatten(root[bank]);
         if (!regs) return;
         flat[bank] = regs;
-        h += '<div class="reg-bank-hdr">'+esc(bank)+' Registers</div>';
+        h += '<div class="reg-bank-hdr">'+esc(bankTitle[bank])+'</div>';
         for (var addr in regs) {
           if (!regs.hasOwnProperty(addr)) continue;
           var val = regs[addr], fk = bank+':'+addr, cls = 'stale';
@@ -7442,8 +7443,8 @@ var Pages = {
           var lo = isNaN(dec) ? '?' : String(dec & 0xff);
 
           h += '<div class="reg-cell kb-click '+cls+'" data-fk="'+esc(fk)+'" role="button" tabindex="0"' +
-            ' aria-label="'+esc((lbl ? lbl + ' ' : '') + fk + ', ' + val + ', show history')+'">' +
-            (lbl ? '<div class="reg-label" title="'+esc(lbl)+'">'+esc(lbl)+'</div>' : '<div class="reg-label reg-label-empty">Register</div>') +
+            ' aria-label="'+esc(T('{register}, show history', {register: (lbl ? lbl + ' ' : '') + fk + ', ' + val}))+'">' +
+            (lbl ? '<div class="reg-label" title="'+esc(lbl)+'">'+esc(lbl)+'</div>' : '<div class="reg-label reg-label-empty">'+esc(T('Register'))+'</div>') +
             '<div class="reg-sub">('+esc(bank)+':'+esc(addr)+')</div>' +
             '<div class="reg-hex">HEX: '+esc(val)+'</div>' +
             '<div class="reg-dec">DEC: '+esc(decStr)+' | HI:LO: '+esc(hi)+':'+esc(lo)+'</div>' +
@@ -7454,7 +7455,7 @@ var Pages = {
       this._record(flat);
       /* rebuilt on every poll: keep keyboard focus on the same register */
       var focusFk = $(document.activeElement).closest('#reg-grid .reg-cell').data('fk');
-      $('#reg-grid').html(h || '<div class="text-muted text-center">No register data.</div>');
+      $('#reg-grid').html(h || '<div class="text-muted text-center">'+esc(T('No register data.'))+'</div>');
       if (focusFk) UI.refocus($('#reg-grid .reg-cell').filter(function(){ return $(this).data('fk') === focusFk; }));
     }
   },
