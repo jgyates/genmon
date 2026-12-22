@@ -1044,7 +1044,7 @@
                 },
                 {
                     "reg": "1736",
-                    "prepend_text": "AOUT 3 AlarmLevel 2: ",
+                    "prepend_text": "AOUT 3 Level 2: ",
                     "include": "protection2Level2"
                 },
                 {
