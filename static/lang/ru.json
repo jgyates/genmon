@@ -3543,6 +3543,21 @@
     "Gen Overcurrent Warning": "Слишком большой ток генератора — предупреждение",
     "ECU Warning": "Блок управления двигателем (ECU) — предупреждение",
     "ECU Alarm Shutdown": "Останов: авария блока двигателя (ECU)",
-    "ECU Failure Shutdown": "Останов: неисправен блок двигателя (ECU)"
+    "ECU Failure Shutdown": "Останов: неисправен блок двигателя (ECU)",
+    "Generator Running in Manual Mode": "Генератор запущен вручную",
+    "Generator Exercising": "Идёт тренировка генератора",
+    "Generator Ready": "Генератор готов",
+    "Generator Off": "Генератор: режим OFF",
+    "Generator Manual": "Генератор: режим MANUAL",
+    "Generator Alarm": "Авария генератора",
+    "Generator Service Due": "Пора выполнить обслуживание генератора",
+    "Utility Service is Down": "Пропала электросеть",
+    "Utility Service is Up": "Электросеть восстановлена",
+    "Fuel Level is Low": "Низкий уровень топлива",
+    "Fuel Level is OK": "Уровень топлива в норме",
+    "Software Update Available": "Доступно обновление genmon",
+    "Software Is Up To Date": "Установлена последняя версия",
+    "System Health : {state}": "Состояние монитора: {state}",
+    "Pi Health : {state}": "Состояние Pi: {state}"
   }
 }
