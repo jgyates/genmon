@@ -17,7 +17,10 @@
 #          everywhere it appears: the device token and credential (from the
 #          handshake) and the serial number, account id and controller id
 #          texts. Other text values are kept: check a capture before posting
-#          it (readable_text lists them).
+#          it (readable_text lists them). The token and credential are found
+#          by their place in the handshake: a handshake that is not laid out
+#          as genmon knows it (wire.handshake_is_valid) is left out of the
+#          capture ("Handshake": null), as its private values can not be found.
 #
 #  AUTHOR: Jason G Yates
 #    DATE: 20-Dec-2026
@@ -65,6 +68,15 @@ def fake_text(text):
     return "".join(out)
 
 
+# ---------- handshake_layout_known ----------------------------------------------
+# True if the greeting and the response are laid out as genmon knows them, so
+# the token and credential can be found (and replaced)
+def handshake_layout_known(handshake):
+    return bool(handshake) and all(
+        isinstance(handshake.get(k), (bytes, bytearray)) and wire.handshake_is_valid(handshake[k])
+        for k in ("cloud_greeting", "rdc_response"))
+
+
 # ---------- handshake_private_values --------------------------------------------
 # the private byte strings of a handshake (dict of bytes): list of
 # (original, fake, what)
@@ -93,9 +105,11 @@ def message_private_values(message):
 
 
 # ---------- add_unique ----------------------------------------------------------
+# a value that is all zeros is not private (an empty field): replacing it
+# would change every run of zeros in the capture
 def add_unique(replacements, found):
     for item in found:
-        if item[0] and item[0] != item[1] and item[0] not in [r[0] for r in replacements]:
+        if any(item[0]) and item[0] != item[1] and item[0] not in [r[0] for r in replacements]:
             replacements.append(item)
     return replacements
 
@@ -122,6 +136,8 @@ def replace_private(data, replacements):
 # replace the private values in the capture (in place); returns what was replaced
 def anonymize(capture):
     replacements = private_values(capture)
+    if capture.get("Handshake") and not handshake_layout_known(capture["Handshake"]):
+        capture["Handshake"] = None  # its private values can not be found
     if capture.get("Handshake"):
         for key in capture["Handshake"]:
             capture["Handshake"][key] = replace_private(capture["Handshake"][key], replacements)
@@ -269,10 +285,14 @@ class CaptureRecorder(object):
             self.session += 1
             self.replacements = add_unique([], handshake_private_values(handshake))
             self.session_comment = comment
-            safe = None
-            if handshake:
+            safe, note = None, None
+            if handshake and handshake_layout_known(handshake):
                 safe = {k: replace_private(v, self.replacements) for k, v in handshake.items()}
-            self.open_file(safe)
+            elif handshake:
+                note = "handshake not recorded (not laid out as genmon knows it)"
+                self.Log("Capture: the handshake is not laid out as genmon knows it, so its "
+                         "private values can not be found: it is not recorded")
+            self.open_file(safe, note)
             return self.session
 
     # ---------- CaptureRecorder::add -------------------------------------------
@@ -312,7 +332,8 @@ class CaptureRecorder(object):
                 self.close_file()
 
     # ---------- CaptureRecorder::open_file -------------------------------------
-    def open_file(self, handshake):
+    # note: why a new session's file has no handshake
+    def open_file(self, handshake, note=None):
         now = datetime.datetime.now()
         name = FILE_PREFIX + now.strftime("%Y%m%d_%H%M%S")
         path = os.path.join(self.folder, name + ".json")
@@ -324,7 +345,9 @@ class CaptureRecorder(object):
         for text in (self.comment, self.session_comment):
             if text:
                 comment += ", " + text
-        if handshake is None:
+        if note:
+            comment += ", " + note
+        elif handshake is None:
             comment += ", continued (the handshake is in the file before)"
         self.file = open(path, "w")
         header = "\n".join(header_lines(comment, handshake))

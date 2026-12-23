@@ -12,6 +12,9 @@
 #              removed past the file limit
 #            - a file left open (genmon stopped, power failure) is completed
 #            - a session replaced by a newer one does not close its file
+#            - a handshake not laid out as genmon knows it is left out (its
+#              private values can not be found), and an all-zero value is
+#              not treated as private
 #
 #          The recording of a relayed session by genmon's protocol is tested
 #          in test_kohler_rdc.py.
@@ -53,6 +56,20 @@ PRIVATE = [TOKEN, TOKEN[::-1], CREDENTIAL, SERIAL, ACCOUNT, CONTROLLER_ID]
 def handshake():
     return {"cloud_greeting": wire.build_greeting(TOKEN),
             "rdc_response": wire.build_rdc_response(TOKEN[::-1], CREDENTIAL),
+            "config": wire.build_config()}
+
+
+def unknown_handshake():
+    # another layout: zeros where the token is expected, the token and
+    # credential elsewhere
+    greeting = bytearray(wire.HANDSHAKE_SIZE)
+    greeting[11] = 1
+    greeting[32:32 + wire.TOKEN_SIZE] = TOKEN
+    response = bytearray(wire.HANDSHAKE_SIZE)
+    response[11] = 1
+    response[32:32 + wire.TOKEN_SIZE] = TOKEN[::-1]
+    response[0x100:0x100 + wire.CREDENTIAL_SIZE] = CREDENTIAL
+    return {"cloud_greeting": bytes(greeting), "rdc_response": bytes(response),
             "config": wire.build_config()}
 
 
@@ -182,6 +199,55 @@ class RecorderTests(unittest.TestCase):
         recorder = self.recorder()
         recorder.add(wire.FROM_RDC, value_message())
         self.assertEqual(self.files(), [])
+
+    def test_unknown_handshake_not_recorded(self):
+        self.assertFalse(capture_module.handshake_layout_known(unknown_handshake()))
+        self.assertTrue(capture_module.handshake_layout_known(handshake()))
+        recorder = self.recorder()
+        recorder.start_session(unknown_handshake(), "test")
+        recorder.add(wire.FROM_RDC, identity_message())
+        recorder.add(wire.FROM_RDC, value_message())
+        recorder.end_session()
+        files = self.files()
+        self.assertEqual(len(files), 1)
+        self.assert_private_data_absent()
+        capture = rdcsim.Capture.load(files[0])
+        self.assertIsNone(capture.handshake)
+        self.assertIn("handshake not recorded", capture.comment)
+        self.assertNotIn("continued", capture.comment)
+        self.assertEqual(len(capture.messages), 2)  # the messages are still recorded
+        records = {r.param_id: r.value for r in wire.decode_message(capture.messages[0][2], "rdc").records}
+        self.assertEqual(records[0x058D], "XX1234XXXX56")
+        self.assertTrue(any("not laid out as genmon knows it" in text for text in self.logged))
+
+    def test_zero_values_not_private(self):
+        # a token of zeros: not replaced, and the zeros in the messages stay
+        zeros = {"cloud_greeting": wire.build_greeting(bytes(wire.TOKEN_SIZE)),
+                 "rdc_response": wire.build_rdc_response(bytes(wire.TOKEN_SIZE), CREDENTIAL),
+                 "config": wire.build_config()}
+        recorder = self.recorder()
+        recorder.start_session(zeros)
+        message = wire.build_telemetry([(0x09E6, wire.encode_int32(0)), (0x09E7, bytes(16))])
+        recorder.add(wire.FROM_RDC, message)
+        recorder.end_session()
+        self.assert_private_data_absent()  # the credential is replaced
+        capture = rdcsim.Capture.load(self.files()[0])
+        self.assertEqual(capture.messages[0][2], message)
+        self.assertEqual(capture.greeting()[:wire.TOKEN_SIZE], bytes(wire.TOKEN_SIZE))
+
+
+class AnonymizeTests(unittest.TestCase):
+
+    def test_unknown_handshake_left_out(self):
+        capture = {"Handshake": unknown_handshake(), "Messages": [[0.0, "rdc", identity_message()]]}
+        capture_module.anonymize(capture)
+        self.assertIsNone(capture["Handshake"])
+        self.assertNotIn(SERIAL, capture["Messages"][0][2])
+
+    def test_known_handshake_kept(self):
+        capture = {"Handshake": handshake(), "Messages": [[0.0, "rdc", identity_message()]]}
+        capture_module.anonymize(capture)
+        self.assertEqual(capture["Handshake"]["cloud_greeting"][:wire.TOKEN_SIZE], capture_module.FAKE_TOKEN)
 
 
 if __name__ == "__main__":
