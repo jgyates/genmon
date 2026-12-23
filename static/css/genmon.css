@@ -1357,6 +1357,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .btn-sm { padding: 5px 10px; font-size: .8rem; }
 .btn-lg { padding: 10px 24px; font-size: 1rem; }
 .btn-icon { width: 34px; height: 34px; padding: 0; }
+/* Long labels (some translations) wrap instead of running past the card on phones */
+.btn-wrap { white-space: normal; max-width: 100%; text-align: center; }
 .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn-ico { flex-shrink: 0; vertical-align: middle; }
 .custom-cmd-group:last-child { margin-bottom: 0; }

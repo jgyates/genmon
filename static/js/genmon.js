@@ -4116,7 +4116,7 @@ var Pages = {
       if (info.PowerGraph) {
         h += '<div class="card mb-2"><div class="card-header">' + icon('trash') + ' ' + esc(T('Reset Power Log & Fuel Estimate')) + '</div><div class="card-body">' +
           '<p class="form-hint" style="margin:0 0 10px">' + esc(T('Clear the power log and reset fuel consumption estimates. Use this after refilling your fuel tank so the fuel estimate starts fresh.')) + '</p>' +
-          '<button class="btn btn-danger btn-sm" id="maint-reset-power">'+btnIcon('trash')+' '+esc(T('Reset Power Log & Fuel Estimate'))+'</button></div></div>';
+          '<button class="btn btn-danger btn-sm btn-wrap" id="maint-reset-power">'+btnIcon('trash')+' '+esc(T('Reset Power Log & Fuel Estimate'))+'</button></div></div>';
       }
 
       /* ── Custom buttons ── */
