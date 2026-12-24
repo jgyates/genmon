@@ -291,7 +291,8 @@
                     "type": "int",
                     "title": "Lube Oil Temperature",
                     "units": "C",
-                    "temperature": "celsius"
+                    "temperature": "celsius",
+                    "signed32": true
                 },
                 {
                     "reg": "0656",
@@ -457,7 +458,8 @@
                     "type": "int",
                     "title": "Controller Temperature",
                     "units": "C",
-                    "temperature": "celsius"
+                    "temperature": "celsius",
+                    "signed32": true
                 }
             ]
         }

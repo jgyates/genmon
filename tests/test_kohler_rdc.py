@@ -575,6 +575,19 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(controller.GetDateTime(), "Friday February 07, 2025 22:57:08")
         self.assertFalse(controller.SystemInAlarm())
 
+    def test_temperatures_below_zero(self):
+        # signed 32 bit values in degrees C (issue #1647)
+        for metric, expected in [("False", {-40: "-40 F", -7: "19 F", 0: "32 F", 35: "95 F"}),
+                                 ("True", {-40: "-40 C", -7: "-7 C", 0: "0 C", 35: "35 C"})]:
+            controller = self.controller(metricweather=metric)
+            for celsius, text in expected.items():
+                with self.subTest(metric=metric, celsius=celsius):
+                    for register in ["045b", "045d"]:
+                        controller.UpdateRegisterList(register, "%08x" % (celsius & 0xFFFFFFFF))
+                    status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+                    self.assertEqual(status["Lube Oil Temperature"], text)
+                    self.assertEqual(status["Controller Temperature"], text)
+
     def test_maintenance(self):
         controller = self.controller()
         maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
