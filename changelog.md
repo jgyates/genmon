@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
 - genexercise: Monthly exercise can now run on the last chosen weekday of the month (e.g. the last Saturday): set Exercise Week of Month to -1. A month has four or five of each weekday, so 4 or 5 alone could not do this. Exercise Week of Month (exercise_nth_day_of_month: 1 - 5, -1 for the last, 0 for Exercise Day of Month) is now on the add-on settings page; it could only be set in genexercise.conf before. last_exercise in genexercise.conf is now saved for every frequency, not only Biweekly, so it no longer shows an old date with other frequencies. Thanks to hic281 (PR #1633)
 - Settings: whole-number settings that can be negative now warn about a decimal value (e.g. 2.5) with "Must be a whole number"
 - For developers: first step toward supporting controllers that do not use Modbus. A controller's protocol object is now self.Protocol (was self.ModBus) and derives from the new ProtocolBase (genmonlib/protocolbase.py), which holds what the code shared by all controllers uses. Controllers create it with GeneratorController.CreateProtocol(), and the communication watchdog in genmon.py now asks the protocol for its check interval (GetWatchdogPollTime) instead of reading Modbus settings. Nothing changes for current controllers
-- Fixed Remember me not working with Sign in with Passkey: a passkey login always ended when the browser ended its session (closed, or stopped in the background on a phone), so it asked for a login again after a while, even with Remember Me (days) set. The Remember me box on the login page now also applies to a passkey login (thanks @MichaelB2018)
+- Fixed Remember me not working with Sign in with Passkey: a passkey login always ended when the browser ended its session (closed, or stopped in the background on a phone), so it asked for a login again after a while, even with Remember Me (days) set. The Remember me box on the login page now also applies to a passkey login (thanks MichaelB2018)
 - Web interface translation: the Maintenance page is now translated: card titles, buttons, hints, the confirmation and result dialogs, the exercise schedule (day and frequency lists and the current schedule) and the switch position. The service dates, the "hours or date" service due values, fuel use and engine hours are shown in the page language (e.g. 25.03.2021 and 0,17 h in Russian), reading dates in the order the Alternate Date Format setting gives. The Dashboard weather temperature and the CPU temperature in the header now also use the page's decimal separator. English is unchanged (PR #1634)
 - Web interface translation: the Outage and Logs pages are now translated: page titles, empty states and the logs calendar legend, buttons and tooltips. Log lines on the Logs page, the Recent entries tile and Detailed Status show the date in the page language (e.g. 08.07.2020, 13:18:46), reading dates in the order the Alternate Date Format setting gives, and Evolution and Power Zone alarm lines show the translated alarm name and code. Outage log lines and the outage status line are also translated. In every language, the logs calendar no longer prints a partial first month's label over the next month's, and custom button dialogs no longer show "&" as "&amp;". English is otherwise unchanged (PR #1635)
 - Web interface translation: the Monitor page is now translated: the page title, section titles, the run time ("Generator Monitor running for 2 days, 3:04:05."), the power log size, the Raspberry Pi throttling values and the Architecture, OS Release, Processor and WLAN ESSID rows. Decimal numbers on the page use the page language's decimal sign. Values the system reports (e.g. the processor name) stay as given. English is unchanged (PR #1636)
@@ -47,6 +47,7 @@ All notable changes to this project will be documented in this file.
 - genmon can now run as a user of its own instead of root (optional, systems with systemd): install genmon in /opt/genmon, then run sudo bash /opt/genmon/genmonmaint.sh -S user. This creates the user genmon (in the serial, GPIO, I2C, SPI, Bluetooth and video groups), gives it the genmon folder, the configuration folder and the log folder (logs in /var/log/ move to /var/log/genmon/), and starts genmon with a systemd service that runs it as that user and lets it use ports below 1024. A sudoers rule lets it restart or shut down the system and start or stop its own service, so the web interface buttons and updates keep working; nothing else runs as root. genmonmaint.sh -S on and -S off go back to running genmon as root. Running as root stays the default: nothing changes unless -S user is used. See Running genmon as its own user in the wiki (Software Overview)
 - Web interface translation: added Spanish (Latin American), French and German (Settings, Monitor tab, Language). They cover the whole web interface, as Russian does. They are drafts that native speakers are reviewing: corrections are welcome in discussion #1531 or as a pull request against static/lang/<language>.json. The add-on descriptions and settings and genmon's email messages are still in English
 - Maintenance page: the Reset Power Log & Fuel Estimate button now wraps onto a second line on a phone instead of running past the card when its text is long (e.g. in Spanish, French or German)
+- Web interface translation: French and German reviewed and corrected by a native speaker (thanks MichaelB2018), including the proper German terms for under- and overvoltage alarms (Unterspannung, Überspannung) and the French abbreviation A2F for two-factor authentication
 
 ## 2.0.6 -2026-12-13
 - Fixed the power log totals (estimated fuel in the tank, monthly kW hours, fuel and run hours, outage fuel) counting only the newest 8000 entries (about 22 hours of running), so the estimated fuel in the tank stopped going down after that. Totals now use the whole log. "Maximum Entries in Power Log" (max_powerlog_entries) is now "Maximum Power Log Entries Shown": it only limits the entries shown in the power graph or returned by power_log_json, which are now spread over the time period instead of being the newest only
@@ -226,7 +227,7 @@ All notable changes to this project will be documented in this file.
 ## 2.0.3 -2026-10-07
 - Added support for an auxiliary alam log (see Advanced Settings to enable) and the Known Issues wiki for more info
 - Added 'Note' category to the service journal
-- Updated service journal to preserve line breaks (thanks @MichaelB2018)
+- Updated service journal to preserve line breaks (thanks MichaelB2018)
 - remove pytz from requirements as it is no longer needed
 - Performance improvements to genhubitat. thanks @bdwilson
 - added remote alarm reset for Power Zone 200. thanks @karl-pizzolatto for the data and testing
@@ -253,10 +254,10 @@ All notable changes to this project will be documented in this file.
 - Support for PowerZone 200. Note: a special cable is required. (Thanks @LSGONE, @BillyEll, @skipfire and @gm58)
 - Support for Basler DGC-2020HD Controller
 - Added start / transfer command for PowerZone 200 (Thanks @LSGONE and @BillyEll)
-- Updates to correct web UI cache issue (thanks @MichaelB2018)
+- Updates to correct web UI cache issue (thanks MichaelB2018)
 - Updates to improve compatibility with screen readers (thanks @skipfire)
-- Corrected serial number look up (thanks @MichaelB2018)
-- Update to add new gauge type for Wifi and adjusted the signal strength dBm to percent conversion (thanks @MichaelB2018)
+- Corrected serial number look up (thanks MichaelB2018)
+- Update to add new gauge type for Wifi and adjusted the signal strength dBm to percent conversion (thanks MichaelB2018)
 - Added Nee-vo tank monitor add on (thanks @@momoz)
 - Update for better alarm handing on Power Zone 200
 - Minor update to feedback email so they are always sent as plain text
@@ -450,14 +451,14 @@ All notable changes to this project will be documented in this file.
 - Corrected with with MQTT Numerics for custom controllers
 
 ## V1.18.18 -2023-07-05
-- Added new add on program gencallmebot (thanks @MichaelB2018)
+- Added new add on program gencallmebot (thanks MichaelB2018)
 - Added preliminary support for PowerZone 410 controller
 - Modification to allow JSON for Numerics for external temp sensors when using MQTT add on
 - Corrected issue with some systems not updating from the About page properly (if you have this issue you may need to update once via ssh to get the fix)
 - Update to gensnmp.py to allow integer values to be returned when applicable
 - Update to gensnmp,py to support custom controller definitions
 - Added advanced setting for alternate date format
-- Updated jquery to 3.7 (thanks @MichaelB2018)
+- Updated jquery to 3.7 (thanks MichaelB2018)
 - Minor update to mytile.py to improve handling of gauges with values out of range
 - modified gengpio.py add on to optionally support GPIO signaling for out of range CPU temperature 
 - Update for Power Zone 410. 
@@ -497,7 +498,7 @@ All notable changes to this project will be documented in this file.
 - Added the ability to send SMS via https://voip.ms (see https://github.com/jgyates/genmon/wiki/1----Software-Overview#gensms_voippy-optional)
 - Added additional remote command to reset active alarms for Evolution 2.0 air cooled controllers
 - Updated install script to changing cryptography requirements
-- Updated icons for new add ons (thanks @MichaelB2018)
+- Updated icons for new add ons (thanks MichaelB2018)
 - Update to attempt to display WiFi signal strength consistent across various network drivers
 - Minor update in genloader to better support older distros of Raspbian
 - Updated response to remote email commands to avoid email loop problem
@@ -538,7 +539,7 @@ All notable changes to this project will be documented in this file.
 - Updated alarm code for Evo 2.0
 - Updated alarm code for Synergy
 - Added support Briggs & Stratton GC-1032 Controller via custom controller method (thanks @marklitwin)
-- Minor javascript update to correct security warning (thanks @MichaelB2018)
+- Minor javascript update to correct security warning (thanks MichaelB2018)
 - Code cleanup
 - Improved error handing in mymail.py to better support older versions of SSL libraries
 - Added run hours in the last year to the maint page. Note that this the last 365 days, not the last calendar year.
@@ -615,7 +616,7 @@ All notable changes to this project will be documented in this file.
 - Fixed minor issue with serialtest.py
 - Added support for multiple tanks in gentankutil.py
 - Updated Evolution Liquid Cooled Alarm Log code for ignition fault
-- Corrected issue with log calendar heat map not showing the current month (thanks @MichaelB2018)
+- Corrected issue with log calendar heat map not showing the current month (thanks MichaelB2018)
 
 ## V1.18.03  -2021-12-06
 - Fixed issue with exclusive serial port check with older versions of pyserial (pre pyserial v3.3)
