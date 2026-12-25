@@ -241,7 +241,7 @@
                 "0": "Starting",
                 "1": "Normal",
                 "2": "Running Under Load",
-                "3": "Full Speed Diagnostics"
+                "3": "Unloaded Full Speed"
             }
         }
     ],
