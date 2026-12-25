@@ -604,10 +604,20 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
     def test_base_status(self):
         controller = self.controller()
         for state, expected in [(0, "OFF"), (1, "RUNNING"), (4, "RUNNING"), (10, "EXERCISING"),
-                                (15, "READY"), (18, "EXERCISING")]:
+                                (15, "READY"), (17, "EXERCISING"), (18, "EXERCISING")]:
             with self.subTest(state=state):
                 controller.UpdateRegisterList("05bf", "%08x" % state)
                 self.assertEqual(controller.GetBaseStatus(), expected)
+
+    def test_unloaded_full_speed_exercise(self):
+        # values a 26 RCA-A sent during its scheduled exercise
+        controller = self.controller()
+        for register, value in [("044c", 3602), ("05bf", 17), ("0961", 3), ("3750", 1)]:
+            controller.UpdateRegisterList(register, "%08x" % value)
+        self.assertEqual(controller.GetEngineState(), "Exercising (Unloaded Full Speed)")
+        self.assertEqual(controller.GetGeneratorStatus(), "Unloaded Full Speed")
+        self.assertEqual(controller.GetBaseStatus(), "EXERCISING")
+        self.assertTrue(controller.GeneratorIsRunning())
 
     def test_outage(self):
         controller = self.controller()

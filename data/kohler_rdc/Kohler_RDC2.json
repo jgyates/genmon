@@ -227,6 +227,7 @@
                 "7": "Crank On",
                 "10": "Exercising (Variable Speed)",
                 "15": "Standby",
+                "17": "Exercising (Unloaded Full Speed)",
                 "18": "Exercising (Full Speed)"
             }
         }
@@ -260,6 +261,7 @@
                 "7": "RUNNING",
                 "10": "EXERCISING",
                 "15": "READY",
+                "17": "EXERCISING",
                 "18": "EXERCISING"
             }
         }
