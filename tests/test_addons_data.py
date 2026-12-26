@@ -17,10 +17,15 @@
 #
 # -------------------------------------------------------------------------------
 
+import configparser
+import contextlib
 import datetime
 import io
 import os
+import runpy
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -323,8 +328,9 @@ class TankDIYTests(unittest.TestCase):
         conf.update(settings)
         return self.start_with_bus(SMBus, conf)
 
-    def start_angle_gauge(self, volts, **settings):
-        """gauge type 2, a magnetic angle sensor. volts: for each ADC input, or an exception"""
+    @staticmethod
+    def angle_bus(volts):
+        """the ADC of gauge type 2. volts: for each ADC input, or an exception"""
 
         class SMBus(object):
             def __init__(self, channel):
@@ -346,9 +352,16 @@ class TankDIYTests(unittest.TestCase):
                 steps = int(round(reading / 4.096 * 32767))
                 return [steps >> 8, steps & 0xFF]
 
+            def close(self):
+                pass
+
+        return SMBus
+
+    def start_angle_gauge(self, volts, **settings):
+        """gauge type 2, a magnetic angle sensor. volts: for each ADC input, or an exception"""
         conf = {"gauge_type": "2", "nb_tanks": "1"}
         conf.update(settings)
-        return self.start_with_bus(SMBus, conf)
+        return self.start_with_bus(self.angle_bus(volts), conf)
 
     def start_with_bus(self, bus_class, conf):
         smbus = types.ModuleType("smbus")
@@ -420,6 +433,112 @@ class TankDIYTests(unittest.TestCase):
         fixture = self.start_angle_gauge(self.ANGLE_40_PERCENT, ang_pct_pnt_9="-140.23 100.0")
         fixture.run_thread("TankCheckThread")
         self.assertEqual(fixture.commands(TANK_DATA)[0]["Percentage"], 40.0)
+
+    def calibrate(self, volts, answers):
+        """run OtherApps/DIY2TankSensorCalibrate.py. answers: what the user types; a dict
+        changes volts at that point. Returns the output and the saved table"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        volts = dict(volts)
+        answers = iter(answers)
+
+        def fake_input(prompt=""):
+            answer = next(answers)
+            while isinstance(answer, dict):
+                volts.update(answer)
+                answer = next(answers)
+            return answer
+
+        smbus = types.ModuleType("smbus")
+        smbus.SMBus = self.angle_bus(volts)
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        conf = os.path.join(folder, "gentankdiy.conf")
+        shutil.copy(os.path.join(root, "conf", "gentankdiy.conf"), conf)
+        output = io.StringIO()
+        with mock.patch.dict(sys.modules, {"smbus": smbus}), \
+                mock.patch.object(sys, "path", list(sys.path)), \
+                mock.patch.object(sys, "argv", ["DIY2TankSensorCalibrate.py", "-c", folder]), \
+                mock.patch("glob.glob", return_value=["/dev/i2c-1"]), \
+                mock.patch("time.sleep"), mock.patch("builtins.input", fake_input), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            sys.modules.pop("genmonlib.gaugediy", None)
+            with self.assertRaises(SystemExit):
+                runpy.run_path(os.path.join(root, "OtherApps", "DIY2TankSensorCalibrate.py"),
+                               run_name="__main__")
+        config = configparser.RawConfigParser()
+        config.read(conf, encoding="utf-8")
+        table = [tuple(float(n) for n in value.split(","))
+                 for name, value in config.items("gentankdiy") if name.startswith("ang_pct_pnt_")]
+        return output.getvalue(), table
+
+    I2C_ERROR = {0: OSError("I2C error")}
+    LOW = {0: 1.65 + 0.5, 1: 1.65 - 0.5}  # 135 degrees
+    HIGH = {0: 1.65 - 0.5, 1: 1.65 - 0.5}  # -135 degrees
+
+    def test_calibrate(self):
+        volts = dict(self.ANGLE_40_PERCENT)
+        output, table = self.calibrate(
+            volts, ["7", self.LOW, "3", "5", self.HIGH, "100",
+                    "4", self.ANGLE_40_PERCENT, "40", "", "6", "0"])
+        self.assertIn("Current dial angle is 19.40 degrees which is 40.0%", output)
+        self.assertEqual(table, [(135.0, 5.0), (19.4, 40.0), (-135.0, 100.0)])
+
+    def test_calibrate_read_error(self):
+        # a failed read must not be used as an angle of 0 degrees
+        output, table = self.calibrate(
+            self.ANGLE_40_PERCENT,
+            [self.I2C_ERROR, "7", "3", "5",
+             self.LOW, "3", "5", self.HIGH, "100",
+             "4", self.I2C_ERROR, "40", "", "6", "0"])
+        self.assertNotIn("Current dial angle is", output)
+        self.assertNotIn("added angle", output)
+        self.assertEqual(output.count("could not read the sensor"), 3)
+        self.assertEqual(table, [(135.0, 5.0), (-135.0, 100.0)])
+
+    def test_calibrate_rising_dial(self):
+        # the angle goes up with the percentage, unlike in the default table
+        output, table = self.calibrate(
+            self.ANGLE_40_PERCENT,
+            [self.HIGH, "3", "5", self.LOW, "100",
+             "4", self.ANGLE_40_PERCENT, "40", "", "6", "0"])
+        self.assertIn("added angle 19.40", output)
+        self.assertEqual(table, [(-135.0, 5.0), (19.4, 40.0), (135.0, 100.0)])
+
+    def test_calibrate_wrong_order(self):
+        # 20% at a lower angle than 40% on a falling dial: the new entry is
+        # refused, the entries already in the table stay
+        output, table = self.calibrate(
+            self.ANGLE_40_PERCENT,
+            [self.LOW, "3", "5", self.HIGH, "100",
+             "4", self.ANGLE_40_PERCENT, "40", {0: 1.65 - 0.5, 1: 1.65 + 0.5}, "20", "",
+             "6", "0"])
+        self.assertIn("value not added to calibration table", output)
+        self.assertEqual(output.count("added angle"), 1)
+        self.assertEqual(table, [(135.0, 5.0), (19.4, 40.0), (-135.0, 100.0)])
+
+    def test_calibrate_delete_entry(self):
+        output, table = self.calibrate(
+            self.ANGLE_40_PERCENT, ["5", "10", "1.5", "2", "", "6", "0"])
+        self.assertEqual(output.count("Index must be from 1 to 9"), 2)
+        self.assertEqual(len(table), 8)
+        self.assertEqual(table[:2], [(149.02, 5.0), (68.87, 20.0)])
+
+    def test_calibrate_one_failed_reading(self):
+        # one failed reading of the ten must not pull the average toward 0 degrees
+        fixture = self.start_angle_gauge({**self.ANGLE_40_PERCENT, **self.LOW})
+        gauge = fixture.addon.gauge
+        good = gauge._read_voltage
+        calls = []
+
+        def flaky(pin):
+            calls.append(pin)
+            if len(calls) == 5:
+                raise OSError("I2C error")
+            return good(pin)
+
+        with mock.patch.object(gauge, "_read_voltage", flaky):
+            self.assertIsNone(gauge.GetAvgGaugeAngle(secs=0))
+        self.assertEqual(gauge.GetAvgGaugeAngle(secs=0), 135.0)
 
 
 # -------------------------------------------------------------------------------

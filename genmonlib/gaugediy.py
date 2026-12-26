@@ -376,11 +376,14 @@ class GaugeDIY2(GaugeDIY):
 
     # ---------- GaugeDIY2::read_gauge_angle------------------------------------
     def read_gauge_angle(self):
+        """Return the dial angle in degrees, or None if the sensor could not be read"""
 
         try:
             return self._read_angle()
-        except Exception:
-            return 0.0
+        except Exception as e1:
+            # 0.0 is a valid angle, so it can not be used for a failed read
+            self.LogErrorLine("Error reading gauge angle: " + str(e1))
+            return None
 
     # ---------- GaugeDIY2::_read_angle-----------------------------------------
     def _read_angle(self):
@@ -397,7 +400,6 @@ class GaugeDIY2(GaugeDIY):
     # ---------- GaugeDIY2::GetGaugeData----------------------------------------
     def GetGaugeData(self, tanknum=0):
         try:
-            # not read_gauge_angle: it returns 0.0 for a failed read, a valid angle (about half full)
             return self.convert_angle_to_percent(self._read_angle())
         except Exception as e1:
             self.LogErrorLine("Error calling  GetGaugeData: " + str(e1))
@@ -453,23 +455,26 @@ class GaugeDIY2(GaugeDIY):
 
     # ---------- GaugeDIY2::GetAvgGaugeAngle------------------------------------
     def GetAvgGaugeAngle(self, average_n=10, secs=1.0, show_status=False):
-        """Get 'average_n' readings in 'secs' seconds and return average"""
+        """Get 'average_n' readings in 'secs' seconds and return average, or None if one failed"""
 
         # Note: show_status is True when called from DIY2TankSensorCalibrate.py
         if show_status:
-            self.LogConsole("Reading sensor", end="")
+            print("Reading sensor", end="")
             sys.stdout.flush()
 
         a = 0.0
         for i in range(average_n):
-            a += self.read_gauge_angle()
+            angle = self.read_gauge_angle()
+            if angle is None:
+                return None
+            a += angle
             if show_status:
-                self.LogConsole(".", end="")
+                print(".", end="")
             sys.stdout.flush()
             time.sleep(secs / average_n)
 
         if show_status:
-            self.LogConsole()
+            print()
 
         # round to nearest 0.2%
         return round(a / average_n * 5.0, 0) / 5.0

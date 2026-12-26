@@ -51,13 +51,14 @@ def input_float(prompt, ndec=2):
 
 
 # ---------------------check_ap_table--------------------------------------------
-def check_ap_table():
-    """Checks to make sure the angle-percentage table is linear"""
+def check_ap_table(new_entry):
+    """Checks the angles all rise or all fall with the percentage. If not, removes
+    new_entry (the entry just added) and returns False"""
 
     if gauge.ap_table != None and len(gauge.ap_table) > 2:
         increasing = gauge.ap_table[0][0] < gauge.ap_table[-1][0]
         for i in range(1, len(gauge.ap_table)):
-            if (increasing and gauge.ap_table[i - 1][0] < gauge.ap_table[i][0]) or (
+            if (increasing and gauge.ap_table[i - 1][0] > gauge.ap_table[i][0]) or (
                 not increasing and gauge.ap_table[i - 1][0] < gauge.ap_table[i][0]
             ):
 
@@ -74,7 +75,10 @@ def check_ap_table():
                     )
                 )
 
-                gauge.ap_table.pop(i)
+                gauge.ap_table.remove(new_entry)
+                return False
+
+    return True
 
 
 # ---------------------show_ap_table---------------------------------------------
@@ -87,6 +91,11 @@ def show_ap_table():
             i += 1
     else:
         print("calibration table is empty")
+
+
+# ---------------------read_failed-----------------------------------------------
+def read_failed():
+    print("\nError: could not read the sensor, check the wiring and try again")
 
 
 # ---------------------main------------------------------------------------------
@@ -163,6 +172,9 @@ Enter command:
             )
             if p != None:
                 a = gauge.GetAvgGaugeAngle(average_n, 1.0, True)
+                if a is None:
+                    read_failed()
+                    continue
                 gauge.ap_table = [(a, p)]
 
                 p = input_float(
@@ -179,6 +191,9 @@ Enter command:
                         )
                     else:
                         a = gauge.GetAvgGaugeAngle(average_n, 1.0, True)
+                        if a is None:
+                            read_failed()
+                            continue
                         gauge.ap_table.append((a, p))
 
                         print()
@@ -221,11 +236,15 @@ Enter command:
                             break
 
                         a = gauge.GetAvgGaugeAngle(average_n, 1.0, True)
+                        if a is None:
+                            read_failed()
+                            continue
                         gauge.ap_table.append((a, p))
 
                         gauge.ap_table.sort(key=lambda x: x[1])
 
-                        check_ap_table()
+                        if not check_ap_table((a, p)):
+                            continue
 
                         print(
                             "\nadded angle {0:.2f} to represent dial value {1:.1f}% to calibration table\n".format(
@@ -240,8 +259,9 @@ Enter command:
                     i = input_float("Enter Index of entry to be deleted:")
                     if i == None:
                         break
-                    if i >= 1 and i <= len(gauge.ap_table):
-                        gauge.ap_table.pop(i - 1)
+                    # i is a float: 1.5 is not in the range, 1.0 is
+                    if i in range(1, len(gauge.ap_table) + 1):
+                        gauge.ap_table.pop(int(i) - 1)
                         print("updated calibration table:")
                         show_ap_table()
                     else:
@@ -277,6 +297,9 @@ Enter command:
 
         elif c == "7":
             a = gauge.read_gauge_angle()
+            if a is None:
+                read_failed()
+                continue
             print(
                 "Current dial angle is {0:.2f} degrees which is {1:.1f}%".format(
                     a, gauge.convert_angle_to_percent(a)
