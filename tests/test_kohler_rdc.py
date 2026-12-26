@@ -617,6 +617,29 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                 maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
                 self.assertEqual(maintenance["Exercise Frequency"], expected)
 
+    def test_missing_register_logged_once(self):
+        # 05f6 (total run hours) is not sent by every firmware and the switch
+        # state is not known: with debug on, each is logged the first time
+        # only, not every time a page is built (that filled the log and the
+        # system health said "Log file is reporting errors")
+        controller = self.controller()
+        self.assertNotIn("05f6", controller.Holding)
+        controller.debug = True
+        for _ in range(3):
+            controller.DisplayStatus(DictOut=True)
+            controller.DisplayMaintenance(DictOut=True)
+        messages = self.errors.messages
+        self.assertEqual(len([m for m in messages if m.startswith("Holding Register not found: 05f6")]), 1)
+        self.assertEqual(len([m for m in messages if m.startswith("Switch State: Unknown")]), 1)
+
+    def test_missing_register_not_logged_without_debug(self):
+        controller = self.controller()
+        controller.debug = False
+        controller.DisplayStatus(DictOut=True)
+        controller.DisplayMaintenance(DictOut=True)
+        self.assertEqual([m for m in self.errors.messages
+                          if "Register not found" in m or m.startswith("Switch State")], [])
+
     def test_unloaded_full_speed_exercise(self):
         # values a 26 RCA-A sent during its scheduled exercise
         controller = self.controller()

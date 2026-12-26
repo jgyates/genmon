@@ -40,6 +40,9 @@ class CustomController(GeneratorController):
         ConfigFilePath=None,
     ):
 
+        # keys of the debug messages already written (LogDebugOnce); set
+        # before the parent constructor, which can start threads
+        self.DebugLoggedOnce = set()
         # call parent constructor
         super(CustomController, self).__init__(
             log,
@@ -1307,6 +1310,17 @@ class CustomController(GeneratorController):
 
         return Maintenance
 
+    # ------------ CustomController::LogDebugOnce -------------------------------
+    # writes a debug message only the first time its key is seen. For messages
+    # that would otherwise repeat every few seconds (a register the controller
+    # never sends): those fill the log and make the system health report
+    # "Log file is reporting errors"
+    def LogDebugOnce(self, key, Message):
+        if not self.debug or key in self.DebugLoggedOnce:
+            return
+        self.DebugLoggedOnce.add(key)
+        self.LogDebug(Message)
+
     # ------------ CustomController::DisplayStatus ------------------------------
     def DisplayStatus(self, DictOut=False, JSONNum=False):
 
@@ -1325,7 +1339,7 @@ class CustomController(GeneratorController):
             if gen_status != "Unknown":
                 Status["Status"].append({"Switch State": gen_status})
             else:
-                self.LogDebug("Switch State: " + gen_status)
+                self.LogDebugOnce("switch_state", "Switch State: " + gen_status)
 
             gen_status = self.GetEngineState()
             if gen_status != "Unknown":
@@ -1729,17 +1743,23 @@ class CustomController(GeneratorController):
                 if ((reg_type == None or reg_type == "holding") and 
                     "holding_registers" in self.controllerimport.keys() and 
                     Register not in self.Holding.keys()):
-                    self.LogDebug("Holding Register not found: " + Register + " entry:" + str(entry))
+                    self.LogDebugOnce(
+                        "holding:" + Register,
+                        "Holding Register not found: " + Register + " (" + str(entry.get("title", "")) + ")")
                     return ReturnTitle, ReturnValue
                 if (reg_type == "input" and 
                     "input_registers" in self.controllerimport.keys() and 
                     Register not in self.Inputs.keys()):
-                    self.LogDebug("Input Register not found: " + Register + " entry:" + str(entry))
+                    self.LogDebugOnce(
+                        "input:" + Register,
+                        "Input Register not found: " + Register + " (" + str(entry.get("title", "")) + ")")
                     return ReturnTitle, ReturnValue
                 if (reg_type == "coil" and 
                     "coil_registers" in self.controllerimport.keys() and 
                     Register not in self.Coils.keys()):
-                    self.LogDebug("Coil Register not found: " + Register + " entry:" + str(entry))
+                    self.LogDebugOnce(
+                        "coil:" + Register,
+                        "Coil Register not found: " + Register + " (" + str(entry.get("title", "")) + ")")
                     return ReturnTitle, ReturnValue
             ReturnTitle = entry["title"]
             if "default" in entry.keys():

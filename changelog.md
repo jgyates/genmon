@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 - Kohler RDC2 (beta): Generator Status now shows "Unloaded Full Speed" during an unloaded full-speed exercise (it showed "Full Speed Diagnostics"). The MQTT value changes too (discussion #1161, thanks jmlheureux)
 - Kohler RDC2 (beta): fixed the engine state showing as Unknown, and the generator not showing as exercising, during an unloaded full-speed exercise. Engine State now shows "Exercising (Unloaded Full Speed)" (thanks jmlheureux)
 - Kohler RDC2 (beta): Exercise Frequency is now shown when the exercise is set to Monthly (every 28 days); it was left out of the Maintenance page (discussion #1161, thanks jmlheureux)
+- Kohler RDC2 and custom controllers: with debug on, a value the controller does not send (such as Total Run Hours on some RDC2 firmware) and an unknown switch state are logged once, not every few seconds; the repeated lines made System Health report "Log file is reporting errors"
 - Fixed gentankdiy not starting with gauge type 2 (magnetic angle sensor), a failed sensor read being sent as a half full tank, and one invalid line in the angle table stopping the add-on (PR #1649)
 - Fixed DIY2TankSensorCalibrate.py (the calibration tool for gentankdiy gauge type 2): it crashed when recording a dial position or deleting an entry, did not accept a dial whose angle rises with the percentage, and used a failed sensor read as an angle of 0 degrees
 
