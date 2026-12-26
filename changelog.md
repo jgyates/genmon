@@ -51,6 +51,7 @@ All notable changes to this project will be documented in this file.
 - Kohler RDC2 (beta): fixed Lube Oil Temperature showing about 7.7 billion °F when the oil is below 0 °C. Controller Temperature is now also read as a signed value (issue #1647, thanks jmlheureux)
 - Kohler RDC2 (beta): Generator Status now shows "Unloaded Full Speed" during an unloaded full-speed exercise (it showed "Full Speed Diagnostics"). The MQTT value changes too (discussion #1161, thanks jmlheureux)
 - Kohler RDC2 (beta): fixed the engine state showing as Unknown, and the generator not showing as exercising, during an unloaded full-speed exercise. Engine State now shows "Exercising (Unloaded Full Speed)" (thanks jmlheureux)
+- Fixed gentankdiy not starting with gauge type 2 (magnetic angle sensor), a failed sensor read being sent as a half full tank, and one invalid line in the angle table stopping the add-on (PR #1649)
 
 ## 2.0.6 -2026-12-13
 - Fixed the power log totals (estimated fuel in the tank, monthly kW hours, fuel and run hours, outage fuel) counting only the newest 8000 entries (about 22 hours of running), so the estimated fuel in the tank stopped going down after that. Totals now use the whole log. "Maximum Entries in Power Log" (max_powerlog_entries) is now "Maximum Power Log Entries Shown": it only limits the entries shown in the power graph or returned by power_log_json, which are now spread over the time period instead of being the newest only
