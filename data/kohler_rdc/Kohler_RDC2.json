@@ -509,10 +509,11 @@
                     "mask": "ffffffff",
                     "type": "object_int_index",
                     "title": "Exercise Frequency",
-                    "comment": "5 and 6 seen; others not confirmed",
+                    "comment": "5, 6 and 7 seen; 7 is Monthly in the Kohler app (every 28 days); others not confirmed",
                     "object": {
                         "5": "Weekly",
-                        "6": "Every Two Weeks"
+                        "6": "Every Two Weeks",
+                        "7": "Monthly"
                     }
                 },
                 {

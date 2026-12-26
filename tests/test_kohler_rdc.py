@@ -609,6 +609,14 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                 controller.UpdateRegisterList("05bf", "%08x" % state)
                 self.assertEqual(controller.GetBaseStatus(), expected)
 
+    def test_exercise_frequency(self):
+        controller = self.controller()
+        for value, expected in [(5, "Weekly"), (6, "Every Two Weeks"), (7, "Monthly")]:
+            with self.subTest(value=value):
+                controller.UpdateRegisterList("0e10", "%08x" % value)
+                maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+                self.assertEqual(maintenance["Exercise Frequency"], expected)
+
     def test_unloaded_full_speed_exercise(self):
         # values a 26 RCA-A sent during its scheduled exercise
         controller = self.controller()
