@@ -318,11 +318,41 @@ class TankDIYTests(unittest.TestCase):
                 reading &= 0xFFFF  # the ADC sends a signed 16 bit value
                 return [reading >> 8, reading & 0xFF]
 
-        smbus = types.ModuleType("smbus")
-        smbus.SMBus = SMBus
         conf = {"gauge_type": "1", "nb_tanks": "1", "mv_per_step": "187.5",
                 "volts_to_percent_multiplier": "20.0"}
         conf.update(settings)
+        return self.start_with_bus(SMBus, conf)
+
+    def start_angle_gauge(self, volts, **settings):
+        """gauge type 2, a magnetic angle sensor. volts: for each ADC input, or an exception"""
+
+        class SMBus(object):
+            def __init__(self, channel):
+                self.pin = 0
+
+            def write_byte(self, address, value):
+                pass
+
+            def write_word_data(self, address, register, value):
+                self.pin = ((value >> 4) & 0x07) - 4
+
+            def read_word_data(self, address, register):
+                return 0x8000  # conversion complete
+
+            def read_i2c_block_data(self, address, register, length):
+                reading = volts[self.pin]
+                if isinstance(reading, Exception):
+                    raise reading
+                steps = int(round(reading / 4.096 * 32767))
+                return [steps >> 8, steps & 0xFF]
+
+        conf = {"gauge_type": "2", "nb_tanks": "1"}
+        conf.update(settings)
+        return self.start_with_bus(SMBus, conf)
+
+    def start_with_bus(self, bus_class, conf):
+        smbus = types.ModuleType("smbus")
+        smbus.SMBus = bus_class
         # gaugediy looks for /dev/i2c-<n> to check i2c is enabled
         import glob as glob_module
         real_glob = glob_module.glob
@@ -369,6 +399,27 @@ class TankDIYTests(unittest.TestCase):
         fixture = self.start({0: -16})
         fixture.run_thread("TankCheckThread")
         self.assertEqual(fixture.commands(TANK_DATA)[0]["Percentage"], 0.0)
+
+    # 19.4 degrees, 40% in the table of conf/gentankdiy.conf: input 0 is the
+    # cosine and 1 the sine, each around VDD / 2; input 2 is VDD
+    ANGLE_40_PERCENT = {0: 1.65 + 0.3322, 1: 1.65 + 0.9432, 2: 3.3}
+
+    def test_angle_gauge(self):
+        fixture = self.start_angle_gauge(self.ANGLE_40_PERCENT)
+        fixture.run_thread("TankCheckThread")
+        self.assertEqual(fixture.commands(TANK_DATA)[0]["Percentage"], 40.0)
+
+    def test_angle_gauge_read_error_is_not_half_full(self):
+        # a failed I2C read must not be sent as an angle of 0 degrees (50.4%)
+        fixture = self.start_angle_gauge({0: OSError("I2C error"), 1: 2.5, 2: 3.3})
+        fixture.run_thread("TankCheckThread")
+        self.assertEqual(fixture.commands(TANK_DATA), [])
+
+    def test_angle_gauge_skips_bad_table_line(self):
+        # no comma: this line is reported, the rest of the table still works
+        fixture = self.start_angle_gauge(self.ANGLE_40_PERCENT, ang_pct_pnt_9="-140.23 100.0")
+        fixture.run_thread("TankCheckThread")
+        self.assertEqual(fixture.commands(TANK_DATA)[0]["Percentage"], 40.0)
 
 
 # -------------------------------------------------------------------------------

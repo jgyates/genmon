@@ -36,6 +36,8 @@ class GaugeDIY(MySupport):
         # read in parameters from config file
 
         self.debug = self.config.ReadValue("debug", return_type=bool, default=False)
+        # only gauge type 1 can simulate, but gentankdiy.py reads this for both
+        self.simulate = False
 
         self.PollTime = self.config.ReadValue(
             "poll_frequency", return_type=float, default=60
@@ -278,7 +280,7 @@ class GaugeDIY2(GaugeDIY):
                 except Exception as e1:
                     self.LogConsole(
                         "Invalid value in config file '{0}', line for: {1}{2} {3}".format(
-                            self.configFileName, self.ANG_PCT_PNT_, i, ap
+                            self.config.FileName, self.ANG_PCT_PNT_, i, ap
                         )
                     )
                     self.LogErrorLine("Error in GaugeDIY2:Init " + str(e1))
@@ -376,22 +378,27 @@ class GaugeDIY2(GaugeDIY):
     def read_gauge_angle(self):
 
         try:
-            assert self.init_OK
-
-            # Get sin and cos values, subtracting out the offset
-            COS_P = self._read_voltage(self.adc_COS_inp) - self.vdd2
-            SIN_P = self._read_voltage(self.adc_SIN_inp) - self.vdd2
-
-            # Calculate dial pointer angle from sin and cos
-            return math.degrees(math.atan2(COS_P, SIN_P))
-
+            return self._read_angle()
         except Exception:
             return 0.0
+
+    # ---------- GaugeDIY2::_read_angle-----------------------------------------
+    def _read_angle(self):
+
+        assert self.init_OK
+
+        # Get sin and cos values, subtracting out the offset
+        COS_P = self._read_voltage(self.adc_COS_inp) - self.vdd2
+        SIN_P = self._read_voltage(self.adc_SIN_inp) - self.vdd2
+
+        # Calculate dial pointer angle from sin and cos
+        return math.degrees(math.atan2(COS_P, SIN_P))
 
     # ---------- GaugeDIY2::GetGaugeData----------------------------------------
     def GetGaugeData(self, tanknum=0):
         try:
-            return self.convert_angle_to_percent(self.read_gauge_angle())
+            # not read_gauge_angle: it returns 0.0 for a failed read, a valid angle (about half full)
+            return self.convert_angle_to_percent(self._read_angle())
         except Exception as e1:
             self.LogErrorLine("Error calling  GetGaugeData: " + str(e1))
             # no reading: 0.0 would be sent to genmon as an empty tank
