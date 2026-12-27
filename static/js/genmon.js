@@ -183,6 +183,17 @@ function serverText(m) {
   }
   return T(m);
 }
+/** An add-on description from genserv, translated part by part: a note for a
+    missing library or bus is added as "<br/><font color='red'>…</font>".
+    The result still goes through safeHtml(). */
+function addonDesc(d) {
+  if (!d) return '';
+  return String(d).split(/(<br\s*\/?>)/i).map(function(part) {
+    if (/^<br\s*\/?>$/i.test(part)) return part;
+    var m = part.match(/^(<font color='\w+'>)([\s\S]*)(<\/font>)$/);
+    return m ? m[1] + T(m[2].trim()) + m[3] : T(part.trim());
+  }).join('');
+}
 /* ---- Dates and numbers in the page language (Intl) ---- */
 /** The Intl formatter for these options, kept for the next call: making one
     takes far longer than using it, and the Logs page formats hundreds of dates
@@ -6611,6 +6622,9 @@ var Pages = {
         $('.adn-tile').show();
       }
     },
+    /* The add-on texts come from the ADDONS table (genservsettings.py) in English. */
+    _title: function(mod, cfg) { return T(cfg.title || mod); },
+    _desc: function(d) { return addonDesc(d); },
     _paramInput: function(mod, key, par) {
       var v = esc(par.value != null ? par.value : '');
       var id = 'addon-p-'+esc(mod)+'-'+esc(key);
@@ -6624,7 +6638,7 @@ var Pages = {
         var s = '<select class="form-select" id="'+id+'" data-mod="'+esc(mod)+'" data-pk="'+esc(key)+'">';
         opts.forEach(function(o) {
           o = o.trim();
-          s += '<option value="'+esc(o)+'"'+(o === String(par.value)?' selected':'')+'>'+esc(o)+'</option>';
+          s += '<option value="'+esc(o)+'"'+(o === String(par.value)?' selected':'')+'>'+esc(T(o, 'option'))+'</option>';
         });
         return s + '</select>';
       }
@@ -6647,13 +6661,14 @@ var Pages = {
     },
     _buildTile: function(mod, cfg) {
       var enabled = cfg.enable === true || cfg.enable === 'true';
-      var title = cfg.title || mod;
+      var title = Pages.addons._title(mod, cfg);
       var iconKey = (cfg.icon || 'genmon').toLowerCase().replace(/[^a-z0-9]/g, '');
-      var h = '<div class="adn-tile kb-click'+(enabled?' adn-active':'')+'" data-mod="'+esc(mod)+'" data-enabled="'+enabled+'" data-title="'+esc(title)+'"' +
+      /* search finds the shown and the English title */
+      var h = '<div class="adn-tile kb-click'+(enabled?' adn-active':'')+'" data-mod="'+esc(mod)+'" data-enabled="'+enabled+'" data-title="'+esc(title + ' ' + (cfg.title || ''))+'"' +
         ' role="button" tabindex="0" aria-label="'+esc(title)+'">';
       h += '<div class="adn-tile-icon">' + Pages.addons._addonIcon(iconKey) + '</div>';
       h += '<div class="adn-tile-name">'+esc(title)+'</div>';
-      if (cfg.description) h += '<div class="adn-tile-desc">'+safeHtml(cfg.description)+'</div>';
+      if (cfg.description) h += '<div class="adn-tile-desc">'+safeHtml(Pages.addons._desc(cfg.description))+'</div>';
       if (cfg.url) h += '<a class="adn-tile-doc" href="'+esc(cfg.url)+'" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">' +
         '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
@@ -6671,7 +6686,7 @@ var Pages = {
       var self = Pages.addons;
       var installed = [], available = [];
       Object.keys(data).sort(function(a, b) {
-        return (data[a].title || a).localeCompare(data[b].title || b);
+        return self._title(a, data[a]).localeCompare(self._title(b, data[b]));
       }).forEach(function(mod) {
         var cfg = data[mod];
         var en = cfg.enable === true || cfg.enable === 'true';
@@ -6699,10 +6714,10 @@ var Pages = {
       var cfg = Pages.addons._data[mod];
       if (!cfg) return;
       var self = Pages.addons;
-      var title = cfg.title || mod;
+      var title = self._title(mod, cfg);
       Modal.confirm(T('Install {title}', {title: title}),
         Modal.html(TH('Do you want to install {title}?', {title: '<strong>' + esc(title) + '</strong>'}) +
-        (cfg.description ? '<br><span style="color:var(--text-2);font-size:.88rem">' + safeHtml(cfg.description) + '</span>' : '')),
+        (cfg.description ? '<br><span style="color:var(--text-2);font-size:.88rem">' + safeHtml(self._desc(cfg.description)) + '</span>' : '')),
         function() {
           /* animate tile out of available */
           $tile.css({transition:'transform .3s,opacity .3s',transform:'scale(.85)',opacity:0});
@@ -6763,8 +6778,8 @@ var Pages = {
       if (!cfg) return;
       var self = Pages.addons;
       var enabled = isNew ? true : (cfg.enable === true || cfg.enable === 'true');
-      var title = cfg.title || mod;
-      var desc = cfg.description || '';
+      var title = self._title(mod, cfg);
+      var desc = self._desc(cfg.description);
       var url = cfg.url || '';
       var iconKey = (cfg.icon || 'genmon').toLowerCase().replace(/[^a-z0-9]/g, '');
       var params = cfg.parameters;
@@ -6798,8 +6813,8 @@ var Pages = {
         h += '<div class="addon-params">';
         Object.keys(params).forEach(function(pk) {
           var p = params[pk];
-          var label = p.display_name || pk;
-          var hint = p.description || '';
+          var label = p.display_name ? T(p.display_name) : pk;
+          var hint = p.description ? T(p.description) : '';
           h += '<div class="adn-param-row">' +
             '<label class="form-label" for="addon-p-'+esc(mod)+'-'+esc(pk)+'">'+esc(label)+'</label>' +
             self._paramInput(mod, pk, p) +

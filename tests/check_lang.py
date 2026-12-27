@@ -87,11 +87,24 @@ def source_files(repo_dir=REPO_DIR):
                     yield os.path.join(root, name)
 
 
+# Python joins string literals that follow each other ("a long "  "text"), as the
+# add-on descriptions in genservsettings.py are written over several lines
+PY_JOINED = re.compile(r"(?<!\\)([\"'])[ \t]*\r?\n[ \t]*\1")
+
+
+def joined_literals(text):
+    """The Python source with literals split over lines joined into one."""
+    return PY_JOINED.sub("", text)
+
+
 def read_sources(repo_dir=REPO_DIR):
     parts = []
     for path in source_files(repo_dir):
         with open(path, encoding="utf-8", errors="replace") as f:
-            parts.append(f.read())
+            text = f.read()
+        parts.append(text)
+        if path.endswith(".py"):
+            parts.append(joined_literals(text))
     text = "\n".join(parts)
     return text + "\n" + decoded(text)
 
@@ -195,7 +208,7 @@ _whole_cache = {}
 
 def whole_strings(sources):
     """Every whole string in the sources: a string literal, the text of an
-    HTML element (>text<), a line, a field of a line split at "," or "="
+    HTML element (>text<), a line, a field of a line split at "," or "=", its quotes removed
     (alarm lists), the text after "=" (tooltips), or the name in a ComAp
     alarm; with the spaces around it removed (padded values)."""
     if id(sources) not in _whole_cache:
@@ -204,7 +217,7 @@ def whole_strings(sources):
             found.update(s.strip() for s in pattern.findall(sources))
         for line in sources.splitlines():
             found.add(line.strip())
-            found.update(f.strip() for f in re.split(r"[,=]", line))
+            found.update(f.strip(" \t\"')") for f in re.split(r"[,=]", line))
             if "=" in line:
                 found.add(line.split("=", 1)[1].strip())
         found.update([m.group(1) for m in map(ALARM_NAME.fullmatch, found) if m])

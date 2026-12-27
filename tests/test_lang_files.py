@@ -95,6 +95,15 @@ class LangFileTests(unittest.TestCase):
         self.assertTrue(check_lang.in_sources("Batt volt", self.sources))
         self.assertFalse(check_lang.in_sources("Batt vol", self.sources))
 
+    def test_python_literals_joined(self):
+        # a text written over several lines of Python ("Minimum interval ... Zero to "
+        # "disable, ...") is found whole
+        self.assertEqual(check_lang.joined_literals('x = ("one "\n        "two")'), 'x = ("one two")')
+        self.assertEqual(check_lang.joined_literals("f('a',\n  'b')"), "f('a',\n  'b')")
+        self.assertTrue(check_lang.in_sources(
+            "Minimum interval in milliseconds between valid input changes. Zero to disable, "
+            "or positive whole number.", self.sources))
+
     def test_stale_key(self):
         errors, stale, _count = self._check({"strings": {"No such text in genmon 7c1f": "x"}})
         self.assertEqual((errors, stale), ([], ["No such text in genmon 7c1f"]))
