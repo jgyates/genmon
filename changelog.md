@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## 2.0.8 - unreleased
+- Web interface translation: the names, descriptions, settings and choices on the Add-Ons page are now translated, with Russian for all 28 add-ons. The saved values stay in English, and Search finds an add-on by its translated or its English name (PR #1650)
+- Web interface translation: Russian for the Kohler RDC2 controller and its settings, and for the remaining texts of the other controllers. The Kohler RDC2 connection rows and the packet count on the Monitor page are now translated (PR #1651)
+- Alternate Date Format now also applies to the Controller Date of the Briggs & Stratton GC-1032, the Commission Date of the Basler DGC-2020HD, the service due dates and logs of the Power Zone 410 and Evolution Liquid Cooled, the Generator Date of the Evolution Liquid Cooled and the event log of the PowerZone Pro. If the setting is on, these dates also change to day first in MQTT and the JSON API. Nothing changes if it is off (the default). For controller files (data/controller) there is a new key, "month_first" (PR #1652)
+- Fixed log entries from October missing from the run, alarm and service logs of the Evolution Liquid Cooled and Power Zone 410
+- genexercise: fixed the add-on settings page showing Exercise Type as Quiet when genexercise.conf had "normal" in lower case, as the supplied file did. Saving the page then changed the exercise to Quiet. If you turned on Enhanced Exercise from the Add-Ons page, please check its Exercise Type
+
 ## 2.0.7 -2026-12-26
 - First step toward translating the web interface: added Language to Settings (language, default en). Each other choice is a translation file in static/lang (static/lang/<language>.json); Russian is included. In this first step the key/value rows and section headers of the Detailed Status, Maintenance, Outage, Logs, Monitor and About pages are translated. Everything else, and any text without a translation yet, is shown in English. Only what is shown on the page is translated: MQTT, Home Assistant, the logs and the data genmon sends stay in English. The page reloads after the setting is saved (PR #1614)
 - Web interface translation: the Russian translation now covers the status, maintenance, outage, logs and monitor pages of every supported controller, including the Raspberry Pi and weather rows. Translations can now hold values and plural forms (the entry count on the Logs page). For translators: Genmon.i18n.debug(true) in the browser console records the text a page could not translate (Genmon.i18n.missing() and Genmon.i18n.dump() list it), and tests/check_lang.py checks a translation file and lists keys whose English text is no longer used (PR #1617)
