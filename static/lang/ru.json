@@ -2617,6 +2617,7 @@
     "Bytes Skipped": "Пропущено байт",
     "Capture": "Запись обмена",
     "Last Message": "Последнее сообщение",
+    "M: {sent}, S: {received}": "отправлено {sent}, получено {received}",
     "Controller: {received}, Cloud: {sent}": "Контроллер: {received}, облако: {sent}",
     "{messages} messages, {files} files ({folder})": "Сообщений: {messages}, файлов: {files} ({folder})",
     "2 Wire Start": "Пуск по двухпроводной линии",

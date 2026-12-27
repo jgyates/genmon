@@ -453,6 +453,9 @@ function TV(v) {
     /* Monitor, Kohler RDC2: "2026-12-24 21:05:11", "Controller: 12, Cloud: 9",
        "120 messages, 2 files (/var/log/kohler_rdc_captures)" */
     if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) return fmtSpaceISO(v);
+    /* Packet Count, Modbus master (genmon) and slave: "M: 4440, S: 4439" */
+    var ms = /^M: (\d+), S: (\d+)$/.exec(v);
+    if (ms) return T('M: {sent}, S: {received}', {sent: ms[1], received: ms[2]});
     var pc = /^Controller: (\d+), Cloud: (\d+)$/.exec(v);
     if (pc) return T('Controller: {received}, Cloud: {sent}', {received: pc[1], sent: pc[2]});
     var cf = /^(\d+) messages, (\d+) files \((.*)\)$/.exec(v);
