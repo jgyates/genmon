@@ -270,6 +270,25 @@ eq(m.TH('Do you want to install {title}?', {title: '<strong>Gen &amp; Co</strong
 m.set('en', {});
 eq(m.TH('Do you want to install {title}?', {title: '<strong>X</strong>'}), 'Do you want to install <strong>X</strong>?', 'TH en add-on install');
 
+// Monitor page, Kohler RDC2 connection
+for (const v of ['Controller: 12, Cloud: 9', '120 messages, 2 files (/var/log/kohler_rdc_captures)', '2026-12-24 21:05:11']) eq(m.TV(v), v, 'Kohler connection en');
+m.set('ru', {'Controller: {received}, Cloud: {sent}': 'Контроллер: {received}, облако: {sent}',
+  '{messages} messages, {files} files ({folder})': 'Сообщений: {messages}, файлов: {files} ({folder})', 'unit|days': 'дн.'});
+eq(m.TV('Controller: 12, Cloud: 9'), 'Контроллер: 12, облако: 9', 'Kohler packet count ru');
+eq(m.TV('120 messages, 2 files (/var/log/kohler_rdc_captures)'), 'Сообщений: 120, файлов: 2 (/var/log/kohler_rdc_captures)', 'Kohler capture ru');
+eq(m.TV('2026-12-24 21:05:11').slice(0, 10), '24.12.2026', 'last message ru');
+eq(m.TV('180 days'), '180 дн.', 'days ru');
+m.set('ru', {'unit|cubic meters': 'м³', '{date}, Duration: {duration}, Estimated Fuel: {fuel}': '{date}, длительность {duration}, топлива ≈ {fuel}'});
+eq(m.outageEntry('12-26-2026 01:38:38, Duration: 1:07:58, Estimated Fuel: 1.45 cubic meters'), '26.12.2026, 01:38:38, длительность 1:07:58, топлива ≈ 1,45 м³', 'outage log, natural gas in metric');
+eq(m.TV('M: 4440, S: 4439'), 'M: 4440, S: 4439', 'packet count without a translation');
+m.set('ru', {'M: {sent}, S: {received}': 'отправлено {sent}, получено {received}'});
+eq(m.TV('M: 4440, S: 4439'), 'отправлено 4440, получено 4439', 'packet count ru');
+m.set('ru', {'Unknown': 'Неизвестно', 'unit|kW': 'кВт'});
+eq(m.TV('Unknown kW'), 'Неизвестно', 'rating not set ru');
+eq(m.TV('Unknown Event'), 'Unknown Event', 'not a unit');
+m.set('en', {});
+eq(m.TV('Unknown kW'), 'Unknown kW', 'rating not set en');
+
 // A decimal without a unit in a key/value row, but not a version number
 eq(m.rowValue('Coolant Temperature', '46.58'), '46.58', 'rowValue en');
 m.set('ru', {'Open': 'Открыт'});

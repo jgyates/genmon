@@ -443,6 +443,9 @@ function TV(v) {
     var sd = /^\s*(\d+) hrs or (\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(v);
     if (sd) return T('{hours} hrs or {date}', {hours: sd[1], date: fmtDateNum(sd[2])});
     if (parseNumericDate(v)) return fmtDateNum(v);
+    /* A rating that is not set: "Unknown kW" */
+    var un = /^Unknown (\S+)$/.exec(v);
+    if (un && _i18nHas('unit|' + un[1])) return T('Unknown', 'value');
     /* Weather: "NW (315 Degrees), 3.6 mph" */
     var wd = /^([NESW]{1,3}) \((\d+(?:\.\d+)?) Degrees\), (\S+ \S+)$/.exec(v);
     if (wd) return T('{direction} ({degrees} Degrees), {speed}', {direction: T(wd[1], 'wind'), degrees: fmtNum(wd[2]), speed: TV(wd[3])});
@@ -458,6 +461,16 @@ function TV(v) {
     /* Monitor: power log size "0.25 MB of 5.00 MB" */
     var mb = /^([\d.]+) MB of ([\d.]+) MB$/.exec(v);
     if (mb) return T('{used} MB of {max} MB', {used: fmtNum(mb[1]), max: fmtNum(mb[2])});
+    /* Monitor, Kohler RDC2: "2026-12-24 21:05:11", "Controller: 12, Cloud: 9",
+       "120 messages, 2 files (/var/log/kohler_rdc_captures)" */
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) return fmtSpaceISO(v);
+    /* Packet Count, Modbus master (genmon) and slave: "M: 4440, S: 4439" */
+    var ms = /^M: (\d+), S: (\d+)$/.exec(v);
+    if (ms) return T('M: {sent}, S: {received}', {sent: ms[1], received: ms[2]});
+    var pc = /^Controller: (\d+), Cloud: (\d+)$/.exec(v);
+    if (pc) return T('Controller: {received}, Cloud: {sent}', {received: pc[1], sent: pc[2]});
+    var cf = /^(\d+) messages, (\d+) files \((.*)\)$/.exec(v);
+    if (cf) return T('{messages} messages, {files} files ({folder})', {messages: cf[1], files: cf[2], folder: cf[3]});
     /* Raspberry Pi throttling: "Has occurred. Undervoltage Detected. " */
     if (/^(?:(?:Has occurred|Throttling Active|ARM frequency capped|Undervoltage Detected)\.\s*)+$/.test(v)) {
       return v.trim().split(/\.\s*/).filter(Boolean).map(function(x) { return T(x + '.'); }).join(' ');
