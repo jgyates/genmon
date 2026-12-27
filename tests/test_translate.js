@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, rowValue: rowValue, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, rowValue: rowValue, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, addonDesc: addonDesc, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -300,6 +300,15 @@ function same(key, v) {
 }
 for (const f of fs.readdirSync(dir)) if (f.endsWith('.json')) same('', JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
 if (!values) { fail++; console.log('FAIL no snapshot values'); }
+// Add-on descriptions: the text and each note genserv adds are looked up apart
+const NOTE = "<br/><font color='red'>1-wire is not enabled but is required</font>";
+m.set('ru', {'Read a sensor': 'Чтение датчика', '1-wire is not enabled but is required': 'Шина 1-wire не включена'});
+eq(m.addonDesc('Read a sensor' + NOTE), "Чтение датчика<br/><font color='red'>Шина 1-wire не включена</font>", 'addonDesc ru with note');
+eq(m.addonDesc('Read a sensor'), 'Чтение датчика', 'addonDesc ru');
+eq(m.addonDesc('Not in the file' + NOTE), "Not in the file<br/><font color='red'>Шина 1-wire не включена</font>", 'addonDesc ru text missing');
+eq(m.addonDesc(''), '', 'addonDesc empty');
+m.set('en', {});
+eq(m.addonDesc('Read a sensor' + NOTE), 'Read a sensor' + NOTE, 'addonDesc en unchanged');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);
