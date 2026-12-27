@@ -896,7 +896,7 @@
             "format": "%02d",
             "type": "int",
             "shiftright" : 24,
-            "bounds_regex": "^([0-1][1-2]|[1-9])$",
+            "bounds_regex": "^(1[0-2]|[1-9])$",
             "title": "Month"
           },
           { 
@@ -977,7 +977,7 @@
           "format": "%02d",
           "type": "int",
           "shiftright" : 40,
-          "bounds_regex": "^([0-1][1-2]|[1-9])$",
+          "bounds_regex": "^(1[0-2]|[1-9])$",
           "title": "Month"
           },
           { 
@@ -1145,7 +1145,7 @@
             "format": "%02d",
             "type": "int",
             "shiftright" : 24,
-            "bounds_regex": "^([0-1][1-2]|[1-9])$",
+            "bounds_regex": "^(1[0-2]|[1-9])$",
             "title": "Month"
           },
           { 

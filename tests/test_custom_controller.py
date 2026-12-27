@@ -30,6 +30,7 @@ import glob
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -390,6 +391,29 @@ class EntryTests(ControllerTestCase):
             if name.endswith(".json"):
                 with open(os.path.join(CONTROLLER_DIR, name)) as f:
                     check(json.load(f), name)
+
+    def test_log_dates_every_month(self):
+        # log entries of every month are shown (October used to be left out)
+        def logs(item):
+            if isinstance(item, list):
+                for i in item:
+                    yield from logs(i)
+            elif isinstance(item, dict):
+                if str(item.get("format", "")).startswith("%s/%s/%s"):
+                    yield item
+                for i in item.values():
+                    yield from logs(i)
+        for name in ["Evolution_Liquid_Cooled.json", "Power_Zone_410.json"]:
+            with open(os.path.join(CONTROLLER_DIR, name)) as f:
+                entries = list(logs(json.load(f)))
+            self.assertEqual(len(entries), 3, name)
+            for entry in entries:
+                month, day = entry["value"][0], entry["value"][1]
+                self.assertEqual((month["title"], day["title"]), ("Month", "Day"))
+                for item, last in [(month, 12), (day, 31)]:
+                    valid = [n for n in range(0, 100) if re.match(item["bounds_regex"], str(n))]
+                    with self.subTest(file=name, entry=entry["title"], item=item["title"]):
+                        self.assertEqual(valid, list(range(1, last + 1)))
 
     def test_list_exec_with_a_missing_item(self):
         # a missing item would shift the others: no value (it used to raise an
