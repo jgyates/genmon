@@ -357,7 +357,7 @@
       "description": "Quiet Exercise (reduced RPM, Hz and Voltage), Normal Exercise, Exercise with Transfer Switch Activated.",
       "display_name": "Exercise Type",
       "type": "list",
-      "value": "normal"
+      "value": "Normal"
      },
      "exercise_warmup": {
       "bounds": "number range:0:30",

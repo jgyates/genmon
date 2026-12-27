@@ -18,7 +18,7 @@ const window = { sessionStorage: {
 // esc() as in the page (it uses the DOM there)
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const m = new Function('window', 'esc', src.slice(a, b) +
-  '\nreturn { T: T, rowValue: rowValue, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, addonDesc: addonDesc, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
+  '\nreturn { T: T, rowValue: rowValue, weatherText: weatherText, TH: TH, TU: TU, TV: TV, fmtUnit: fmtUnit, serverText: serverText, addonDesc: addonDesc, isChoice: isChoice, parseISOLocal: parseISOLocal, parseEnglishDate: parseEnglishDate, fmtDate: fmtDate, fmtDateLong: fmtDateLong, fmtNum: fmtNum, fmtNumIn: fmtNumIn, parseNumericDate: parseNumericDate, parseLogDate: parseLogDate, logMsg: logMsg, logEntry: logEntry, outageEntry: outageEntry, fmtDateNum: fmtDateNum, altDate: function(v) { I18N_ALTDATE = v; }, chartDate: chartDate, monthName: monthName, weekdayName: weekdayName, dayPeriod: dayPeriod, hour12: function(v) { I18N_HOUR12 = v; }, I18nDebug: I18nDebug, set: function(lang, s) { I18N_LANG = lang; I18N = s; } };')(window, esc);
 
 let fail = 0;
 function eq(got, want, what) {
@@ -328,6 +328,12 @@ eq(m.addonDesc('Not in the file' + NOTE), "Not in the file<br/><font color='red'
 eq(m.addonDesc(''), '', 'addonDesc empty');
 m.set('en', {});
 eq(m.addonDesc('Read a sensor' + NOTE), 'Read a sensor' + NOTE, 'addonDesc en unchanged');
+
+// Add-on list settings: the conf file value in any case selects its choice
+eq(['Quiet', 'Normal', 'Transfer'].filter(o => m.isChoice(o, 'normal')).join(), 'Normal', 'isChoice other case');
+eq(['Quiet', 'Normal', 'Transfer'].filter(o => m.isChoice(o, 'Normal')).join(), 'Normal', 'isChoice same case');
+eq(m.isChoice('Quiet', null), false, 'isChoice no value');
+eq(m.isChoice('1', 1), true, 'isChoice number');
 
 console.log(fail ? fail + ' failed' : 'OK');
 process.exit(fail ? 1 : 0);

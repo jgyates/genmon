@@ -194,6 +194,11 @@ function addonDesc(d) {
     return m ? m[1] + T(m[2].trim()) + m[3] : T(part.trim());
   }).join('');
 }
+/** True if a list choice is the saved value. The add-ons ignore upper and lower
+    case, so "normal" in a conf file is the choice "Normal". */
+function isChoice(option, value) {
+  return option.toLowerCase() === String(value).trim().toLowerCase();
+}
 /* ---- Dates and numbers in the page language (Intl) ---- */
 /** The Intl formatter for these options, kept for the next call: making one
     takes far longer than using it, and the Logs page formats hundreds of dates
@@ -6651,7 +6656,7 @@ var Pages = {
         var s = '<select class="form-select" id="'+id+'" data-mod="'+esc(mod)+'" data-pk="'+esc(key)+'">';
         opts.forEach(function(o) {
           o = o.trim();
-          s += '<option value="'+esc(o)+'"'+(o === String(par.value)?' selected':'')+'>'+esc(T(o, 'option'))+'</option>';
+          s += '<option value="'+esc(o)+'"'+(isChoice(o, par.value)?' selected':'')+'>'+esc(T(o, 'option'))+'</option>';
         });
         return s + '</select>';
       }
