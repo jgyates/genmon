@@ -836,6 +836,7 @@
             "title": "Service A Due Date",
             "type":"int",
             "exec": "exec_out = (datetime.date(1970, 1, 1) + datetime.timedelta(days={})).strftime('%m/%d/%Y ')",
+            "month_first": true,
             "default": "Unknown Service Date"
           },
           {
@@ -854,6 +855,7 @@
             "title": "Service B Due Date",
             "type":"int",
             "exec": "exec_out = (datetime.date(1970, 1, 1) + datetime.timedelta(days={})).strftime('%m/%d/%Y ')",
+            "month_first": true,
             "default": "Unknown Service Date"
           },
           {
@@ -864,6 +866,7 @@
             "title": "Inspect Battery Due Date",
             "type":"int",
             "exec": "exec_out = (datetime.date(1970, 1, 1) + datetime.timedelta(days={})).strftime('%m/%d/%Y ')",
+            "month_first": true,
             "default": "Unknown Service Date"
           },
           {
@@ -884,6 +887,7 @@
         "inherit" : true,
         "type": "list",
         "format": "%s/%s/%s %s:%s:%s %s",
+        "month_first": true,
         "title" : "Run Log Entry",
         "value": [ 
           { 
@@ -964,6 +968,7 @@
         "inherit" : true,
         "type": "list",
         "format": "%s/%s/%s %s:%s:%s %s: Alarm Code %s",
+        "month_first": true,
         "title" : "Alarm Log Entry",
         "value": [ 
           { 
@@ -1131,6 +1136,7 @@
         "inherit" : true,
         "type": "list",
         "format": "%s/%s/%s %s:%s:%s %s",
+        "month_first": true,
         "title" : "Service Log Entry",
         "value": [ 
           { 

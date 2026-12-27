@@ -1040,7 +1040,10 @@ class PowerZonePro(GeneratorController):
                 Entry += " Function Code: " + str(functionCode)
                 Entry += " description 1: " + str(description_1)
                 Entry += " description 2: " + str(description_2)
-                Entry += " " + str(month) + "/" + str(date) + "/" + str(year)
+                if self.bAlternateDateFormat:
+                    Entry += " " + str(date) + "/" + str(month) + "/" + str(year)
+                else:
+                    Entry += " " + str(month) + "/" + str(date) + "/" + str(year)
                 Entry += " " + str(hour) + ":" + str(min) + ":" + str(milli)
                 Entry += " " + str(triggerValue)
             if Type == "alarm":

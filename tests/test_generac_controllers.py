@@ -660,6 +660,15 @@ class PowerZoneTests(GeneracTestCase):
         self.assertEqual(self.writes, [("015d", 1, [14, 5]), ("015e", 1, [9, 4]),
                                        ("015f", 1, [11, 18]), ("0160", 1, [26, 0])])
 
+    def test_event_log_date(self):
+        # channel, function code, descriptions, 10:20, ms, March 25 2026, value
+        entry = "0001" "0002" "03" "04" "0a" "14" "0005" "03" "19" "1a" "00" "00000006" "000000"
+        c = self.controller("powerzone")
+        for alternate, date in [(False, " 3/25/26 "), (True, " 25/3/26 ")]:
+            with self.subTest(alternate=alternate):
+                c.bAlternateDateFormat = alternate
+                self.assertIn(date, c.ParseLogEntry(entry, Type="event"))
+
     def test_engine_state(self):
         c = self.controller("powerzone")
         for value, state in [(0, "Engine Stopped, Off"), (1, "Engine Running Manual"),

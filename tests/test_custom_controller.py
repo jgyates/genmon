@@ -350,6 +350,47 @@ class EntryTests(ControllerTestCase):
                                                "exec": "exec_out = int({0}) * 60 + int({1})"})
         self.assertEqual(value, 750)
 
+    def test_month_first(self):
+        # Alternate Date Format puts the day first in a date that starts the text
+        self.c.controllerimport["holding_registers"].update({"0f01": 2, "0f02": 2, "0f03": 2})
+        self.c.Holding.update({"0f01": "0003", "0f02": "0019", "0f03": "07ea"})
+        items = [{"reg": reg, "type": "int", "mask": "ffff", "title": reg} for reg in ["0f01", "0f02", "0f03"]]
+        date = {"type": "list", "title": "Date", "value": items, "separator": "/", "month_first": True}
+        log = {"type": "list", "title": "Log", "value": items, "format": "%s/%s/%s 10:20:30 Stopped",
+               "month_first": True}
+        plain = {"type": "list", "title": "Date", "value": items, "separator": "/"}
+        due = {"type": "int", "reg": "0f01", "mask": "ffff", "title": "Due", "month_first": True,
+               "exec": "exec_out = (datetime.date(2026, 3, 22) + datetime.timedelta(days={})).strftime('%m/%d/%Y ')"}
+        for alternate, texts in [(False, ["3/25/2026", "3/25/2026 10:20:30 Stopped", "3/25/2026", "03/25/2026 "]),
+                                 (True, ["25/3/2026", "25/3/2026 10:20:30 Stopped", "3/25/2026", "25/03/2026 "])]:
+            self.c.bAlternateDateFormat = alternate
+            for entry, text in zip([date, log, plain, due], texts):
+                with self.subTest(alternate=alternate, entry=entry["title"]):
+                    self.assertEqual(self.c.GetDisplayEntry(entry)[1], text)
+        # a value without a date stays as it is
+        self.c.bAlternateDateFormat = True
+        for value in ["Unknown Service Date", None, 5]:
+            self.assertEqual(self.c.ProcessDateOrder({"month_first": True}, value), value)
+
+    def test_dates_are_marked(self):
+        # every date the controller files write month first has "month_first"
+        def check(item, name):
+            if isinstance(item, list):
+                for i in item:
+                    check(i, name)
+            elif isinstance(item, dict):
+                numeric = ("strftime('%m/%d/" in str(item.get("exec", ""))
+                           or str(item.get("format", "")).startswith("%s/%s/%s")
+                           or item.get("separator") == "/")
+                if numeric:
+                    self.assertIs(item.get("month_first"), True, "%s: %s" % (name, item.get("title")))
+                for i in item.values():
+                    check(i, name)
+        for name in sorted(os.listdir(CONTROLLER_DIR)):
+            if name.endswith(".json"):
+                with open(os.path.join(CONTROLLER_DIR, name)) as f:
+                    check(json.load(f), name)
+
     def test_list_exec_with_a_missing_item(self):
         # a missing item would shift the others: no value (it used to raise an
         # error, or could use the wrong values)

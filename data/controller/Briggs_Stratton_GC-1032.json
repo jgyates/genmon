@@ -1201,6 +1201,7 @@
     {
       "type": "list",
       "separator": "/",
+      "month_first": true,
       "title": "Controller Date",
       "value": [
         {
