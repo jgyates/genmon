@@ -1,7 +1,7 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
-## 2.0.7 - unreleased
+## 2.0.7 -2026-12-26
 - First step toward translating the web interface: added Language to Settings (language, default en). Each other choice is a translation file in static/lang (static/lang/<language>.json); Russian is included. In this first step the key/value rows and section headers of the Detailed Status, Maintenance, Outage, Logs, Monitor and About pages are translated. Everything else, and any text without a translation yet, is shown in English. Only what is shown on the page is translated: MQTT, Home Assistant, the logs and the data genmon sends stay in English. The page reloads after the setting is saved (PR #1614)
 - Web interface translation: the Russian translation now covers the status, maintenance, outage, logs and monitor pages of every supported controller, including the Raspberry Pi and weather rows. Translations can now hold values and plural forms (the entry count on the Logs page). For translators: Genmon.i18n.debug(true) in the browser console records the text a page could not translate (Genmon.i18n.missing() and Genmon.i18n.dump() list it), and tests/check_lang.py checks a translation file and lists keys whose English text is no longer used (PR #1617)
 - Service Journal: added a Print button, back from the 1.x web interface. It prints the entries shown (search and sort order applied) as a table with the date, type, engine hours and comment, headed by the site name and generator model (discussion #1619)
