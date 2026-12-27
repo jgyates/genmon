@@ -1953,6 +1953,8 @@ class CustomController(GeneratorController):
             else:
                 self.LogError("Unknown type found in GetDisplayEntry: " + str(entry))
 
+            ReturnValue = self.ProcessDateOrder(entry, ReturnValue)
+
             if not no_units and "units" in entry and ReturnValue != None:
                 units = entry["units"]
                 if units == None:
@@ -1969,6 +1971,15 @@ class CustomController(GeneratorController):
 
         return ReturnTitle, ReturnValue
     
+    # ------------ CustomController:ProcessDateOrder ----------------------------
+    # "month_first": true marks an entry whose text starts with a date written
+    # month/day/year (or month/day). With the setting Alternate Date Format
+    # the day is put first, as the other controllers do
+    def ProcessDateOrder(self, entry, value):
+        if entry.get("month_first") and self.bAlternateDateFormat and isinstance(value, str):
+            return re.sub(r"^(\d{1,2})/(\d{1,2})(?=/|$)", r"\2/\1", value)
+        return value
+
     # ------------ GeneratorController:ProcessRoundModifiers ----------------------
     def ProcessRoundModifiers(self, entry, value):
         try:

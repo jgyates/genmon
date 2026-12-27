@@ -693,6 +693,7 @@
     {
       "type": "list",
       "separator": "/",
+      "month_first": true,
       "title": "Commission Date",
       "value": [
         {
