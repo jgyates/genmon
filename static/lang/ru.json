@@ -33,7 +33,7 @@
     "Current L2": "Ток L2",
     "Output Power (Single Phase)": "Мощность (1 фаза)",
     "Load Imbalance": "Перекос фаз",
-    "Active Rotor Poles (Calculated)": "Активные полюса ротора (расч.)",
+    "Active Rotor Poles (Calculated)": "Число полюсов ротора (расч.)",
     "Ambient Temperature Sensor": "Датчик наружной температуры",
     "Utility Voltage": "Сетевое напряжение",
     "Utility Max Voltage": "Макс. сетевое напряжение",
