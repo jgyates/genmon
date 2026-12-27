@@ -278,6 +278,8 @@ eq(m.TV('Controller: 12, Cloud: 9'), 'Контроллер: 12, облако: 9'
 eq(m.TV('120 messages, 2 files (/var/log/kohler_rdc_captures)'), 'Сообщений: 120, файлов: 2 (/var/log/kohler_rdc_captures)', 'Kohler capture ru');
 eq(m.TV('2026-12-24 21:05:11').slice(0, 10), '24.12.2026', 'last message ru');
 eq(m.TV('180 days'), '180 дн.', 'days ru');
+m.set('ru', {'unit|cubic meters': 'м³', '{date}, Duration: {duration}, Estimated Fuel: {fuel}': '{date}, длительность {duration}, топлива ≈ {fuel}'});
+eq(m.outageEntry('12-26-2026 01:38:38, Duration: 1:07:58, Estimated Fuel: 1.45 cubic meters'), '26.12.2026, 01:38:38, длительность 1:07:58, топлива ≈ 1,45 м³', 'outage log, natural gas in metric');
 m.set('ru', {'Unknown': 'Неизвестно', 'unit|kW': 'кВт'});
 eq(m.TV('Unknown kW'), 'Неизвестно', 'rating not set ru');
 eq(m.TV('Unknown Event'), 'Unknown Event', 'not a unit');

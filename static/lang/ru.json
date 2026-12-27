@@ -1584,6 +1584,7 @@
     "unit|C": "°C",
     "unit|gal": "гал.",
     "unit|cubic feet": "фут³",
+    "unit|cubic meters": "м³",
     "unit|Bar": "бар",
     "unit|cc": "см³",
     "Start Exercise runs the generator in reduced speed (quiet) mode; it is not a timed exercise cycle.": "Кнопка «Тренировка» запускает генератор на пониженных оборотах (тихий режим); это не плановая тренировка по таймеру.",
