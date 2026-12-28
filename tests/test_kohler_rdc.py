@@ -599,6 +599,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(maintenance["Next Exercise"], "February 12, 2025 11:00")
         self.assertEqual(maintenance["Maintenance Period"], "365 days")
         self.assertEqual(maintenance["Total Operation Hours"], "20050.60 h")
+        self.assertEqual(maintenance["Total Run Hours"], "278.10 h")
         self.assertEqual(maintenance["Nominal Frequency"], "60 Hz")
 
     def test_base_status(self):
@@ -617,19 +618,32 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                 maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
                 self.assertEqual(maintenance["Exercise Frequency"], expected)
 
-    def test_missing_register_logged_once(self):
-        # 05f6 (total run hours) is not sent by every firmware and the switch
-        # state is not known: with debug on, each is logged the first time
-        # only, not every time a page is built (that filled the log and the
-        # system health said "Log file is reporting errors")
+    def test_run_hours(self):
+        # 05e2 is the engine runtime in the Kohler app (two testers' apps,
+        # discussion #1161). The app shows no runtime since maintenance, and
+        # 05f6 has not been seen from any controller: the Engine tile showed 0
         controller = self.controller()
         self.assertNotIn("05f6", controller.Holding)
+        self.assertEqual(controller.GetRunHours(), "278.1")
+        maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+        self.assertNotIn("Run Hours Since Maintenance", maintenance)
+        controller.UpdateRegisterList("05e2", "%08x" % 840)
+        self.assertEqual(controller.GetRunHours(), "84.0")
+
+    def test_missing_register_logged_once(self):
+        # a value the controller does not send (here the maintenance period)
+        # and the switch state, which is not known: with debug on, each is
+        # logged the first time only, not every time a page is built (that
+        # filled the log and the system health said "Log file is reporting
+        # errors")
+        controller = self.controller()
+        del controller.Holding["0606"]
         controller.debug = True
         for _ in range(3):
             controller.DisplayStatus(DictOut=True)
             controller.DisplayMaintenance(DictOut=True)
         messages = self.errors.messages
-        self.assertEqual(len([m for m in messages if m.startswith("Holding Register not found: 05f6")]), 1)
+        self.assertEqual(len([m for m in messages if m.startswith("Holding Register not found: 0606")]), 1)
         self.assertEqual(len([m for m in messages if m.startswith("Switch State: Unknown")]), 1)
 
     def test_missing_register_not_logged_without_debug(self):

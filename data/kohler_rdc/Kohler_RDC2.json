@@ -71,7 +71,7 @@
         },
         "05e2": {
             "length": 4,
-            "text": "Run Hours Since Maintenance, h x 10"
+            "text": "Total Run Hours, h x 10 (the engine runtime in the Kohler app)"
         },
         "05ec": {
             "length": 8,
@@ -83,7 +83,7 @@
         },
         "05f6": {
             "length": 4,
-            "text": "Total Run Hours, h x 10"
+            "text": "Unknown hours value, h x 10 (named total run hours in the protocol research; not seen from any controller yet)"
         },
         "0602": {
             "length": 8,
@@ -559,15 +559,6 @@
                     "type": "int",
                     "title": "Maintenance Period",
                     "units": "days"
-                },
-                {
-                    "reg": "05e2",
-                    "mask": "ffffffff",
-                    "type": "float",
-                    "multiplier": 0.1,
-                    "title": "Run Hours Since Maintenance",
-                    "units": "h",
-                    "round": 1
                 }
             ]
         },
@@ -576,7 +567,8 @@
             "container": true,
             "value": [
                 {
-                    "reg": "05f6",
+                    "comment": "the engine runtime in the Kohler app (05e2; two testers' apps agree). The app shows no runtime since maintenance",
+                    "reg": "05e2",
                     "mask": "ffffffff",
                     "type": "float",
                     "multiplier": 0.1,
@@ -625,7 +617,8 @@
         "round": 0
     },
     "run_hours": {
-        "reg": "05f6",
+        "comment": "05e2, the engine runtime in the Kohler app",
+        "reg": "05e2",
         "mask": "ffffffff",
         "type": "float",
         "multiplier": 0.1,
