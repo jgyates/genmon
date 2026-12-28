@@ -33,7 +33,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from addon_fixture import AddOnFixture  # noqa: E402
-from test_addon_mqtt import fake_paho  # noqa: E402
+from test_addon_mqtt import check_failed_connections, fake_paho  # noqa: E402
 
 EVOLUTION = "Evolution 2.0, Air Cooled"
 
@@ -109,7 +109,10 @@ class HomeAssistantTestCase(unittest.TestCase):
             fixture.addon._on_connect(self.client, None, {}, 0)
 
     def poll(self, fixture):
-        """One pass of the polling thread: the states published."""
+        """One pass of the polling thread: the states published. Connects
+        first if the test did not."""
+        if self.client.connected and not fixture.addon.MQTTReady.is_set():
+            self.connect(fixture)
         before = len(self.client.published)
         fixture.run_thread("PollingThread", waits=[False])
         return self.published(before)
@@ -126,13 +129,41 @@ class DiscoveryTests(HomeAssistantTestCase):
 
     def test_connect(self):
         fixture = self.start()
-        self.assertEqual(self.client.calls["connect"][0], ("broker.example", 1883, 60))
+        self.assertEqual(self.client.calls["connect_async"][0], ("broker.example", 1883, 60))
         self.assertEqual(self.client.calls["will_set"][0], ("genmon/status",))
         self.connect(fixture)
         for topic in ["homeassistant/+/generator/+/config", "homeassistant/status",
                       "genmon/+/+/set", "genmon/+/+/command"]:
             self.assertIn(topic, self.client.subscribed)
         self.assertEqual(self.published()["genmon/status"], "online")
+
+    def test_failed_connections_logged_once(self):
+        check_failed_connections(self, self.start(), self.client, "_on_")
+
+    def test_states_changed_while_disconnected(self):
+        fixture = self.start()
+        everything = self.poll(fixture)
+        self.client.connected = False
+        fixture.addon._on_disconnect(self.client, None, 7)
+        changed = json.loads(json.dumps(STATUS))
+        changed["Status"][0]["Engine"][2]["Battery Voltage"] = num(12.2, "V")
+        fixture.state["answers"]["status_num_json"] = json.dumps(changed)
+        self.assertEqual(self.poll(fixture), {})
+        self.client.connected = True
+        # all states, also the ones that did not change
+        published = self.poll(fixture)
+        self.assertEqual({t for t in published if t.endswith("/state")},
+                         {t for t in everything if t.endswith("/state")})
+        self.assertEqual(published["genmon/sensor/battery_voltage/state"], "12.2")
+        self.assertNotIn("genmon/sensor/battery_voltage/state", self.poll(fixture))
+
+    def test_rejected_publish_is_sent_again(self):
+        fixture = self.start()
+        self.connect(fixture)
+        self.client.publish_rc = 1
+        self.assertEqual(self.poll(fixture), {})
+        self.client.publish_rc = 0
+        self.assertIn("genmon/sensor/battery_voltage/state", self.poll(fixture))
 
     def test_sensor(self):
         fixture = self.start()
@@ -503,7 +534,7 @@ class TLSTests(HomeAssistantTestCase):
         context = self.client.calls["tls_set_context"][0][0]
         self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
-        self.assertEqual(self.client.calls["connect"][0], ("broker.example", 8883, 60))
+        self.assertEqual(self.client.calls["connect_async"][0], ("broker.example", 8883, 60))
 
 
 if __name__ == "__main__":

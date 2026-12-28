@@ -102,6 +102,8 @@ class MyGenPush(MySupport):
         self.LastValues = {}
         self.FlushInterval = flush_interval
         self.LastChange = {}
+        # set (by the MQTT thread) to publish every value again
+        self.Republish = threading.Event()
 
         try:
             self.Generator = ClientInterface(host=host, port=port, log=log)
@@ -212,6 +214,10 @@ class MyGenPush(MySupport):
 
         while True:
             try:
+                if self.Republish.is_set():
+                    self.Republish.clear()
+                    self.LastValues.clear()
+                    self.LastChange.clear()
 
                 if not self.UseNumeric and not self.UseNumericObject:
                     statusdata = self.SendCommand("generator: status_json")
@@ -334,10 +340,12 @@ class MyGenPush(MySupport):
                 or LastValue != Value
                 or (time.time() - LastChange) > self.FlushInterval
             ):
+                if self.Callback != None:
+                    # False: not sent, so try again on the next poll
+                    if self.Callback(str(Path), Value) is False:
+                        return
                 self.LastValues[str(Path)] = Value
                 self.LastChange[str(Path)] = time.time()
-                if self.Callback != None:
-                    self.Callback(str(Path), Value)
 
         except Exception as e1:
             self.LogErrorLine("Error in mygenpush:CheckForChanges: " + str(e1))
@@ -386,6 +394,7 @@ class MyMQTT(MyCommon):
             "inf"
         )  # default to infinite flush interval (e.g., never)
         self.debug = False
+        self.ConnectFailLogged = False
 
         try:
             config = MyConfig(
@@ -509,6 +518,7 @@ class MyMQTT(MyCommon):
                 self.MQTTclient.username_pw_set(self.Username, password=self.Password)
 
             self.MQTTclient.on_connect = self.on_connect
+            self.MQTTclient.on_connect_fail = self.on_connect_fail
             self.MQTTclient.on_message = self.on_message
             self.MQTTclient.on_disconnect = self.on_disconnect
 
@@ -553,7 +563,9 @@ class MyMQTT(MyCommon):
             self.LogDebug(
                 "Connecting to " + self.MQTTAddress + ":" + str(self.MQTTPort)
             )
-            self.MQTTclient.connect(self.MQTTAddress, self.MQTTPort, 60)
+            # the connection is made by the thread loop_start starts, which
+            # keeps trying if the broker is not available yet
+            self.MQTTclient.connect_async(self.MQTTAddress, self.MQTTPort, 60)
 
             self.Push = MyGenPush(
                 host=self.MonitorAddress,
@@ -589,10 +601,15 @@ class MyMQTT(MyCommon):
         return ReturnPath
 
     # ------------ MyMQTT::PublishCallback---------------------------------------
-    # Callback to publish data via MQTT
+    # Callback to publish data via MQTT. Returns False if the value was not sent
+    # because the broker is not connected or paho did not accept it. An error in
+    # the value itself does not return False: sending it again would not help.
     def PublishCallback(self, name, value):
 
         try:
+            if not self.MQTTclient.is_connected():
+                return False
+
             FullPath = self.AppendRoot(name)
 
             if self.RemoveSpaces:
@@ -612,16 +629,42 @@ class MyMQTT(MyCommon):
 
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 self.LogDebug("ERROR: MQTT publish failed in PublishCallback")
+                return False
 
         except Exception as e1:
             self.LogErrorLine("Error in MyMQTT:PublishCallback: " + str(e1))
 
+        return True
+
+    # ------------ MyMQTT::LogConnectFail----------------------------------------
+    # paho keeps trying to connect: log the first failure, and the next ones only
+    # if debug is on, so a broker that is down does not fill the log
+    def LogConnectFail(self, reason):
+
+        message = "Unable to connect to %s:%s, will keep trying: %s" % (
+            self.MQTTAddress, str(self.MQTTPort), str(reason))
+        if self.ConnectFailLogged:
+            self.LogDebug(message)
+        else:
+            self.ConnectFailLogged = True
+            self.LogError(message)
+
+    # ------------ MyMQTT::on_connect_fail---------------------------------------
+    # The callback for when the broker can not be reached. paho calls it while it
+    # handles the exception, so the reason is available here.
+    def on_connect_fail(self, client, userdata):
+
+        self.LogConnectFail(sys.exc_info()[1] or "connection failed")
+
     # ------------ MyMQTT::on_disconnect-----------------------------------------
     def on_disconnect(self, client, userdata, rc=0):
 
-        self.LogInfo(
-            "Disconnected from " + self.MQTTAddress + " result code: " + str(rc)
-        )
+        message = "Disconnected from " + self.MQTTAddress + " result code: " + str(rc)
+        if self.ConnectFailLogged:
+            # the broker refused the connection, on_connect logged it
+            self.LogDebug(message)
+        else:
+            self.LogInfo(message)
         # not needed
         #self.MQTTclient.publish(self.LastWillTopic, payload="Offline", retain=True) 
 
@@ -631,9 +674,9 @@ class MyMQTT(MyCommon):
 
         try:
             if rc != 0:
-                self.LogError(
-                    "Error connecting to MQTT server: return code: " + str(rc)
-                )
+                self.LogConnectFail("return code: " + str(rc))
+                return
+            self.ConnectFailLogged = False
             self.LogInfo(
                 "Connected to " + self.MQTTAddress + " result code: " + str(rc)
             )
@@ -651,6 +694,9 @@ class MyMQTT(MyCommon):
             else:
                 # only commands (not every value this add-on publishes)
                 self.MQTTclient.subscribe(FullPath + "/command")
+
+            # values that changed while disconnected were not sent
+            self.Push.Republish.set()
 
             # Setup Last Will value
             result = self.MQTTclient.publish(self.LastWillTopic, payload="Online", retain=True)

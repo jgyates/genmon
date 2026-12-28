@@ -48,6 +48,7 @@ def fake_paho():
         def __init__(self, callback_api_version=None, client_id=None):
             self.client_id = client_id
             self.published, self.subscribed, self.calls = [], [], {}
+            self.connected, self.publish_rc = True, 0
             Client.instances.append(self)
 
         def __getattr__(self, name):
@@ -59,9 +60,15 @@ def fake_paho():
                 self.calls[name] = (args, kwargs)
             return record
 
+        def is_connected(self):
+            return self.connected
+
         def publish(self, topic, payload=None, qos=0, retain=False):
-            self.published.append((topic, payload, retain))
-            return types.SimpleNamespace(rc=0)
+            # like paho: a message is lost if the client is not connected
+            rc = self.publish_rc if self.connected else 4
+            if rc == 0:
+                self.published.append((topic, payload, retain))
+            return types.SimpleNamespace(rc=rc)
 
         def subscribe(self, topic):
             self.subscribed.append(topic)
@@ -79,6 +86,43 @@ STATUS = {"Status": [{"Engine": [{"Engine State": "Running"}, {"Battery Voltage"
 MAINT = {"Maintenance": [{"Model": "Test"}, {"Service": [{"Next Service": "Jan 1"}]}]}
 OUTAGE = {"Outage": [{"System In Outage": "No"}]}
 MONITOR = {"Monitor": [{"Generator Monitor Stats": [{"Monitor Health": "OK"}]}]}
+
+
+def check_failed_connections(test, fixture, client, prefix):
+    """The first failed connection is logged, the next ones only with debug.
+    prefix: of the names of the add-on's callbacks."""
+    addon = fixture.addon
+    connect, disconnect = getattr(addon, prefix + "connect"), getattr(addon, prefix + "disconnect")
+
+    def fail():
+        try:
+            raise ConnectionRefusedError("refused")
+        except OSError:
+            client.on_connect_fail(client, None)
+
+    def logged(*steps):
+        with mock.patch.object(addon, "log") as log:
+            for step in steps:
+                step()
+            return [call[0][0] for call in log.error.call_args_list]
+
+    def refused():
+        # e.g. a wrong password: paho then also calls on_disconnect
+        connect(client, None, {}, 5)
+        disconnect(client, None, 5)
+
+    messages = logged(fail, fail, refused)
+    test.assertEqual(len(messages), 1, messages)
+    test.assertIn("broker.example:1883", messages[0])
+    test.assertIn("refused", messages[0])
+    test.assertEqual(client.subscribed, [])
+    addon.debug = True
+    test.assertEqual(len(logged(fail)), 1)
+    addon.debug = False
+    # a new outage after a connection is logged again
+    with mock.patch.object(fixture.module.time, "sleep"):
+        connect(client, None, {}, 0)
+    test.assertEqual(len(logged(lambda: disconnect(client, None, 7), fail, fail)), 2)
 
 
 class MQTTTestCase(unittest.TestCase):
@@ -189,7 +233,7 @@ class ConnectionTests(MQTTTestCase):
 
     def test_connect(self):
         self.start(username="me", password="pw", mqtt_port="1884")
-        self.assertEqual(self.client.calls["connect"][0], ("broker.example", 1884, 60))
+        self.assertEqual(self.client.calls["connect_async"][0], ("broker.example", 1884, 60))
         self.assertEqual(self.client.calls["username_pw_set"], (("me",), {"password": "pw"}))
         # broker shows the add-on offline if it stops
         self.assertEqual(self.client.calls["will_set"],
@@ -204,6 +248,42 @@ class ConnectionTests(MQTTTestCase):
         # it published)
         self.assertEqual(self.client.subscribed, ["home/generator/command"])
         self.assertIn(("home/generator/client_status", "Online", True), self.client.published)
+
+    def test_values_changed_while_disconnected(self):
+        fixture = self.start()
+        everything = self.poll(fixture)
+        self.client.connected = False
+        changed = json.loads(json.dumps(STATUS))
+        changed["Status"][0]["Engine"][0]["Engine State"] = "Stopped"
+        fixture.state["answers"]["status_json"] = json.dumps(changed)
+        self.assertEqual(self.poll(fixture), {})
+        self.client.connected = True
+        fixture.addon.on_connect(self.client, None, {}, 0)
+        # all values, also the ones that did not change
+        published = self.poll(fixture)
+        self.assertEqual(set(published), set(everything))
+        self.assertEqual(published["generator/Status/Engine/Engine State"], "Stopped")
+        self.assertEqual(self.poll(fixture), {})
+
+    def test_rejected_publish_is_sent_again(self):
+        fixture = self.start()
+        self.client.publish_rc = 1
+        self.assertEqual(self.poll(fixture), {})
+        self.client.publish_rc = 0
+        self.assertIn("generator/Status/Engine/Engine State", self.poll(fixture))
+
+    def test_value_with_an_error_is_not_repeated(self):
+        # it would log an error on every poll
+        fixture = self.start()
+        with mock.patch.object(self.client, "publish", side_effect=ValueError("bad")) as publish:
+            self.poll(fixture)
+            count = publish.call_count
+            self.assertGreater(count, 0)
+            self.poll(fixture)
+            self.assertEqual(publish.call_count, count)
+
+    def test_failed_connections_logged_once(self):
+        check_failed_connections(self, self.start(), self.client, "on_")
 
     def test_on_connect_debug(self):
         # debug: everything under the root, to see what the broker received
@@ -267,7 +347,7 @@ class TLSTests(MQTTTestCase):
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
         # the default port is changed to the MQTT TLS port
-        self.assertEqual(self.client.calls["connect"][0][1], 8883)
+        self.assertEqual(self.client.calls["connect_async"][0][1], 8883)
 
     def test_tls_version_and_optional_certificate(self):
         self.start_tls(tls_version="1.2", cert_reqs="Optional")
@@ -283,12 +363,12 @@ class TLSTests(MQTTTestCase):
 
     def test_tls_port_set_by_user(self):
         self.start_tls(mqtt_port="9883")
-        self.assertEqual(self.client.calls["connect"][0][1], 9883)
+        self.assertEqual(self.client.calls["connect_async"][0][1], 9883)
 
     def test_no_ca_file_no_tls(self):
         self.start()
         self.assertNotIn("tls_set_context", self.client.calls)
-        self.assertEqual(self.client.calls["connect"][0][1], 1883)
+        self.assertEqual(self.client.calls["connect_async"][0][1], 1883)
 
 
 # -------------------------------------------------------------------------------
@@ -330,6 +410,11 @@ class MQTTInTests(unittest.TestCase):
              "exclude_gauge": True, "from": "genmqttin", "strict": False}]])
         fixture.addon.on_connect(self.client, None, {}, 0)
         self.assertEqual(self.client.subscribed, ["home/temp", "home/fuel"])
+
+    def test_connection(self):
+        fixture = self.start([("home/temp", "temperature", "Engine Temp", "F", "100", "250")])
+        self.assertEqual(self.client.calls["connect_async"][0], ("broker.example", 1883, 60))
+        check_failed_connections(self, fixture, self.client, "on_")
 
     def test_sensor_value(self):
         fixture = self.start([("home/temp", "temperature", "Engine Temp", "F", "100", "250")])

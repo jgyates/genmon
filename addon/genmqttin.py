@@ -82,6 +82,7 @@ class MyMQTT(MyCommon):
         self.TopicRoot = None
         self.AccessLock = threading.Lock()
         self.debug = False
+        self.ConnectFailLogged = False
         self.MaxTopicsSupported = 4
         self.LastValues = {}
 
@@ -259,10 +260,13 @@ class MyMQTT(MyCommon):
                 self.MQTTclient = mqtt.Client(client_id=self.ClientID)
                 self.LogDebug("Using legacy API")
 
+            self.MQTTclient.reconnect_delay_set(min_delay=1, max_delay=120)
+
             if self.Username != None and len(self.Username) and self.Password != None:
                 self.MQTTclient.username_pw_set(self.Username, password=self.Password)
 
             self.MQTTclient.on_connect = self.on_connect
+            self.MQTTclient.on_connect_fail = self.on_connect_fail
             self.MQTTclient.on_message = self.on_message
             self.MQTTclient.on_disconnect = self.on_disconnect
             self.MQTTclient.on_subscribe = self.on_subscribe
@@ -301,7 +305,9 @@ class MyMQTT(MyCommon):
             self.MQTTclient.will_set(self.LastWillTopic, payload="Offline", qos=0, retain=True)
             # connect
             self.LogDebug("Connecting to " + self.MQTTAddress + ":" + str(self.MQTTPort))
-            self.MQTTclient.connect(self.MQTTAddress, self.MQTTPort, 60)
+            # the connection is made by the thread loop_start starts, which
+            # keeps trying if the broker is not available yet
+            self.MQTTclient.connect_async(self.MQTTAddress, self.MQTTPort, 60)
 
             signal.signal(signal.SIGTERM, self.SignalClose)
             signal.signal(signal.SIGINT, self.SignalClose)
@@ -366,10 +372,35 @@ class MyMQTT(MyCommon):
             ReturnPath = str(name)
         return ReturnPath
 
+    # ------------ MyMQTT::LogConnectFail----------------------------------------
+    # paho keeps trying to connect: log the first failure, and the next ones only
+    # if debug is on, so a broker that is down does not fill the log
+    def LogConnectFail(self, reason):
+
+        message = "Unable to connect to %s:%s, will keep trying: %s" % (
+            self.MQTTAddress, str(self.MQTTPort), str(reason))
+        if self.ConnectFailLogged:
+            self.LogDebug(message)
+        else:
+            self.ConnectFailLogged = True
+            self.LogError(message)
+
+    # ------------ MyMQTT::on_connect_fail---------------------------------------
+    # The callback for when the broker can not be reached. paho calls it while it
+    # handles the exception, so the reason is available here.
+    def on_connect_fail(self, client, userdata):
+
+        self.LogConnectFail(sys.exc_info()[1] or "connection failed")
+
     # ------------ MyMQTT::on_disconnect-----------------------------------------
     def on_disconnect(self, client, userdata, rc=0):
 
-        self.LogInfo("Disconnected from " + self.MQTTAddress + " result code: " + str(rc))
+        message = "Disconnected from " + self.MQTTAddress + " result code: " + str(rc)
+        if self.ConnectFailLogged:
+            # the broker refused the connection, on_connect logged it
+            self.LogDebug(message)
+        else:
+            self.LogInfo(message)
         self.MQTTclient.publish(self.LastWillTopic, payload="Offline", retain=True)
 
     # ------------ MyMQTT::on_connect--------------------------------------------
@@ -378,7 +409,9 @@ class MyMQTT(MyCommon):
 
         try:
             if rc != 0:
-                self.LogError("Error connecting to MQTT server: return code: " + str(rc))
+                self.LogConnectFail("return code: " + str(rc))
+                return
+            self.ConnectFailLogged = False
             self.LogInfo("Connected to " + self.MQTTAddress + " result code: " + str(rc))
 
             # Subscribing in on_connect() means that if we lose the connection and

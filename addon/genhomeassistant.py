@@ -775,6 +775,9 @@ class MyHomeAssistant(MySupport):
         # Runtime state
         self.AccessLock = threading.Lock()
         self.LastValues = {}
+        self.MQTTReady = threading.Event()  # Set when connected and discovery is published
+        self.Republish = threading.Event()  # Set to publish every state again
+        self.ConnectFailLogged = False  # True after a failed connection was logged
         self.StartInfo = {}
         self.ControllerType = "unknown"
         self.EnhancedExerciseMode = False  # True if BiWeekly/Monthly supported
@@ -1316,10 +1319,13 @@ class MyHomeAssistant(MySupport):
             self.MQTTclient = mqtt.Client(client_id=self.ClientID)
             self.LogDebug("Using legacy API")
 
+        self.MQTTclient.reconnect_delay_set(min_delay=1, max_delay=120)
+
         if self.Username and self.Password:
             self.MQTTclient.username_pw_set(self.Username, password=self.Password)
 
         self.MQTTclient.on_connect = self._on_connect
+        self.MQTTclient.on_connect_fail = self._on_connect_fail
         self.MQTTclient.on_message = self._on_message
         self.MQTTclient.on_disconnect = self._on_disconnect
 
@@ -1347,16 +1353,40 @@ class MyHomeAssistant(MySupport):
         self.MQTTclient.will_set(availability_topic, payload="offline", qos=1, retain=True)
 
         self.LogDebug(f"Connecting to MQTT broker: {self.MQTTAddress}:{self.MQTTPort}")
-        self.MQTTclient.connect(self.MQTTAddress, self.MQTTPort, 60)
+        # The connection is made by the thread loop_start starts, which keeps
+        # trying if the broker is not available yet
+        self.MQTTclient.connect_async(self.MQTTAddress, self.MQTTPort, 60)
+
+    # --------------------------------------------------------------------------
+    def _log_connect_fail(self, reason):
+        """Log the first failed connection, and the next ones only if debug is
+        on: paho keeps trying, and a broker that is down would fill the log"""
+
+        message = f"Unable to connect to MQTT broker {self.MQTTAddress}:{self.MQTTPort}, will keep trying: {reason}"
+        if self.ConnectFailLogged:
+            self.LogDebug(message)
+        else:
+            self.ConnectFailLogged = True
+            self.LogError(message)
+
+    # --------------------------------------------------------------------------
+    def _on_connect_fail(self, client, userdata):
+        """MQTT callback for when the broker can not be reached. paho calls it
+        while it handles the exception, so the reason is available here."""
+
+        self._log_connect_fail(sys.exc_info()[1] or "connection failed")
 
     # --------------------------------------------------------------------------
     def _on_connect(self, client, userdata, flags, rc):
         """MQTT connection callback"""
 
+        self.MQTTReady.clear()
+
         if rc != 0:
-            self.LogError(f"Error connecting to MQTT broker, return code: {rc}")
+            self._log_connect_fail(f"return code: {rc}")
             return
 
+        self.ConnectFailLogged = False
         self.LogInfo(f"Connected to MQTT broker: {self.MQTTAddress}")
 
         # Reset cleanup state on new connection
@@ -1396,11 +1426,22 @@ class MyHomeAssistant(MySupport):
         # Publish discovery messages (cleanup happens after publishing)
         self._publish_discovery()
 
+        # States that changed while disconnected were not sent: the polling
+        # thread publishes all of them again
+        self.Republish.set()
+        self.MQTTReady.set()
+
     # --------------------------------------------------------------------------
     def _on_disconnect(self, client, userdata, rc):
         """MQTT disconnection callback"""
 
-        self.LogInfo(f"Disconnected from MQTT broker, return code: {rc}")
+        message = f"Disconnected from MQTT broker, return code: {rc}"
+        if self.ConnectFailLogged:
+            # the broker refused the connection, _on_connect logged it
+            self.LogDebug(message)
+        else:
+            self.LogInfo(message)
+        self.MQTTReady.clear()
         self.EntitiesPublished = False
         self.DiscoverySubscribed = False
 
@@ -2415,6 +2456,13 @@ class MyHomeAssistant(MySupport):
                     self.LogDebug("Polling thread exiting (WaitForExit returned True)")
                     return
 
+                # Nothing can be published until the broker is connected
+                if not self.MQTTReady.is_set():
+                    continue
+                if self.Republish.is_set():
+                    self.Republish.clear()
+                    self.LastValues.clear()
+
                 # Get all data from genmon
                 if self.UseNumeric:
                     status_data = self._send_command("generator: status_num_json")
@@ -2478,7 +2526,7 @@ class MyHomeAssistant(MySupport):
                 if self.WaitForExit("DiscoveryThread", float(self.DiscoveryInterval)):
                     return
 
-                if self.EntitiesPublished:
+                if self.MQTTReady.is_set():
                     self.LogDebug("Republishing discovery messages (periodic)")
                     self._publish_discovery()
 
@@ -3088,7 +3136,8 @@ class MyHomeAssistant(MySupport):
     def _publish_state(self, entity_type, entity_id, value, track_change=True):
         """Publish state update to MQTT.
 
-        Returns True if value was published (changed), False if skipped (unchanged).
+        Returns True if value was published (changed), False if skipped
+        (unchanged) or not sent (it is sent again on the next poll).
         """
 
         try:
@@ -3097,9 +3146,12 @@ class MyHomeAssistant(MySupport):
             if state_key in self.LastValues and self.LastValues[state_key] == value:
                 return False  # No change
 
-            self.LastValues[state_key] = value
             state_topic = f"{self.BaseTopic}/{entity_type}/{entity_id}/state"
-            self.MQTTclient.publish(state_topic, value, retain=True)
+            result = self.MQTTclient.publish(state_topic, value, retain=True)
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                self.LogDebug(f"MQTT publish failed: {state_key}, return code: {result.rc}")
+                return False
+            self.LastValues[state_key] = value
             return True
 
         except Exception as e1:
