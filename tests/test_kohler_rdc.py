@@ -570,10 +570,23 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(status["HVAC A"], "Connected")
         self.assertEqual(status["Generator Time"], "Friday February 07, 2025 22:57:08")
         self.assertNotIn("Switch State", status)  # not known
-        self.assertNotIn("Engine Temperature", status)  # -20: engine stopped
+        self.assertNotIn("Engine Temperature", status)
         self.assertEqual(controller.GetBaseStatus(), "READY")
         self.assertEqual(controller.GetDateTime(), "Friday February 07, 2025 22:57:08")
         self.assertFalse(controller.SystemInAlarm())
+
+    def test_no_engine_temperature(self):
+        # 0656 is -20 when stopped and was 365 nine seconds into an exercise on
+        # an air-cooled 26 RCA-A, which has no coolant sensor (the Kohler app
+        # shows none): it is not shown as Engine Temperature (discussion #1161)
+        controller = self.controller()
+        for value in [-20, 0, 365]:
+            with self.subTest(value=value):
+                controller.UpdateRegisterList("0656", "%08x" % (value & 0xFFFFFFFF))
+                status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+                self.assertNotIn("Engine Temperature", status)
+                self.assertIn("Lube Oil Temperature", status)
+        self.assertIn("0656", controller.Holding)  # still on the register page
 
     def test_temperatures_below_zero(self):
         # signed 32 bit values in degrees C (issue #1647)

@@ -95,7 +95,7 @@
         },
         "0656": {
             "length": 4,
-            "text": "Engine Temperature, F (-20 when stopped)"
+            "text": "Unknown, -20 when stopped and 365 nine seconds into an exercise: not a temperature on air-cooled sets, which have no coolant sensor"
         },
         "0657": {
             "length": 4,
@@ -295,16 +295,6 @@
                     "units": "C",
                     "temperature": "celsius",
                     "signed32": true
-                },
-                {
-                    "reg": "0656",
-                    "mask": "ffffffff",
-                    "type": "int",
-                    "title": "Engine Temperature",
-                    "units": "F",
-                    "temperature": "fahrenheit",
-                    "signed32": true,
-                    "bounds_regex": "^(?!-20$)-?[0-9]+$"
                 },
                 {
                     "reg": "0661",
