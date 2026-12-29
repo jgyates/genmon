@@ -126,6 +126,8 @@ class GeneratorController(MySupport):
         self.FuelMonth = None
         self.RunHoursMonth = None
         self.TileList = []  # Tile list for GUI
+        # place of the WiFi tile in TileList while there is no WiFi signal yet
+        self.WiFiTilePending = None
         self.TankData = None
         self.FuelLevelOK = None  # used in mynotify.py
         self.debug = False
@@ -2899,25 +2901,13 @@ class GeneratorController(MySupport):
                     self.LogErrorLine("Error in SetupCommonTiles: sensor_bounds: " + str(e1))
                 
             # wifi signal strength
-            units = "dBm"
-            type = "wifi"
-
-            if self.bWifiIsPercent:
-                units = "%"
-                type = "wifipercent"
-
+            self.WiFiTilePending = None
             if self.bUseLinuxWifiSignalGauge and self.Platform != None:
-                signal = self.Platform.GetWiFiSignalStrength()
-                if signal != 0:
-                    Tile = MyTile(
-                        self.log,
-                        title="WiFi Signal",
-                        units=units,
-                        type=type,
-                        callback=self.Platform.GetWiFiSignalStrength,
-                        callbackparameters=(True,False,self.bWifiIsPercent),
-                    )
-                    self.TileList.append(Tile)
+                if self.Platform.GetWiFiSignalStrength() != 0:
+                    self.TileList.append(self.CreateWiFiTile())
+                else:
+                    # no signal (yet): CheckWiFiTile adds the tile later
+                    self.WiFiTilePending = len(self.TileList)
 
             powergraphdefined = False
             for tile in self.TileList:
@@ -2940,6 +2930,38 @@ class GeneratorController(MySupport):
 
         except Exception as e1:
             self.LogErrorLine("Error in SetupCommonTiles: " + str(e1))
+
+    # ----------  GeneratorController::CreateWiFiTile----------------------------
+    def CreateWiFiTile(self):
+
+        return MyTile(
+            self.log,
+            title="WiFi Signal",
+            units="%" if self.bWifiIsPercent else "dBm",
+            type="wifipercent" if self.bWifiIsPercent else "wifi",
+            callback=self.Platform.GetWiFiSignalStrength,
+            callbackparameters=(True, False, self.bWifiIsPercent),
+        )
+
+    # ----------  GeneratorController::CheckWiFiTile-----------------------------
+    # add the WiFi tile if there was no signal when the tiles were set up, e.g.
+    # genmon started before WiFi was connected
+    def CheckWiFiTile(self):
+
+        try:
+            if self.WiFiTilePending is None or self.Platform.GetWiFiSignalStrength() == 0:
+                return
+            with self.ExternalDataLock:
+                # SetupTiles may have run in the meantime
+                if self.WiFiTilePending is None:
+                    return
+                # a new list, as other threads may be reading the current one
+                Tiles = list(self.TileList)
+                Tiles.insert(self.WiFiTilePending, self.CreateWiFiTile())
+                self.TileList = Tiles
+                self.WiFiTilePending = None
+        except Exception as e1:
+            self.LogErrorLine("Error in CheckWiFiTile: " + str(e1))
 
     # ----------  GeneratorController::MaintenanceHouseKeepingThread------------
     def MaintenanceHouseKeepingThread(self):
@@ -2978,8 +3000,11 @@ class GeneratorController(MySupport):
                         self.HoursFuelRemainingCurrentLoad = self.GetRemainingFuelTime(
                             ReturnFloat=True, Actual=True
                         )
-                    if self.WaitForExit("MaintenanceHouseKeepingThread", 60 * 10):  #
-                        return
+                    # the values above every 10 minutes, the WiFi tile every minute
+                    for _ in range(10):
+                        self.CheckWiFiTile()
+                        if self.WaitForExit("MaintenanceHouseKeepingThread", 60):
+                            return
                 except Exception as e1:
                      self.LogErrorLine("Error in MaintenanceHouseKeepingThread: " + str(e1))
     

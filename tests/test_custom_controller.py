@@ -483,6 +483,42 @@ class GaugeTests(ControllerTestCase):
         for gauge in gauges[1:]:
             self.assertIn(gauge["title"], titles)
 
+    def test_wifi_tile_added_later(self):
+        # no WiFi signal when the tiles are set up (genmon started before WiFi
+        # was connected): the tile is added once there is one (discussion #1657)
+        controller = self.controller("Power_Zone_410.json", byte="01")
+        controller.bUseLinuxWifiSignalGauge = True
+        controller.UseExternalCTData = True
+        controller.Platform = mock.Mock()
+        signal = controller.Platform.GetWiFiSignalStrength
+
+        def titles():
+            return [tile.Title for tile in controller.TileList]
+
+        signal.return_value = -50
+        controller.SetupTiles()
+        expected = titles()
+        self.assertEqual(expected.count("WiFi Signal"), 1)
+
+        signal.return_value = 0
+        controller.SetupTiles()
+        controller.CheckWiFiTile()
+        self.assertNotIn("WiFi Signal", titles())
+
+        signal.return_value = -50
+        before = controller.TileList
+        controller.CheckWiFiTile()
+        self.assertEqual(titles(), expected)  # in its usual place
+        self.assertIsNot(controller.TileList, before)
+        controller.CheckWiFiTile()  # only once
+        self.assertEqual(titles(), expected)
+
+        # turned off in the settings: never added
+        controller.bUseLinuxWifiSignalGauge = False
+        controller.SetupTiles()
+        controller.CheckWiFiTile()
+        self.assertNotIn("WiFi Signal", titles())
+
     def test_rated_volts_zero_float(self):
         # Basler reads the rated volts as an IEEE 754 float: 0.0 is the 480 V
         # default, as an int 0 (it was 0 V, the current gauge divided by zero)
