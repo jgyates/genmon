@@ -121,6 +121,7 @@ class SupportInfoTests(unittest.TestCase):
         monitor.bDisablePlatformStats = True
         monitor.Controller = mock.Mock()
         monitor.Controller.GetCommStatus.return_value = {}
+        monitor.Controller.GetSupportFiles.return_value = []
         monitor.GetStartInfo = mock.Mock(return_value={})
         monitor.GetSupportData = mock.Mock(return_value="{}")
         monitor.GetLogFileNames = mock.Mock(return_value=["/logs/genmon.log"])
@@ -144,6 +145,19 @@ class SupportInfoTests(unittest.TestCase):
         (title, _body), kwargs = monitor.MessagePipe.SendMessage.call_args
         self.assertEqual(title, "Generator Monitor Log File Submission")
         self.assertEqual(kwargs["files"], ["/logs/genmon.log"])
+
+    def test_logs_with_controller_files(self):
+        # the controller's own files (the Kohler RDC2's capture zip) are
+        # attached to Send Logs, not to Send Registers
+        monitor = self.monitor()
+        monitor.Controller.GetSupportFiles.return_value = ["/logs/kohler_rdc_captures.zip"]
+        monitor.SendSupportInfo(SendLogs=True)
+        _args, kwargs = monitor.MessagePipe.SendMessage.call_args
+        self.assertEqual(kwargs["files"], ["/logs/genmon.log", "/logs/kohler_rdc_captures.zip"])
+        monitor.SendSupportInfo(SendLogs=False)
+        _args, kwargs = monitor.MessagePipe.SendMessage.call_args
+        self.assertIsNone(kwargs["files"])
+        monitor.Controller.GetSupportFiles.assert_called_once_with()
 
     def test_code_hash_in_email(self):
         # the git commit of the running code is in the start info, so in the

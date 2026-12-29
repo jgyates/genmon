@@ -41,6 +41,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from unittest import mock
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +57,7 @@ import genmonlib.kohler_rdc_protocol as protocol_module  # noqa: E402
 import rdcsim  # noqa: E402
 from genmonlib import kohler_rdc_wire as wire  # noqa: E402
 from genmonlib.kohler_rdc import KohlerRDC  # noqa: E402
+from genmonlib.kohler_rdc_capture import CaptureRecorder  # noqa: E402
 from genmonlib.kohler_rdc_protocol import KohlerRDCProtocol  # noqa: E402
 from genmonlib.myconfig import MyConfig  # noqa: E402
 
@@ -681,6 +683,25 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         controller.DisplayMaintenance(DictOut=True)
         self.assertEqual([m for m in self.errors.messages
                           if "Register not found" in m or m.startswith("Switch State")], [])
+
+    def test_support_files(self):
+        # Send Logs attaches the newest captures as one zip in the log folder,
+        # only if captures are recorded
+        controller = self.controller()
+        self.assertIsNone(controller.Protocol.Recorder)  # captures off
+        self.assertEqual(controller.GetSupportFiles(), [])
+
+        controller.Protocol.Recorder = CaptureRecorder(
+            os.path.join(self.folder, protocol_module.CAPTURE_FOLDER))
+        self.addCleanup(controller.Protocol.Recorder.close)
+        self.assertEqual(controller.GetSupportFiles(), [])  # nothing recorded yet
+        controller.Protocol.Recorder.start_session(None)
+        for message in rdc_messages(STANDBY_CAPTURE)[:5]:
+            controller.Protocol.Recorder.add(wire.FROM_RDC, message.raw, message)
+        files = controller.GetSupportFiles()
+        self.assertEqual(files, [os.path.join(self.folder, "kohler_rdc_captures.zip")])
+        with zipfile.ZipFile(files[0]) as zip_file:
+            self.assertEqual(len(zip_file.namelist()), 1)
 
     def test_unloaded_full_speed_exercise(self):
         # values a 26 RCA-A sent during its scheduled exercise

@@ -787,7 +787,9 @@ class Monitor(MySupport):
             msgbody += "\n" + self.GetSupportData() + "\n"
             msgtitle = "Generator Monitor Log File Submission"
             if SendLogs == True:
-                LogList = self.GetLogFileNames()
+                LogList = self.GetLogFileNames() or []
+                # the controller's own files (the Kohler RDC2's captures)
+                LogList += self.Controller.GetSupportFiles()
             else:
                 msgtitle = "Generator Monitor Register Submission"
                 LogList = None

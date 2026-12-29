@@ -34,12 +34,18 @@ import json
 import os
 import threading
 import time
+import zipfile
+import zlib
 
 from genmonlib import kohler_rdc_wire as wire
 
 FORMAT = "kohler_rdc_capture"
 VERSION = 1
 FILE_PREFIX = "kohler_rdc_"
+# Send Logs attaches the newest capture files as one zip of at most this size
+# (the email is about a third larger, and some mail servers refuse 10 MB)
+SUPPORT_ZIP_NAME = "kohler_rdc_captures.zip"
+SUPPORT_ZIP_MAX_BYTES = 5 * 1024 * 1024
 
 # text values that identify the generator or its owner
 PRIVATE_TEXT_PARAMS = {
@@ -191,6 +197,53 @@ def header_lines(comment, handshake):
 FOOTER = "\n ]\n}\n"
 
 
+# ---------- complete_capture ----------------------------------------------------
+# the text of a capture file that was not closed (genmon stopped, the power
+# failed or the file is still being recorded) made a complete capture: a
+# message line left half written is cut and the footer added
+def complete_capture(data):
+    if data.endswith(b"}\n"):
+        return data
+    start = data.find(b'"Messages": [')
+    if start < 0:
+        return data
+    start += len(b'"Messages": [')
+    cut = data.rfind(b"]")
+    cut = start if cut <= start else cut + 1
+    return data[:cut] + FOOTER.encode()
+
+
+# ---------- zip_capture_files ---------------------------------------------------
+# writes the newest of the capture files (paths) to one zip at zip_path, as
+# many as fit in max_bytes (the newest always). open_path: the file being
+# recorded, read up to open_size (what was flushed). Returns zip_path, or None
+# if there is no file. The zip is written under another name first, so an
+# email still sending the zip before is not changed.
+def zip_capture_files(paths, zip_path, max_bytes=SUPPORT_ZIP_MAX_BYTES,
+                      open_path=None, open_size=None):
+    chosen, total = [], 0
+    for path in sorted(paths, reverse=True):
+        try:
+            with open(path, "rb") as f:
+                data = f.read(open_size) if path == open_path else f.read()
+        except OSError:
+            continue  # removed as the oldest since listed
+        data = complete_capture(data)
+        size = len(zlib.compress(data))
+        if chosen and total + size > max_bytes:
+            break
+        chosen.append((path, data))
+        total += size
+    if not chosen:
+        return None
+    temp_path = zip_path + ".tmp"
+    with zipfile.ZipFile(temp_path, "w", zipfile.ZIP_DEFLATED) as zip_file:
+        for path, data in reversed(chosen):
+            zip_file.writestr(os.path.basename(path), data)
+    os.replace(temp_path, zip_path)
+    return zip_path
+
+
 # ---------- message_line --------------------------------------------------------
 def message_line(seconds, direction, frame):
     return "  " + json.dumps([round(seconds, 3), direction, binascii.hexlify(frame).decode()])
@@ -261,17 +314,10 @@ class CaptureRecorder(object):
                 if end.endswith(b"}\n"):
                     continue
                 with open(path, "rb+") as f:
-                    data = f.read()
-                    # cut a message line left half written
-                    cut = data.rfind(b"]")
-                    header_end = data.find(b'"Messages": [')
-                    if cut <= header_end + len(b'"Messages": ['):
-                        cut = header_end + len(b'"Messages": [')
-                    else:
-                        cut += 1
-                    f.seek(cut)
+                    data = complete_capture(f.read())
+                    f.seek(0)
+                    f.write(data)
                     f.truncate()
-                    f.write(FOOTER.encode())
                 self.Log("Capture file completed: " + os.path.basename(path))
             except Exception as e1:
                 self.Log("Error completing capture file %s: %s" % (path, str(e1)))
@@ -380,6 +426,22 @@ class CaptureRecorder(object):
                 os.remove(path)
             except OSError:
                 pass
+
+    # ---------- CaptureRecorder::zip_files -------------------------------------
+    # the newest capture files as one zip at zip_path (Send Logs), the file
+    # being recorded included up to now. Returns zip_path, or None if there is
+    # no file.
+    def zip_files(self, zip_path, max_bytes=SUPPORT_ZIP_MAX_BYTES):
+        with self.lock:
+            open_path, open_size = None, None
+            if self.file is not None:
+                self.file.flush()
+                open_path = self.path
+                open_size = os.path.getsize(open_path)
+            paths = self.capture_files()
+        # read and compressed without the lock, so recording goes on (the
+        # file being recorded is only added to, after open_size)
+        return zip_capture_files(paths, zip_path, max_bytes, open_path, open_size)
 
     # ---------- CaptureRecorder::close -----------------------------------------
     def close(self):

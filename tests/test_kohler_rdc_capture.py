@@ -27,11 +27,13 @@
 # -------------------------------------------------------------------------------
 
 import glob
+import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(TESTS_DIR))
@@ -183,6 +185,85 @@ class RecorderTests(unittest.TestCase):
         recorder.file = None
         self.recorder()
         self.assertEqual(rdcsim.Capture.load(recorder.path).messages, [])
+
+    def unzip(self, zip_path):
+        # the zip's files, extracted: {name: Capture}
+        out = tempfile.mkdtemp(prefix="kohler_rdc_zip_")
+        self.addCleanup(shutil.rmtree, out)
+        with zipfile.ZipFile(zip_path) as zip_file:
+            zip_file.extractall(out)
+            names = zip_file.namelist()
+        for name in names:
+            with open(os.path.join(out, name), "rb") as f:
+                data = f.read()
+            for value in PRIVATE:
+                self.assertNotIn(value.hex().encode(), data, name)
+        return {name: rdcsim.Capture.load(os.path.join(out, name)) for name in names}
+
+    def test_zip_files(self):
+        # Send Logs: the capture files as one zip, the one being recorded
+        # completed in the zip and still recorded after
+        recorder = self.recorder(max_file_bytes=1500, flush_seconds=3600)
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, identity_message())
+        for volts in range(30):
+            recorder.add(wire.FROM_RDC, value_message(volts))
+        files = self.files()
+        self.assertGreater(len(files), 1)
+        zip_path = os.path.join(self.folder, "captures.zip")
+        self.assertEqual(recorder.zip_files(zip_path), zip_path)
+
+        captures = self.unzip(zip_path)
+        self.assertEqual(sorted(captures), [os.path.basename(f) for f in files])
+        self.assertEqual(sum(len(c.messages) for c in captures.values()), 31)
+        self.assertIsNotNone(recorder.file)  # still recording
+        recorder.add(wire.FROM_RDC, value_message())
+        recorder.end_session()
+        self.assertEqual(len(rdcsim.Capture.load(self.files()[-1]).messages),
+                         len(captures[os.path.basename(files[-1])].messages) + 1)
+        self.assertFalse(os.path.exists(zip_path + ".tmp"))
+
+    def test_zip_newest_files_within_size(self):
+        recorder = self.recorder()
+        for count in range(5):
+            recorder.start_session(handshake())
+            for volts in range(200):
+                recorder.add(wire.FROM_RDC, value_message(volts * count))
+            recorder.end_session()
+        files = self.files()
+        self.assertEqual(len(files), 5)
+        zip_path = os.path.join(self.folder, "captures.zip")
+
+        # room for about two files: the two newest
+        with open(files[-1], "rb") as f:
+            one_file = len(capture_module.zlib.compress(f.read()))
+        recorder.zip_files(zip_path, max_bytes=int(one_file * 2.5))
+        self.assertEqual(sorted(self.unzip(zip_path)), [os.path.basename(f) for f in files[-2:]])
+
+        # the newest always, even if it is larger
+        recorder.zip_files(zip_path, max_bytes=10)
+        self.assertEqual(sorted(self.unzip(zip_path)), [os.path.basename(files[-1])])
+
+    def test_zip_no_files(self):
+        recorder = self.recorder()
+        zip_path = os.path.join(self.folder, "captures.zip")
+        self.assertIsNone(recorder.zip_files(zip_path))
+        self.assertFalse(os.path.exists(zip_path))
+
+    def test_complete_capture(self):
+        recorder = self.recorder()
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, value_message())
+        recorder.end_session()
+        with open(self.files()[0], "rb") as f:
+            data = f.read()
+        self.assertEqual(capture_module.complete_capture(data), data)  # already complete
+        for cut in [5, 20]:
+            with self.subTest(cut=cut):
+                # the footer and part of the last line missing
+                completed = capture_module.complete_capture(data[:-cut])
+                self.assertTrue(completed.endswith(capture_module.FOOTER.encode()))
+                json.loads(completed)
 
     def test_replaced_session(self):
         recorder = self.recorder()

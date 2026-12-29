@@ -21,6 +21,7 @@
 import os
 
 from genmonlib.custom_controller import CustomController
+from genmonlib.kohler_rdc_capture import SUPPORT_ZIP_NAME
 from genmonlib.kohler_rdc_protocol import HANDSHAKE_FILE, KohlerRDCProtocol
 
 # values longer than this (the controller's event log, up to 50 KB) are not
@@ -195,6 +196,21 @@ class KohlerRDC(CustomController):
     # controller, every value the controller sends is already kept
     def DebugThread(self):
         return
+
+    # ----------  KohlerRDC::GetSupportFiles ------------------------------------
+    # Send Logs attaches the newest capture files as one zip, if captures are
+    # recorded (the kohler_rdc_capture setting). The private data in them is
+    # already replaced.
+    def GetSupportFiles(self):
+        try:
+            recorder = getattr(self.Protocol, "Recorder", None)
+            if recorder is None:
+                return []
+            zip_path = recorder.zip_files(os.path.join(self.LogLocation, SUPPORT_ZIP_NAME))
+            return [zip_path] if zip_path else []
+        except Exception as e1:
+            self.LogErrorLine("Error in GetSupportFiles: " + str(e1))
+            return []
 
     # ----------  KohlerRDC::ReadRegValue ---------------------------------------
     def ReadRegValue(self, CmdString):

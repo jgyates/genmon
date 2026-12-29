@@ -1647,6 +1647,12 @@ class GeneratorController(MySupport):
     def GetCommStatus(self):
         return self.Protocol.GetCommStats()
 
+    # ----------  GeneratorController:GetSupportFiles  --------------------------
+    # extra files Send Logs attaches for this controller (full paths); none
+    # unless a controller has its own
+    def GetSupportFiles(self):
+        return []
+
     # ------------ GeneratorController:GetRunHours ------------------------------
     def GetRunHours(self):
         return "Unknown"
