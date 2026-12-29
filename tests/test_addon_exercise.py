@@ -180,6 +180,18 @@ class ScheduleTests(ExerciseTestCase):
         fixture = self.start(exercise_frequency="Biweekly", last_exercise="")
         self.assertTrue(self.due(fixture, datetime.datetime(2026, 11, 2, 12, 0)))
 
+    def test_biweekly_with_the_generator_clock(self):
+        # last_exercise is this computer's time, with seconds, and its clock
+        # can be ahead of or behind the generator's: still every two weeks
+        for last in ["12:00:03", "12:05:03", "11:55:03"]:
+            with self.subTest(last=last):
+                fixture = self.start(exercise_frequency="Biweekly", use_gen_time="True",
+                                     last_exercise="Monday October 26, 2026 " + last)
+                for day, due in [(2, False), (9, True)]:
+                    fixture.state["answers"]["status_json"] = json.dumps({"Status": [
+                        {"Time": [{"Generator Time": "Monday November %d, 2026 12:00" % day}]}]})
+                    self.assertEqual(fixture.addon.TimeForExercise(), due)
+
     def test_generator_clock(self):
         # the time from the generator (status_json), not this computer's
         fixture = self.start(use_gen_time="True")
@@ -229,6 +241,9 @@ class ExerciseTests(ExerciseTestCase):
         fixture.addon.StartExercise()
         FakeTimer.timers[-1].function()
         self.assertEqual(self.remote(fixture), [START, STOP])
+        # and the next exercise can start
+        fixture.addon.StartExercise()
+        self.assertEqual(self.remote(fixture), [START, STOP, START])
 
     def test_not_ready(self):
         for base in ["OFF", "MANUAL", "ALARM", "RUNNING"]:

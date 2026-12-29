@@ -302,6 +302,9 @@ class GenExercise(MySupport):
                 "WARNING: generator not running post warmup. Transfer switch not activated."
             )
             self.SendCommand(self.CMD_STOP)
+            # this cycle is over, otherwise no exercise starts again until a
+            # restart
+            self.ExerciseActive = False
             return
 
         self.SendCommand(self.CMD_STARTTRANSFER)
@@ -442,7 +445,10 @@ class GenExercise(MySupport):
                 LastExerciseTime = datetime.datetime.strptime(
                     self.LastExerciseTime, "%A %B %d, %Y %H:%M:%S"
                 )
-                if (TimeNow - LastExerciseTime).days >= 14:
+                # count calendar days: last_exercise is this computer's time,
+                # TimeNow may be the generator's (no seconds, and the clocks
+                # can differ), so two weeks could be 13 days and some hours
+                if (TimeNow.date() - LastExerciseTime.date()).days >= 14:
                     return True
                 return False
             elif (
