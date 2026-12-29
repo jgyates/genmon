@@ -28,7 +28,7 @@ The project is written mostly in python and has been tested with a Raspberry Pi 
 ## Functionality
 The software supports the following features:
 
-* Monitoring of the generator to to detect and report the following:
+* Monitoring of the generator to detect and report the following:
     * Maintenance, Start / Stop and Alarm Logs (No Maintenance log exist on Nexus or Industrial Gens)
     * Display Generator Serial Number
     * Generator warnings and faults
