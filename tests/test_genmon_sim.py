@@ -55,6 +55,10 @@
 #          not in the repository. Make new snapshots with:
 #              GENMON_SIM_UPDATE=1 GENMON_CAPTURES=<folder> python3 -m unittest tests.test_genmon_sim
 #
+#          If genmon does not answer a command in ANSWER_TIMEOUT seconds, the
+#          test of that capture fails with genmon's log (genmon's own client
+#          would wait forever). SimClientTests (always run, quick) check this.
+#
 #          RepositoryCaptureTests (always run, quick) check that each capture
 #          in tests/sim/captures is anonymized.
 #
@@ -78,11 +82,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_DIR)
+
+from genmonlib.myclient import ClientInterface
 
 CAPTURES_DIR = os.environ.get("GENMON_CAPTURES")
 if CAPTURES_DIR:
@@ -93,6 +100,7 @@ RUN_GENMON = os.path.join(REPO_DIR, "tests", "sim", "run_genmon.py")
 REPO_CAPTURES = os.path.join(REPO_DIR, "tests", "sim", "captures")
 SIM_TIMEZONE = "America/New_York"  # gensim and genmon run in this time zone
 START_TIMEOUT = 90  # seconds for genmon to connect and read the controller
+ANSWER_TIMEOUT = 30  # seconds for genmon to answer one command (normally well under one)
 
 # read commands a client (genserv, add-ons) uses, and whether the answer is JSON
 READ_COMMANDS = {
@@ -113,6 +121,14 @@ def free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def close_client_logs():
+    for name in ["client", "client_console"]:
+        logger = logging.getLogger(name)
+        for handler in list(logger.handlers):
+            handler.close()
+            logger.removeHandler(handler)
 
 
 def load_captures():
@@ -151,6 +167,53 @@ def normalize(command, answer):
                 registers[name] = dict(sorted(merged.items()))
         answer = {"Registers": registers}
     return answer
+
+
+# -------------------------------------------------------------------------------
+class NoAnswer(BaseException):
+    """genmon did not answer in time. Not an Exception: ClientInterface catches
+    those, and would connect again and send the command again."""
+
+
+class DeadlineSocket(object):
+    """The client's socket, with a time limit for the whole answer."""
+
+    def __init__(self, sock, client):
+        self.sock = sock
+        self.client = client
+
+    def recv(self, size):
+        remaining = self.client.deadline - time.monotonic()
+        if remaining <= 0:
+            raise NoAnswer()
+        self.sock.settimeout(remaining)
+        try:
+            return self.sock.recv(size)
+        except socket.timeout:
+            raise NoAnswer() from None
+
+    def __getattr__(self, name):
+        return getattr(self.sock, name)
+
+
+class SimClient(ClientInterface):
+    """ClientInterface waits for an answer without a time limit. Here a missing
+    answer raises NoAnswer, so a test fails instead of waiting forever."""
+
+    def __init__(self, timeout=ANSWER_TIMEOUT, **kwargs):
+        self.timeout = timeout
+        self.deadline = time.monotonic() + timeout  # for genmon's greeting
+        super(SimClient, self).__init__(**kwargs)
+
+    def Receive(self, noeom=False):
+        # Connect makes a new socket each time
+        if not isinstance(self.Socket, DeadlineSocket):
+            self.Socket = DeadlineSocket(self.Socket, self)
+        return super(SimClient, self).Receive(noeom=noeom)
+
+    def ProcessMonitorCommand(self, cmd):
+        self.deadline = time.monotonic() + self.timeout
+        return super(SimClient, self).ProcessMonitorCommand(cmd)
 
 
 # -------------------------------------------------------------------------------
@@ -255,13 +318,14 @@ class SimulatedGenerator(object):
         raise RuntimeError(name + " did not start:\n" + self.console_text())
 
     def wait_for_genmon(self):
-        from genmonlib.myclient import ClientInterface
-
         self.wait_for_port(self.genmon_port, 30, "genmon")
         # the client prints genmon's greeting (e.g. "CRITICAL: System in alarm!")
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-            self.client = ClientInterface(host="127.0.0.1", port=self.genmon_port,
-                                          loglocation=self.logs)
+            try:
+                self.client = SimClient(host="127.0.0.1", port=self.genmon_port,
+                                        loglocation=self.logs)
+            except NoAnswer:
+                raise self.no_answer("a new connection") from None
         self.client.console = logging.getLogger("genmon_sim_quiet")
         self.client.console.addHandler(logging.NullHandler())
         self.client.console.propagate = False
@@ -277,7 +341,14 @@ class SimulatedGenerator(object):
         raise RuntimeError("genmon did not get ready (" + health + "):\n" + self.genmon_log())
 
     def command(self, name):
-        return self.client.ProcessMonitorCommand("generator: " + name)
+        try:
+            return self.client.ProcessMonitorCommand("generator: " + name)
+        except NoAnswer:
+            raise self.no_answer(name) from None
+
+    def no_answer(self, name):
+        return RuntimeError("genmon did not answer %s in %d seconds:\n%s--- genmon.log\n%s" % (
+            name, ANSWER_TIMEOUT, self.console_text(), self.genmon_log()[-3000:]))
 
     def wait_until_steady(self, commands, timeout=60):
         # genmon keeps reading (e.g. the logs) after it is ready; wait until the
@@ -325,11 +396,7 @@ class SimulatedGenerator(object):
                     process.wait(5)
         for console in self.consoles:
             console.close()
-        for name in ["client", "client_console"]:
-            logger = logging.getLogger(name)
-            for handler in list(logger.handlers):
-                handler.close()
-                logger.removeHandler(handler)
+        close_client_logs()
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
@@ -417,6 +484,48 @@ class GenmonSimulatorTests(unittest.TestCase):
         for command in SNAPSHOT_COMMANDS:
             with self.subTest(snapshot=name, command=command):
                 self.assertEqual(current[command], expected_all[command])
+
+
+# -------------------------------------------------------------------------------
+class SimClientTests(unittest.TestCase):
+    """The tests' client gives up when genmon does not answer."""
+
+    def check_no_answer(self, reply):
+        # a server that greets, reads the command and sends only the reply
+        received = []
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                conn.sendall(b"OK")
+                received.append(conn.recv(1000))
+                conn.sendall(reply)
+                received.append(conn.recv(1000))  # b"" when the client closes
+
+        with tempfile.TemporaryDirectory() as folder, \
+                socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(5)
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                client = SimClient(timeout=1, host="127.0.0.1", port=server.getsockname()[1],
+                                   loglocation=folder)
+            try:
+                with self.assertRaises(NoAnswer):
+                    client.ProcessMonitorCommand("generator: status")
+            finally:
+                client.Close()
+                close_client_logs()
+            thread.join(5)
+        # sent once, not again
+        self.assertEqual(received, [b"generator: status", b""])
+
+    def test_no_answer(self):
+        self.check_no_answer(b"")
+
+    def test_answer_without_end(self):
+        self.check_no_answer(b"part of an answer")
 
 
 # -------------------------------------------------------------------------------
