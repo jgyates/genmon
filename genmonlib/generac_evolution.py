@@ -782,6 +782,9 @@ class Evolution(GeneratorController):
                         return None
                     if self.EvolutionController:
                         if self.FuelDataFromFile == None:
+                            if not self.FuelParamsReady():
+                                # not kept, so it is looked up again later
+                                return []
                             self.FuelDataFromFile = self.GetFuelParamsFromFile()
                         return self.FuelDataFromFile
                     return None
@@ -811,6 +814,17 @@ class Evolution(GeneratorController):
             Folder,
             FileName,
         )
+
+    # ------------ Evolution:FuelParamsReady-------------------------------------
+    def FuelParamsReady(self):
+
+        # True once the values GetFuelParamsFromFile finds the row with are
+        # known. At startup they are not, until the controller has been read
+        if self.LiquidCooled == None or self.FuelType in (None, "", "Unknown"):
+            return False
+        if self.LiquidCooled:
+            return self.NominalKW not in (None, "", "Unknown")
+        return len(self.GetRegisterValueFromList("0019")) > 0
 
     # ------------ Evolution:GetFuelParamsFromFile-------------------------------
     def GetFuelParamsFromFile(self):

@@ -523,6 +523,36 @@ class EvolutionDataFileTests(GeneracTestCase):
         self.assertEqual(c.GetFuelParamsFromFile(), [])
         self.assertEqual(self.code_errors(), [])
 
+    def test_fuel_params_before_controller_is_read(self):
+        # a lookup before the kW, fuel type or model ID is known is not kept
+        # (the fuel consumption was missing until genmon was restarted)
+        c = self.controller("evo_lc")
+        c.FuelHalfRate = c.FuelFullRate = 0
+        c.FuelDataFromFile = None
+        c.LiquidCooled, c.Evo45L = True, False
+        for kw, fuel in [("Unknown", "Diesel"), ("", "Diesel"), ("30", "Unknown")]:
+            with self.subTest(kw=kw, fuel=fuel):
+                c.NominalKW, c.FuelType = kw, fuel
+                self.assertEqual(c.GetFuelConsumptionDataPoints(), [])
+        c.NominalKW, c.FuelType = "30", "Diesel"
+        self.assertEqual(c.GetFuelConsumptionDataPoints(), [0.5, 1.45, 1.0, 2.74, "gal"])
+
+        c.FuelDataFromFile = None
+        c.LiquidCooled, c.Evolution2, c.FuelType = False, True, "Propane"
+        with mock.patch.object(c, "GetRegisterValueFromList", return_value=""):
+            self.assertEqual(c.GetFuelConsumptionDataPoints(), [])
+        with mock.patch.object(c, "GetRegisterValueFromList", return_value="0016"):
+            self.assertEqual(c.GetFuelConsumptionDataPoints(), [0.5, 1.7, 1.0, 2.99, "gal"])
+
+        # a model that is not in the file is looked up once
+        c.FuelDataFromFile = None
+        with mock.patch.object(c, "GetRegisterValueFromList", return_value="0063"), \
+                mock.patch.object(c, "ReadCSVFile", wraps=c.ReadCSVFile) as read:
+            self.assertEqual(c.GetFuelConsumptionDataPoints(), [])
+            self.assertEqual(c.GetFuelConsumptionDataPoints(), [])
+            self.assertEqual(read.call_count, 1)
+        self.assertEqual(self.code_errors(), [])
+
     def test_alarm_info(self):
         # alarm names from data/ALARMS.csv; the controller gives the code as
         # hex, the file has it in decimal (0x044c is 1100)
