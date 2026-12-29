@@ -3601,6 +3601,7 @@
     "Acks": "Bestätigungen",
     "Decode Errors": "Dekodierfehler",
     "Bytes Skipped": "Übersprungene Bytes",
+    "Cloud Bytes Skipped": "Übersprungene Bytes der Cloud",
     "Capture": "Aufzeichnung",
     "Last Message": "Letzte Nachricht",
     "M: {sent}, S: {received}": "Gesendet: {sent}, empfangen: {received}",

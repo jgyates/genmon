@@ -257,6 +257,33 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(recorded.greeting(), capture.greeting())
         self.assertEqual(len(recorded.telemetry()), sent)
 
+    def test_proxy_cloud_data_not_read(self):
+        # data from the cloud genmon does not read as messages (Rehlko cloud,
+        # commands from the Kohler app, discussion #1161): passed on, counted,
+        # logged once and recorded (the private values replaced in it: see
+        # test_kohler_rdc_capture.py)
+        capture, cloud = self.start_cloud()
+        protocol = self.start_protocol(cloud, kohler_rdc_cloud_mode="proxy", kohler_rdc_capture=True)
+        self.start_rdc(protocol)
+        self.assertTrue(wait_for(lambda: cloud.streaming.is_set() and protocol.Recorder.messages > 0))
+        data = b"\xee" * 20
+        self.assertTrue(cloud.send_raw(data))
+        self.assertTrue(cloud.send_raw(b"\xdd" * 20))
+        self.assertTrue(wait_for(lambda: protocol.Stats["Cloud Bytes Skipped"] >= len(data) + 12))
+        self.assertEqual(protocol.Stats["Bytes Skipped"], 0)
+        stats = {k: v for entry in protocol.GetCommStats() for k, v in entry.items()}
+        self.assertIn("Cloud Bytes Skipped", stats)
+        protocol.Close()
+
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertEqual(log.count("The Kohler cloud sent data genmon does not read as messages"), 1)
+        files = glob.glob(os.path.join(self.folder, protocol_module.CAPTURE_FOLDER, "kohler_rdc_*.json"))
+        recorded = rdcsim.Capture.load(files[0])
+        skipped = b"".join(f for _, d, f in recorded.messages if d == "cloud_skipped")
+        self.assertTrue(skipped.startswith(data), skipped)
+        self.assertGreater(len(recorded.telemetry()), 0)  # the messages still recorded
+
     def test_local(self):
         protocol = self.start_protocol(saved_handshake=HANDSHAKE_CAPTURE,
                                        kohler_rdc_cloud_mode="local", kohler_rdc_cloud_port=1)
@@ -620,10 +647,22 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
     def test_base_status(self):
         controller = self.controller()
         for state, expected in [(0, "OFF"), (1, "RUNNING"), (4, "RUNNING"), (10, "EXERCISING"),
-                                (15, "READY"), (17, "EXERCISING"), (18, "EXERCISING")]:
+                                (15, "READY"), (17, "EXERCISING"), (18, "EXERCISING"),
+                                (23, "RUNNING")]:
             with self.subTest(state=state):
                 controller.UpdateRegisterList("05bf", "%08x" % state)
                 self.assertEqual(controller.GetBaseStatus(), expected)
+
+    def test_starting(self):
+        # 23: about a second before cranking, at the start of a test started
+        # from the Kohler app (discussion #1161): not an unknown base state
+        controller = self.controller()
+        controller.InitComplete = True
+        controller.FeedbackPipe = mock.Mock()
+        controller.UpdateRegisterList("05bf", "%08x" % 23)
+        self.assertEqual(controller.GetEngineState(), "Starting")
+        self.assertEqual(controller.GetBaseStatus(), "RUNNING")
+        controller.FeedbackPipe.SendFeedback.assert_not_called()
 
     def test_unknown_state_reports_register_values(self):
         # the feedback message (also in genmon.log) has the raw engine state,

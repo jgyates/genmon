@@ -277,8 +277,10 @@ class KohlerRDCProtocol(ProtocolBase):
         self.LastMessageTime = None
         self.Stats = collections.OrderedDict(
             [("Sessions", 0), ("Messages", 0), ("Values", 0), ("Cloud Writes", 0),
-             ("Acks", 0), ("Decode Errors", 0), ("Bytes Skipped", 0)])
+             ("Acks", 0), ("Decode Errors", 0), ("Bytes Skipped", 0),
+             ("Cloud Bytes Skipped", 0)])
         self.LastError = None
+        self.CloudSkippedLogged = False
 
         self.LoadHandshake()
 
@@ -777,12 +779,31 @@ class KohlerRDCProtocol(ProtocolBase):
                     for message in from_cloud.feed(data):
                         self.Capture(wire.FROM_CLOUD, message)
                         self.ProcessCloudMessage(message)
+                    self.UpdateSkipped(from_cloud)
 
     # ---------- KohlerRDCProtocol::UpdateSkipped--------------------------------
+    # the bytes reader skipped (not read as messages): counted, and recorded
+    # in the capture. They are still passed on to the other side.
     def UpdateSkipped(self, reader):
+        name = "Cloud Bytes Skipped" if reader.direction == wire.FROM_CLOUD else "Bytes Skipped"
         with self.Lock:
-            self.Stats["Bytes Skipped"] += reader.skipped - getattr(reader, "counted", 0)
+            self.Stats[name] += reader.skipped - getattr(reader, "counted", 0)
         reader.counted = reader.skipped
+        data = reader.take_skipped()
+        if not data:
+            return
+        if reader.direction == wire.FROM_CLOUD and not self.CloudSkippedLogged:
+            # once: the cloud sends data genmon does not know the layout of
+            # (for example commands from the Kohler app)
+            self.CloudSkippedLogged = True
+            self.LogError("The Kohler cloud sent data genmon does not read as messages (%d bytes). "
+                          "It is passed on to the controller; Cloud Bytes Skipped counts it%s"
+                          % (len(data), " and the captures record it" if self.Recorder else ""))
+        if self.Recorder is not None:
+            try:
+                self.Recorder.add_skipped(reader.direction, data)
+            except Exception as e1:
+                self.LogErrorLine("Error recording skipped bytes: " + str(e1))
 
     # ---------- KohlerRDCProtocol::LocalSession---------------------------------
     # stand in for the cloud with the saved handshake

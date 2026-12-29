@@ -84,6 +84,11 @@ def value_message(volts=2400):
     return wire.build_telemetry([(0x09E6, wire.encode_int32(volts))])
 
 
+def json_capture(data):
+    # a capture file as kohler_rdc_capture's functions take it (bytes frames)
+    return {"Messages": [(t, d, bytes.fromhex(h)) for t, d, h in data["Messages"]]}
+
+
 class RecorderTests(unittest.TestCase):
 
     def setUp(self):
@@ -264,6 +269,36 @@ class RecorderTests(unittest.TestCase):
                 completed = capture_module.complete_capture(data[:-cut])
                 self.assertTrue(completed.endswith(capture_module.FOOTER.encode()))
                 json.loads(completed)
+
+    def test_skipped_bytes(self):
+        # bytes not read as messages: recorded with the private values
+        # replaced, only when the handshake gave them
+        recorder = self.recorder()
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, identity_message())
+        recorder.add_skipped(wire.FROM_CLOUD, b"\x01\x02" + TOKEN + b"\x03" + SERIAL)
+        recorder.add_skipped(wire.FROM_RDC, b"\x04\x05")
+        recorder.add_skipped(wire.FROM_CLOUD, b"")
+        recorder.end_session()
+        self.assert_private_data_absent()
+        capture = rdcsim.Capture.load(self.files()[0])
+        self.assertEqual([d for _, d, _ in capture.messages], ["rdc", "cloud_skipped", "rdc_skipped"])
+        self.assertEqual(capture.messages[1][2],
+                         b"\x01\x02" + capture_module.FAKE_TOKEN + b"\x03" + b"XX1234XXXX56")
+        self.assertEqual(len(capture.telemetry()), 1)  # the simulator replays messages only
+        with open(self.files()[0]) as f:
+            self.assertEqual(capture_module.readable_text(json_capture(json.load(f))),
+                             {0x05AD: {"CH-1000"}, 0x058D: {"XX1234XXXX56"},
+                              0x05B1: {"1234567890"}, 0x0597: {"XX123456-7"}})
+
+        # not when the private values are not known
+        for unknown in [None, unknown_handshake()]:
+            with self.subTest(handshake=unknown):
+                recorder.start_session(unknown)
+                recorder.add_skipped(wire.FROM_CLOUD, b"\x01" + TOKEN)
+                recorder.end_session()
+                self.assertEqual(rdcsim.Capture.load(self.files()[-1]).messages, [])
+        self.assert_private_data_absent()
 
     def test_replaced_session(self):
         recorder = self.recorder()

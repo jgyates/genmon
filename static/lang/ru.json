@@ -2614,6 +2614,7 @@
     "Acks": "Подтверждений",
     "Decode Errors": "Ошибок разбора",
     "Bytes Skipped": "Пропущено байт",
+    "Cloud Bytes Skipped": "Пропущено байт от облака",
     "Capture": "Запись обмена",
     "Last Message": "Последнее сообщение",
     "M: {sent}, S: {received}": "отправлено {sent}, получено {received}",

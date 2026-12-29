@@ -213,6 +213,7 @@
     ],
     "engine_state": [
         {
+            "comment": "23 was seen for about a second before cranking, at the start of a test started from the Kohler app (discussion #1161); its name in the Kohler app is not known",
             "reg": "05bf",
             "mask": "ffffffff",
             "type": "object_int_index",
@@ -228,7 +229,8 @@
                 "10": "Exercising (Variable Speed)",
                 "15": "Standby",
                 "17": "Exercising (Unloaded Full Speed)",
-                "18": "Exercising (Full Speed)"
+                "18": "Exercising (Full Speed)",
+                "23": "Starting"
             }
         }
     ],
@@ -262,7 +264,8 @@
                 "10": "EXERCISING",
                 "15": "READY",
                 "17": "EXERCISING",
-                "18": "EXERCISING"
+                "18": "EXERCISING",
+                "23": "RUNNING"
             }
         }
     ],

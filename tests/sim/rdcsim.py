@@ -426,6 +426,20 @@ class CloudSimulator(Simulator):
                                               else r for r in records]))
         return sequence
 
+    # ---------- CloudSimulator::send_raw ---------------------------------------
+    # send bytes as they are (data genmon does not read as messages); False if
+    # there is no session
+    def send_raw(self, data):
+        connection = self.connection
+        if connection is None or not self.streaming.is_set():
+            return False
+        with self.send_lock:
+            try:
+                connection.sendall(data)
+            except OSError:
+                return False
+        return True
+
 
 # ---------- parse_write ---------------------------------------------------------
 # "0x0E11=20" or "3601=20" (int32), "0x0E14=t:<ticks>" (int64) or

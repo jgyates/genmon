@@ -13,6 +13,11 @@
 #                             "config": hex} or null,
 #               "Messages": [[seconds, "rdc" | "cloud", hex], ...]}
 #
+#          "rdc_skipped" and "cloud_skipped" in place of the direction: bytes
+#          that were not read as messages (data genmon does not know the
+#          layout of), passed on as they are. Recorded only when the session's
+#          handshake gave its private values, which are replaced in them too.
+#
 #          Private data is replaced with made up values of the same length,
 #          everywhere it appears: the device token and credential (from the
 #          handshake) and the serial number, account id and controller id
@@ -45,6 +50,7 @@ FILE_PREFIX = "kohler_rdc_"
 # Send Logs attaches the newest capture files as one zip of at most this size
 # (the email is about a third larger, and some mail servers refuse 10 MB)
 SUPPORT_ZIP_NAME = "kohler_rdc_captures.zip"
+SKIPPED = "_skipped"  # added to the direction for bytes not read as messages
 SUPPORT_ZIP_MAX_BYTES = 5 * 1024 * 1024
 
 # text values that identify the generator or its owner
@@ -163,6 +169,8 @@ def anonymize(capture):
 def readable_text(capture):
     texts = {}
     for _, direction, frame in capture["Messages"]:
+        if direction not in (wire.FROM_RDC, wire.FROM_CLOUD):
+            continue  # bytes not read as messages
         message = wire.decode_message(frame, direction)
         for record in message.records:
             if isinstance(record.value, str):
@@ -288,6 +296,7 @@ class CaptureRecorder(object):
         self.messages = 0  # messages recorded since genmon started
         self.files = 0  # files started since genmon started
         self.session = 0  # the number of the session being recorded
+        self.record_skipped = False  # the session's private values are known
         os.makedirs(folder, exist_ok=True)
         self.complete_open_files()
 
@@ -332,7 +341,10 @@ class CaptureRecorder(object):
             self.replacements = add_unique([], handshake_private_values(handshake))
             self.session_comment = comment
             safe, note = None, None
-            if handshake and handshake_layout_known(handshake):
+            # bytes not read as messages could hold the device keys anywhere:
+            # recorded only if the handshake tells what the keys are
+            self.record_skipped = bool(handshake) and handshake_layout_known(handshake)
+            if self.record_skipped:
                 safe = {k: replace_private(v, self.replacements) for k, v in handshake.items()}
             elif handshake:
                 note = "handshake not recorded (not laid out as genmon knows it)"
@@ -351,23 +363,37 @@ class CaptureRecorder(object):
                 if message is None:
                     message = wire.decode_message(frame, direction)
                 add_unique(self.replacements, message_private_values(message))
-            frame = replace_private(bytes(frame), self.replacements)
-            for original, _, what in self.replacements:
-                if original in frame:
-                    # can not happen (replaced above); never write it
-                    self.Log("Capture: the %s is in a message, not recorded" % what)
-                    return
-            if self.size >= self.max_file_bytes:
-                self.close_file()
-                self.open_file(None)
-            line = message_line(time.time() - self.start_time, direction, frame)
-            self.file.write((",\n" if self.count else "\n") + line)
-            self.size += len(line) + 2
-            self.count += 1
-            self.messages += 1
-            if time.time() - self.last_flush >= self.flush_seconds:
-                self.file.flush()
-                self.last_flush = time.time()
+            self.write_line(direction, frame)
+
+    # ---------- CaptureRecorder::add_skipped -----------------------------------
+    # bytes from direction that were not read as messages (passed on as they
+    # are), recorded as direction + "_skipped"
+    def add_skipped(self, direction, data):
+        with self.lock:
+            if self.file is None or not data or not self.record_skipped:
+                return
+            self.write_line(direction + SKIPPED, data)
+
+    # ---------- CaptureRecorder::write_line ------------------------------------
+    # with the lock held
+    def write_line(self, direction, frame):
+        frame = replace_private(bytes(frame), self.replacements)
+        for original, _, what in self.replacements:
+            if original in frame:
+                # can not happen (replaced above); never write it
+                self.Log("Capture: the %s is in a message, not recorded" % what)
+                return
+        if self.size >= self.max_file_bytes:
+            self.close_file()
+            self.open_file(None)
+        line = message_line(time.time() - self.start_time, direction, frame)
+        self.file.write((",\n" if self.count else "\n") + line)
+        self.size += len(line) + 2
+        self.count += 1
+        self.messages += 1
+        if time.time() - self.last_flush >= self.flush_seconds:
+            self.file.flush()
+            self.last_flush = time.time()
 
     # ---------- CaptureRecorder::end_session -----------------------------------
     # session: the number start_session returned (a session that was replaced

@@ -231,6 +231,19 @@ class FramerTests(unittest.TestCase):
         self.assertEqual(framer.feed(garbage + VOLTAGES), [VOLTAGES])
         self.assertEqual(framer.skipped, len(garbage))
 
+    def test_skipped_bytes_kept(self):
+        # what was skipped can be taken (to record it), once
+        framer = wire.StreamFramer(wire.FROM_RDC)
+        garbage = b"\x00\x01\x02\x03\xff\xff\xff\xff\x02\x00\x05"
+        framer.feed(garbage[:4])
+        framer.feed(garbage[4:] + VOLTAGES + b"\xff" * 3)
+        self.assertEqual(framer.take_skipped(), garbage)
+        self.assertEqual(framer.take_skipped(), b"")
+        reader = wire.MessageReader(wire.FROM_CLOUD)
+        reader.feed(b"\xee" * 12)
+        self.assertEqual(reader.take_skipped(), b"\xee" * 5)  # 7 kept: too short for a header
+        self.assertEqual(reader.skipped, 5)
+
     def test_impossible_length_skipped(self):
         # a length past the limit is not waited for
         framer = wire.StreamFramer(wire.FROM_RDC, max_size=1000)

@@ -241,6 +241,7 @@ class StreamFramer(object):
         self.max_size = max_size
         self.buffer = bytearray()
         self.skipped = 0
+        self.skipped_data = bytearray()  # the bytes skipped, until take_skipped
 
     # ---------- StreamFramer::feed ---------------------------------------------
     def feed(self, data):
@@ -248,6 +249,7 @@ class StreamFramer(object):
         frames = []
         while len(self.buffer) >= 8:
             if not header_is_valid(self.buffer, self.direction, self.max_size):
+                self.skipped_data.append(self.buffer[0])
                 del self.buffer[0]
                 self.skipped += 1
                 continue
@@ -257,6 +259,13 @@ class StreamFramer(object):
             frames.append(bytes(self.buffer[:length]))
             del self.buffer[:length]
         return frames
+
+    # ---------- StreamFramer::take_skipped -------------------------------------
+    # the bytes skipped (not the start of a message) since the last call
+    def take_skipped(self):
+        data = bytes(self.skipped_data)
+        self.skipped_data = bytearray()
+        return data
 
     # ---------- StreamFramer::pending ------------------------------------------
     # number of bytes waiting for the rest of a message
@@ -364,6 +373,10 @@ class MessageReader(object):
     @property
     def skipped(self):
         return self.framer.skipped
+
+    # ---------- MessageReader::take_skipped ------------------------------------
+    def take_skipped(self):
+        return self.framer.take_skipped()
 
 
 # ---------- build_telemetry -----------------------------------------------------

@@ -3601,6 +3601,7 @@
     "Acks": "Accusés de réception",
     "Decode Errors": "Erreurs de décodage",
     "Bytes Skipped": "Octets ignorés",
+    "Cloud Bytes Skipped": "Octets ignorés du cloud",
     "Capture": "Enregistrement",
     "Last Message": "Dernier message",
     "M: {sent}, S: {received}": "Envoyés : {sent}, reçus : {received}",
