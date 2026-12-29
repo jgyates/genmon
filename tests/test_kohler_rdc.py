@@ -623,6 +623,21 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                 controller.UpdateRegisterList("05bf", "%08x" % state)
                 self.assertEqual(controller.GetBaseStatus(), expected)
 
+    def test_unknown_state_reports_register_values(self):
+        # the feedback message (also in genmon.log) has the raw engine state,
+        # so a new value can be added from the log alone (discussion #1161)
+        controller = self.controller()
+        controller.InitComplete = True
+        controller.FeedbackPipe = mock.Mock()
+        controller.UpdateRegisterList("05bf", "%08x" % 19)
+        with mock.patch.object(controller, "Protocol", mock.Mock(RxPacketCount=1)):
+            self.assertEqual(controller.GetBaseStatus(), "UNKNOWN")
+        controller.FeedbackPipe.SendFeedback.assert_called_once()
+        message = controller.FeedbackPipe.SendFeedback.call_args[1]["Message"]
+        self.assertTrue(message.startswith("Unknown Base State: unknown: normal: unknown ("), message)
+        self.assertIn("05bf = 00000013", message)
+        self.assertNotIn("05dc", message)  # the switch state is a fixed text
+
     def test_exercise_frequency(self):
         controller = self.controller()
         for value, expected in [(5, "Weekly"), (6, "Every Two Weeks"), (7, "Monthly")]:

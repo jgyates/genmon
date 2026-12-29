@@ -527,6 +527,11 @@ class Monitor(MySupport):
 
         try:
             if self.FeedbackEnabled:
+                if not self.EmailSendIsEnabled():
+                    # keep the saved messages until they can be sent
+                    if len(self.FeedbackMessages):
+                        self.LogError("Automated Feedback not sent: outbound email is not set up. It is kept in " + self.FeedbackLogFile)
+                    return
                 for Key, Entry in self.FeedbackMessages.items():
                     self.MessagePipe.SendMessage(
                         "Generator Monitor Submission",
@@ -615,7 +620,8 @@ class Monitor(MySupport):
                 )
 
                 msgbody += "\n" + self.GetSupportData() + "\n"
-                if self.FeedbackEnabled:
+                CanSend = self.FeedbackEnabled and self.EmailSendIsEnabled()
+                if CanSend:
                     self.MessagePipe.SendMessage(
                         "Generator Monitor Submission",
                         msgbody,
@@ -626,8 +632,8 @@ class Monitor(MySupport):
                     )
 
                 self.FeedbackMessages[Reason] = msgbody
-                # if feedback not enabled, save the log to file
-                if not self.FeedbackEnabled:
+                # if feedback or outbound email is not enabled, save the log to file
+                if not CanSend:
                     with open(self.FeedbackLogFile, "w") as outfile:
                         json.dump(
                             self.FeedbackMessages,

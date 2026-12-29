@@ -2556,6 +2556,32 @@ class CustomController(GeneratorController):
             self.LogErrorLine("Error in StateRegistersHaveData: " + str(e1))
             return False
 
+    # ------------ CustomController:GetStateRegisterValues ----------------------
+    # return the raw values of the registers used by the given state entries,
+    # e.g. "05bf = 00000013, 0961 = 00000001", to report a state not known yet
+    def GetStateRegisterValues(self, key_names):
+        try:
+            Values = collections.OrderedDict()
+            RegLists = {"coil": self.Coils, "input": self.Inputs, "file": self.FileData}
+            for key_name in key_names:
+                entry_list = self.controllerimport.get(key_name, None)
+                if not isinstance(entry_list, list):
+                    continue
+                for entry in entry_list:
+                    # entries of type default show a fixed text, not the register
+                    if not isinstance(entry, dict) or not "reg" in entry or entry.get("type") == "default":
+                        continue
+                    reg_type = entry.get("reg_type", "holding")
+                    if reg_type == "config":
+                        continue
+                    Register = entry["reg"].lower()
+                    Name = Register if reg_type == "holding" else reg_type + " " + Register
+                    Values[Name] = RegLists.get(reg_type, self.Holding).get(Register, "")
+            return ", ".join("%s = %s" % (Name, Value) for Name, Value in Values.items())
+        except Exception as e1:
+            self.LogErrorLine("Error in GetStateRegisterValues: " + str(e1))
+            return ""
+
     # ------------ CustomController:GetBaseStatus -------------------------------
     # return one of the following: "ALARM", "SERVICEDUE", "EXERCISING", "RUNNING",
     # "RUNNING-MANUAL", "OFF", "MANUAL", "READY"
@@ -2630,6 +2656,11 @@ class CustomController(GeneratorController):
                         + str(GeneratorStatus)
                         + ": "
                         + str(SwitchState)
+                        + " ("
+                        + self.GetStateRegisterValues(
+                            ["engine_state", "generator_status", "switch_state", "basestatus"]
+                        )
+                        + ")"
                     )
                     self.FeedbackPipe.SendFeedback(
                         "Base State", FullLogs=True, Always=True, Message=message
