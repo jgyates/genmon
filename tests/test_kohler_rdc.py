@@ -715,6 +715,35 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                     self.assertEqual(status["Lube Oil Temperature"], text)
                     self.assertEqual(status["Controller Temperature"], text)
 
+    def test_liquid_cooled_values(self):
+        # a liquid-cooled 48RCLC sends coolant temperature (C x 10) and oil
+        # pressure (kPa x 10) while the engine runs, and the engine
+        # compartment temperature (C); air-cooled sets send 0 for all three,
+        # so 0 is not shown (discussion #1161)
+        names = ["Coolant Temperature", "Oil Pressure", "Engine Compartment Temperature"]
+        for metric, expected in [("False", ["98.60 F", "60.30 psi", "53 F"]),
+                                 ("True", ["37.00 C", "60.30 psi", "12 C"])]:
+            controller = self.controller(metricweather=metric)
+            status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+            for name in names:
+                self.assertNotIn(name, status)  # not sent by this capture
+            with self.subTest(metric=metric):
+                for register, value in [("044f", 370), ("046e", 4160), ("0469", 12)]:
+                    controller.UpdateRegisterList(register, "%08x" % value)
+                status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+                self.assertEqual([status.get(name) for name in names], expected)
+                # below zero: a cold engine compartment
+                controller.UpdateRegisterList("0469", "%08x" % (-5 & 0xFFFFFFFF))
+                status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+                self.assertEqual(status["Engine Compartment Temperature"],
+                                 "-5 C" if metric == "True" else "23 F")
+                # air-cooled, or the engine stopped: 0, not shown
+                for register in ["044f", "046e", "0469"]:
+                    controller.UpdateRegisterList(register, "00000000")
+                status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+                for name in names:
+                    self.assertNotIn(name, status)
+
     def test_maintenance(self):
         controller = self.controller()
         maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])

@@ -17,6 +17,10 @@
             "length": 4,
             "text": "Engine Speed (mirror), RPM"
         },
+        "044f": {
+            "length": 4,
+            "text": "Coolant Temperature, C x 10 (liquid-cooled sets, while the engine runs; 0 otherwise)"
+        },
         "0453": {
             "length": 4,
             "text": "Battery Voltage, V x 10"
@@ -28,6 +32,14 @@
         "045d": {
             "length": 4,
             "text": "Controller Temperature, C"
+        },
+        "0469": {
+            "length": 4,
+            "text": "Engine Compartment Temperature, C (liquid-cooled sets; 0 on air-cooled sets)"
+        },
+        "046e": {
+            "length": 4,
+            "text": "Oil Pressure, kPa x 10 (liquid-cooled sets, while the engine runs; 0 otherwise)"
         },
         "0536": {
             "length": 4,
@@ -298,6 +310,65 @@
                     "units": "C",
                     "temperature": "celsius",
                     "signed32": true
+                },
+                {
+                    "reg": "044f",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.1,
+                    "round": 1,
+                    "title": "Coolant Temperature",
+                    "units": "C",
+                    "temperature": "celsius",
+                    "signed32": true,
+                    "disable": {
+                        "comment": "liquid-cooled sets report it while the engine runs; 0 when stopped and on air-cooled sets: not shown when 0",
+                        "inherit": true,
+                        "type": "bits",
+                        "mask": "ffffffff",
+                        "value": "00000000",
+                        "text": true,
+                        "title": "Not Reported",
+                        "default": false
+                    }
+                },
+                {
+                    "reg": "046e",
+                    "mask": "ffffffff",
+                    "type": "float",
+                    "multiplier": 0.01450377,
+                    "round": 1,
+                    "title": "Oil Pressure",
+                    "units": "psi",
+                    "disable": {
+                        "comment": "kPa x 10, shown in psi; liquid-cooled sets report it while the engine runs; 0 when stopped and on air-cooled sets: not shown when 0",
+                        "inherit": true,
+                        "type": "bits",
+                        "mask": "ffffffff",
+                        "value": "00000000",
+                        "text": true,
+                        "title": "Not Reported",
+                        "default": false
+                    }
+                },
+                {
+                    "reg": "0469",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Engine Compartment Temperature",
+                    "units": "C",
+                    "temperature": "celsius",
+                    "signed32": true,
+                    "disable": {
+                        "comment": "liquid-cooled sets only (air-cooled sets send 0): not shown when 0",
+                        "inherit": true,
+                        "type": "bits",
+                        "mask": "ffffffff",
+                        "value": "00000000",
+                        "text": true,
+                        "title": "Not Reported",
+                        "default": false
+                    }
                 },
                 {
                     "reg": "0661",
