@@ -1150,17 +1150,12 @@ class MyHomeAssistant(MySupport):
         controller_file = os.path.join(data_dir, controller_filename)
         controller_config = self.ReadJSONConfig(controller_file)
 
-        # For custom controllers, the JSON file is required
-        if controller_config is None and self.ControllerType == "custom":
-            import_config = self.StartInfo.get("import_config_file", "unknown")
-            self.LogError(
-                f"Custom controller JSON file not found: {controller_file}. "
-                f"Custom controllers require a Home Assistant entity definition file. "
-                f"Please create {controller_filename} in data/homeassistant/ "
-                f"for your '{import_config}' controller and submit it to the repo."
-            )
-            # Exit the addon - custom controllers must have a definition file
-            sys.exit(1)
+        # A custom controller without its own file uses the custom controller
+        # definitions (the base entities): the files only add or change entities
+        if controller_config is None and controller_filename != "custom.json":
+            self.LogDebug(f"No {controller_filename} in data/homeassistant, using custom.json")
+            controller_filename = "custom.json"
+            controller_config = self.ReadJSONConfig(os.path.join(data_dir, controller_filename))
 
         if controller_config:
             self.LogDebug(f"Loading controller-specific definitions from {controller_filename}")

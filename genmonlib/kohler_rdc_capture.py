@@ -14,9 +14,11 @@
 #               "Messages": [[seconds, "rdc" | "cloud", hex], ...]}
 #
 #          "rdc_skipped" and "cloud_skipped" in place of the direction: bytes
-#          that were not read as messages (data genmon does not know the
-#          layout of), passed on as they are. Recorded only when the session's
-#          handshake gave its private values, which are replaced in them too.
+#          that were not read as messages, passed on as they are. These and
+#          messages of a layout genmon does not know yet (wire.MSG_OTHER, such
+#          as commands from the Kohler app) are recorded only when the
+#          session's handshake gave its private values, which are replaced in
+#          them too.
 #
 #          Private data is replaced with made up values of the same length,
 #          everywhere it appears: the device token and credential (from the
@@ -341,8 +343,9 @@ class CaptureRecorder(object):
             self.replacements = add_unique([], handshake_private_values(handshake))
             self.session_comment = comment
             safe, note = None, None
-            # bytes not read as messages could hold the device keys anywhere:
-            # recorded only if the handshake tells what the keys are
+            # bytes not read as messages, and messages of an unknown layout,
+            # could hold the device keys anywhere: recorded only if the
+            # handshake tells what the keys are
             self.record_skipped = bool(handshake) and handshake_layout_known(handshake)
             if self.record_skipped:
                 safe = {k: replace_private(v, self.replacements) for k, v in handshake.items()}
@@ -359,9 +362,11 @@ class CaptureRecorder(object):
         with self.lock:
             if self.file is None:
                 return
+            if message is None:
+                message = wire.decode_message(frame, direction)
+            if message.kind == wire.MSG_OTHER and not self.record_skipped:
+                return  # its layout is not known: like skipped bytes
             if direction == wire.FROM_RDC:
-                if message is None:
-                    message = wire.decode_message(frame, direction)
                 add_unique(self.replacements, message_private_values(message))
             self.write_line(direction, frame)
 

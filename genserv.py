@@ -62,6 +62,9 @@ except Exception as e1:
 # pyotp 2.12 refuses MFA secrets shorter than 112 bits. Older versions of genmon
 # made 80 bit (16 character) secrets.
 MFA_MIN_SECRET_BITS = 112
+# genmon has no register labels for a custom controller until it has read
+# the registers: asked again at most this often until it has them
+REG_LABELS_RETRY_SECONDS = 30
 
 
 def MFASecretBits(secret):
@@ -362,6 +365,8 @@ class GenServ(MySupport):
         self.ControllerType = "generac_evo_nexus"
         self.CachedToolTips = {}
         self.CachedRegisterDescriptions = {}
+        self.RegLabelsFromGenmon = False  # CachedRegisterDescriptions came from genmon
+        self.RegLabelsChecked = 0.0  # time genmon was last asked for them
         self.MyClientInterface = None
         self.GStartInfo = {}
         self.OperatingSystem = "unknown"
@@ -1800,6 +1805,9 @@ class GenServ(MySupport):
 
             if config == None:
                 return ReturnDict
+            if section not in config.GetSections():
+                # no tooltips for this controller type (kohler_rdc, for one)
+                return ReturnDict
             for (key, value) in config.GetList():
                 ReturnDict[key.lower()] = value
         except Exception as e1:
@@ -2266,21 +2274,30 @@ class GenServ(MySupport):
             return jsonify({"error": "Error sending test email : " + str(e1)})
 
     # -------------------------------------------------------------------------------
+    # the register labels from genmon; False if it has none (yet: a custom
+    # controller has them once it has read the registers)
+    def ReadRegisterLabels(self):
+
+        self.RegLabelsChecked = time.time()
+        try:
+            data = self.MyClientInterface.ProcessMonitorCommand("generator: getreglabels_json")
+            regdata = json.loads(data)
+            if len(regdata):
+                self.CachedRegisterDescriptions = regdata
+                self.RegLabelsFromGenmon = True
+                return True
+        except Exception:
+            self.LogErrorLine("Error in CacheToolTips reading reg data")
+        return False
+
+    # -------------------------------------------------------------------------------
     def CacheToolTips(self):
 
         try:
 
-            foundRegText = False
             config_section = "generac_evo_nexus"
             pathtofile = os.path.dirname(os.path.realpath(__file__))
-            try:
-                data = self.MyClientInterface.ProcessMonitorCommand("generator: getreglabels_json")
-                regdata = json.loads(data)
-                if len(regdata):
-                    self.CachedRegisterDescriptions = regdata
-                    foundRegText = True
-            except Exception:
-                self.LogErrorLine("Error in CacheToolTips reading reg data")
+            foundRegText = self.ReadRegisterLabels()
 
             # get controller used
             if self.ConfigFiles[self.GENMON_CONFIG].HasOption("controllertype"):
@@ -3146,6 +3163,9 @@ class GenServ(MySupport):
         return jsonify(self.favicon)
 
     def CmdRegisterLabels(self):
+        # genmon may not have had the labels when genserv started
+        if not self.RegLabelsFromGenmon and time.time() - self.RegLabelsChecked >= REG_LABELS_RETRY_SECONDS:
+            self.ReadRegisterLabels()
         return jsonify(self.CachedRegisterDescriptions)
 
     def CmdSettings(self):

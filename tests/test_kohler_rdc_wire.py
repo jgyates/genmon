@@ -165,9 +165,10 @@ class MessageTests(unittest.TestCase):
         # length field does not match
         self.assertEqual(wire.decode_message(VOLTAGES[:-2], wire.FROM_RDC).kind, wire.MSG_UNKNOWN)
         self.assertEqual(wire.decode_message(b"\x01\x02", wire.FROM_RDC).kind, wire.MSG_UNKNOWN)
-        # a write is not telemetry, telemetry is not a write
-        self.assertEqual(wire.decode_message(WRITE, wire.FROM_RDC).kind, wire.MSG_UNKNOWN)
-        self.assertEqual(wire.decode_message(VOLTAGES, wire.FROM_CLOUD).kind, wire.MSG_UNKNOWN)
+        # a write is not telemetry, telemetry is not a write: from the other
+        # side they are messages of a layout genmon does not know
+        self.assertEqual(wire.decode_message(WRITE, wire.FROM_RDC).kind, wire.MSG_OTHER)
+        self.assertEqual(wire.decode_message(VOLTAGES, wire.FROM_CLOUD).kind, wire.MSG_OTHER)
         with self.assertRaises(ValueError):
             wire.decode_message(VOLTAGES, "nowhere")
         self.assertIn("unknown", repr(wire.decode_message(b"\x01\x02", wire.FROM_RDC)))
@@ -266,9 +267,45 @@ class FramerTests(unittest.TestCase):
     def test_cloud_direction(self):
         framer = wire.StreamFramer(wire.FROM_CLOUD)
         self.assertEqual(framer.feed(CONFIG + WRITE + WRITE_TICKS), [CONFIG, WRITE, WRITE_TICKS])
-        # an ack is not a cloud message
-        framer = wire.StreamFramer(wire.FROM_CLOUD)
-        self.assertEqual(framer.feed(ACK), [])
+        # an ack is not a cloud message: read by its length, layout unknown
+        reader = wire.MessageReader(wire.FROM_CLOUD)
+        self.assertEqual([m.kind for m in reader.feed(ACK)], [wire.MSG_OTHER])
+        self.assertEqual(reader.errors, 0)
+
+    def test_other_messages(self):
+        # a test started from the Kohler app through the Rehlko cloud
+        # (discussion #1161): a 12 byte command, of which genmon saw the
+        # first 5 bytes, and the controller's 8 byte answer
+        command = bytes.fromhex("0c000000fe") + bytes(7)
+        reply = bytes.fromhex("08000000fe000000")
+        reader = wire.MessageReader(wire.FROM_CLOUD)
+        messages = []
+        for byte in WRITE + command + WRITE:
+            messages += reader.feed(bytes([byte]))
+        self.assertEqual([m.kind for m in messages], [wire.MSG_WRITE, wire.MSG_OTHER, wire.MSG_WRITE])
+        self.assertEqual(messages[1].raw, command)
+        self.assertEqual(messages[1].records, [])
+        self.assertEqual((reader.skipped, reader.errors), (0, 0))
+        reader = wire.MessageReader(wire.FROM_RDC)
+        messages = reader.feed(VOLTAGES + reply + VOLTAGES)
+        self.assertEqual([m.kind for m in messages],
+                         [wire.MSG_TELEMETRY, wire.MSG_OTHER, wire.MSG_TELEMETRY])
+        self.assertEqual(messages[1].raw, reply)
+        self.assertEqual((reader.skipped, reader.errors), (0, 0))
+        self.assertIn("other", repr(messages[1]))
+
+    def test_long_other_message_skipped(self):
+        # past OTHER_MAX_SIZE a message of an unknown layout is skipped
+        long_one = struct.pack("<I", wire.OTHER_MAX_SIZE + 1) + b"\xfe" * (wire.OTHER_MAX_SIZE - 3)
+        reader = wire.MessageReader(wire.FROM_CLOUD)
+        self.assertEqual([m.raw for m in reader.feed(long_one + WRITE)], [WRITE])
+        self.assertEqual(reader.skipped, len(long_one))
+        largest = struct.pack("<I", wire.OTHER_MAX_SIZE) + b"\xfe" * (wire.OTHER_MAX_SIZE - 4)
+        self.assertEqual([m.kind for m in reader.feed(largest)], [wire.MSG_OTHER])
+        # shorter than 8 bytes is not a message
+        self.assertFalse(wire.header_is_valid(struct.pack("<II", 7, 0xFE), wire.FROM_CLOUD))
+        self.assertEqual(wire.decode_message(bytes.fromhex("07000000fe0000"), wire.FROM_RDC).kind,
+                         wire.MSG_UNKNOWN)
 
     def test_invalid_direction(self):
         with self.assertRaises(ValueError):

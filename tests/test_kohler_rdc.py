@@ -284,6 +284,57 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertTrue(skipped.startswith(data), skipped)
         self.assertGreater(len(recorded.telemetry()), 0)  # the messages still recorded
 
+    def test_proxy_cloud_command(self):
+        # a command from the Kohler app through the Rehlko cloud (#1161): read
+        # whole, passed on, answered by the controller, counted, logged and
+        # recorded; nothing skipped
+        command = bytes.fromhex("0c000000fe") + bytes(range(1, 8))
+        capture, cloud = self.start_cloud()
+        protocol = self.start_protocol(cloud, kohler_rdc_cloud_mode="proxy", kohler_rdc_capture=True)
+        rdc = self.start_rdc(protocol)
+        self.assertTrue(wait_for(lambda: cloud.streaming.is_set() and protocol.Recorder.messages > 0))
+        self.assertTrue(cloud.send_raw(command))
+        self.assertTrue(wait_for(lambda: protocol.Stats["Command Replies"] == 1))
+        self.assertEqual(rdc.stats["commands"], 1)
+        self.assertEqual(cloud.replies, [rdcsim.command_reply(command)])
+        self.assertEqual(protocol.Stats["Cloud Commands"], 1)
+        self.assertEqual(protocol.Stats["Cloud Bytes Skipped"], 0)
+        self.assertEqual(protocol.Stats["Bytes Skipped"], 0)
+        self.assertEqual(protocol.Stats["Decode Errors"], 0)
+        stats = {k: v for entry in protocol.GetCommStats() for k, v in entry.items()}
+        self.assertEqual((stats["Cloud Commands"], stats["Command Replies"]), ("1", "1"))
+        protocol.Close()
+
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertIn("The Kohler cloud sent a command genmon does not read yet (12 bytes): "
+                      + command.hex(), log)
+        self.assertNotIn("does not read as messages", log)
+        files = glob.glob(os.path.join(self.folder, protocol_module.CAPTURE_FOLDER, "kohler_rdc_*.json"))
+        recorded = rdcsim.Capture.load(files[0])
+        self.assertIn([wire.FROM_CLOUD, command], [[d, f] for _, d, f in recorded.messages])
+        self.assertIn([wire.FROM_RDC, rdcsim.command_reply(command)],
+                      [[d, f] for _, d, f in recorded.messages])
+
+    def test_command_log_private(self):
+        # the device keys and the texts that identify the generator are
+        # replaced in the logged commands; not shown if they are not known
+        token, credential = b"\x11" * wire.TOKEN_SIZE, b"\x22" * wire.CREDENTIAL_SIZE
+        protocol = self.start_protocol()
+        command = struct.pack("<I", 12 + len(token)) + bytes(8) + token
+        self.assertIn("not shown", protocol.LoggableHex(command))
+        protocol.SetSessionPrivate({"cloud_greeting": wire.build_greeting(token),
+                                    "rdc_response": wire.build_rdc_response(token, credential),
+                                    "config": wire.build_config()})
+        text = protocol.LoggableHex(command + credential)
+        self.assertNotIn(token.hex(), text)
+        self.assertNotIn(credential.hex(), text)
+        self.assertTrue(text.startswith(command[:12].hex()), text)
+        long_text = protocol.LoggableHex(bytes(protocol_module.CLOUD_COMMAND_LOG_BYTES + 1))
+        self.assertTrue(long_text.endswith("..."), long_text)
+        protocol.SetSessionPrivate({"cloud_greeting": b"\x00" * 10, "rdc_response": b"", "config": b""})
+        self.assertIn("not shown", protocol.LoggableHex(command))
+
     def test_local(self):
         protocol = self.start_protocol(saved_handshake=HANDSHAKE_CAPTURE,
                                        kohler_rdc_cloud_mode="local", kohler_rdc_cloud_port=1)

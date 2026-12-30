@@ -110,6 +110,7 @@ class GenServFixture(object):
         self.extra_settings = settings or {}
         self.extension_file = extension_file
         self.calls = []  # genmon commands, emails and shell commands, in order
+        self.reg_labels = {}  # what genmon answers for the register labels
         self.flask_run_calls = []  # keyword arguments of each Flask app.run call
         self.shell_failure = None  # output of a shell script that fails (exit code 1)
         self.patches = []
@@ -238,7 +239,7 @@ class GenServFixture(object):
                 if cmd == "generator: start_info_json":
                     return json.dumps(START_INFO)
                 if "reglabels" in cmd or cmd.startswith("generator: get_register_labels"):
-                    return json.dumps({})
+                    return json.dumps(fixture.reg_labels)
                 return json.dumps({"fake_response_for": cmd})
 
             def Close(self):

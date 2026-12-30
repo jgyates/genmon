@@ -39,6 +39,7 @@ import json
 import os
 import signal
 import socket
+import struct
 import sys
 import threading
 import time
@@ -96,15 +97,15 @@ class Capture(object):
         return wire.build_config()
 
     # ---------- Capture::telemetry ---------------------------------------------
-    # the telemetry the controller sent: list of (seconds, bytes). The acks are
-    # left out: the simulator sends its own when it receives a write.
+    # the telemetry the controller sent: list of (seconds, bytes). The acks and
+    # answers to commands are left out: the simulator sends its own.
     def telemetry(self):
         result = []
         for t, direction, frame in self.messages:
             if direction != wire.FROM_RDC:
                 continue
-            if wire.decode_message(frame, direction).kind == wire.MSG_ACK:
-                continue
+            if wire.decode_message(frame, direction).kind in (wire.MSG_ACK, wire.MSG_OTHER):
+                continue  # acks and answers to commands
             result.append((t, frame))
         return result
 
@@ -140,7 +141,7 @@ class Simulator(object):
         self.thread = None
         self.lock = threading.Lock()
         self.stats = {"sessions": 0, "sent": 0, "received": 0, "writes": 0,
-                      "acks": 0, "errors": 0}
+                      "acks": 0, "commands": 0, "replies": 0, "errors": 0}
 
     def log(self, text):
         if self.log_function:
@@ -302,6 +303,17 @@ class RDCSimulator(Simulator):
                         self.send(wire.build_telemetry(message.records))
                     except OSError:
                         return
+                elif message.kind == wire.MSG_OTHER:
+                    # a command from the app (Rehlko cloud): answered as the
+                    # controller in discussion #1161 answered one (0c000000fe...
+                    # -> 08000000 fe000000)
+                    self.count("commands")
+                    self.log("command: %s" % binascii.hexlify(message.raw).decode())
+                    try:
+                        with self.send_lock:
+                            self.socket.sendall(command_reply(message.raw))
+                    except OSError:
+                        return
                 elif message.kind == wire.MSG_UNKNOWN:
                     self.count("errors")
                     self.log("message not decoded: %s" % message.error)
@@ -322,6 +334,7 @@ class CloudSimulator(Simulator):
         self.write_delay = write_delay
         self.values = {}  # param id -> Record, what the controller has reported
         self.acks = []  # sequence numbers acknowledged
+        self.replies = []  # the controller's answers to commands (send_raw)
         self.responses = []  # the RDC handshake responses received
         self.listening = threading.Event()
         self.streaming = threading.Event()  # set while a session is streaming
@@ -395,6 +408,9 @@ class CloudSimulator(Simulator):
                 elif message.kind == wire.MSG_ACK:
                     self.count("acks")
                     self.acks.append(message.sequence)
+                elif message.kind == wire.MSG_OTHER:
+                    self.count("replies")
+                    self.replies.append(message.raw)
                 else:
                     self.count("errors")
                     self.log("message not decoded: %s" % message.error)
@@ -439,6 +455,13 @@ class CloudSimulator(Simulator):
             except OSError:
                 return False
         return True
+
+
+# ---------- command_reply -------------------------------------------------------
+# the controller's answer to a command from the app: 8 bytes, the length and
+# the command's fifth byte (only one command seen so far)
+def command_reply(command):
+    return struct.pack("<II", 8, command[4] if len(command) > 4 else 0)
 
 
 # ---------- parse_write ---------------------------------------------------------

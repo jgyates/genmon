@@ -3601,6 +3601,8 @@
     "Acks": "Accusés de réception",
     "Decode Errors": "Erreurs de décodage",
     "Bytes Skipped": "Octets ignorés",
+    "Cloud Commands": "Commandes du cloud",
+    "Command Replies": "Réponses aux commandes",
     "Cloud Bytes Skipped": "Octets ignorés du cloud",
     "Capture": "Enregistrement",
     "Last Message": "Dernier message",

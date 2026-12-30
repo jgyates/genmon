@@ -3601,6 +3601,8 @@
     "Acks": "Bestätigungen",
     "Decode Errors": "Dekodierfehler",
     "Bytes Skipped": "Übersprungene Bytes",
+    "Cloud Commands": "Befehle aus der Cloud",
+    "Command Replies": "Antworten auf Befehle",
     "Cloud Bytes Skipped": "Übersprungene Bytes der Cloud",
     "Capture": "Aufzeichnung",
     "Last Message": "Letzte Nachricht",

@@ -2614,6 +2614,8 @@
     "Acks": "Подтверждений",
     "Decode Errors": "Ошибок разбора",
     "Bytes Skipped": "Пропущено байт",
+    "Cloud Commands": "Команды от облака",
+    "Command Replies": "Ответы на команды",
     "Cloud Bytes Skipped": "Пропущено байт от облака",
     "Capture": "Запись обмена",
     "Last Message": "Последнее сообщение",

@@ -66,6 +66,32 @@ class GenServOpenTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("<title>Genmon</title>", r.get_data(as_text=True))
 
+    def test_register_labels_genmon_not_ready(self):
+        # genmon not ready when genserv starts: the register labels come from
+        # data/tooltips.txt, which has no section for some controller types
+        # (kohler_rdc): no labels and no error in the log
+        fixture = GenServFixture("open", settings={"controllertype": "kohler_rdc"}).start()
+        try:
+            self.assertEqual(fixture.get_json("/cmd/getreglabels"), {"Holding": {}})
+            with open(os.path.join(fixture.log_dir, "genserv.log")) as f:
+                log = f.read()
+            self.assertNotIn("Error", log)
+
+            # genmon has the labels once it has read the registers: asked
+            # again after REG_LABELS_RETRY_SECONDS, then no more
+            labels = {"Holding": {"05bf": "Engine State"}}
+            fixture.reg_labels = labels
+            asked = lambda: sum("reglabels" in c for c in fixture.calls)  # noqa: E731
+            before = asked()
+            self.assertEqual(fixture.get_json("/cmd/getreglabels"), {"Holding": {}})
+            self.assertEqual(asked(), before)  # not yet
+            fixture.instance.RegLabelsChecked -= fixture.module_globals["REG_LABELS_RETRY_SECONDS"]
+            self.assertEqual(fixture.get_json("/cmd/getreglabels"), labels)
+            self.assertEqual(fixture.get_json("/cmd/getreglabels"), labels)
+            self.assertEqual(asked(), before + 1)
+        finally:
+            fixture.stop()
+
     def test_main_page_language(self):
         # English unless the language setting names a file in static/lang
         self.assertIn('<html lang="en"', self.fixture.get("/").get_data(as_text=True))

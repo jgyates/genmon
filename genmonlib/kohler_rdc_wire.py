@@ -46,6 +46,12 @@
 #       records: [param id:u16][value length:u32][value]   (no tag, no pad)
 #   config (cloud -> RDC), 36 bytes, sent once in the handshake
 #       [length=36:u32][version=2:u16][8:u16][1:u32] six uint32 values
+#   other: any other message of up to OTHER_MAX_SIZE bytes, read by its
+#       length and passed on, its layout not known yet. The Rehlko cloud
+#       (devices.rehlko.com) sends commands from the Kohler app this way: a
+#       test started from the app came as a 12 byte message starting
+#       0c000000 fe, answered by the controller with 08000000 fe000000
+#       (discussion #1161)
 #
 # Values: 4 bytes are int32, 8 bytes int64 (timestamps are .NET ticks, device
 # local time), other lengths are text (not null terminated) or binary records.
@@ -63,6 +69,12 @@ HANDSHAKE_SIZE = 576  # greeting and response
 CONFIG_SIZE = 36
 ACK_SIZE = 14
 HEADER_SIZE = 12
+MIN_MESSAGE_SIZE = 8  # the controller's answer to a command from the app
+# messages genmon does not know the layout of are read by their length up to
+# this size; longer ones are skipped as bytes that are not a message (still
+# counted and recorded). Kept small: when bytes are skipped, any four of them
+# that make a length up to this size would be taken as a message.
+OTHER_MAX_SIZE = 64
 VERSION = 2
 TAG_SCALAR = 0x00C0  # almost every record; 0x0000 in some session start records
 ACK_OK = 1
@@ -76,7 +88,8 @@ MSG_TELEMETRY = "telemetry"
 MSG_ACK = "ack"
 MSG_WRITE = "write"
 MSG_CONFIG = "config"
-MSG_UNKNOWN = "unknown"
+MSG_OTHER = "other"  # a message of a layout genmon does not know yet
+MSG_UNKNOWN = "unknown"  # a message that could not be decoded
 
 # handshake layout
 TOKEN_SIZE = 8
@@ -219,7 +232,16 @@ def header_is_valid(data, direction, max_size=MAX_MESSAGE_SIZE):
     if len(data) < 8:
         return False
     length, word4, word6 = struct.unpack_from("<IHH", data, 0)
-    if length < HEADER_SIZE or length > max_size:
+    if length < MIN_MESSAGE_SIZE or length > max_size:
+        return False
+    return header_is_known(length, word4, word6, direction) or length <= OTHER_MAX_SIZE
+
+
+# ---------- header_is_known -----------------------------------------------------
+# True if the header is one of a message type genmon knows: telemetry or an
+# ack from the RDC, a write or the config from the cloud
+def header_is_known(length, word4, word6, direction):
+    if length < HEADER_SIZE:
         return False
     if direction == FROM_RDC:
         return word4 == VERSION or length == ACK_SIZE
@@ -231,7 +253,8 @@ def header_is_valid(data, direction, max_size=MAX_MESSAGE_SIZE):
 # splits the bytes of one direction of a session (after the handshake) into
 # messages. feed() returns the complete messages (bytes); a partial message is
 # kept until the rest arrives. Bytes that cannot start a message are dropped
-# one at a time (counted in skipped) until a valid header is found.
+# one at a time (counted in skipped) until a valid header is found
+# (a known message type, or a length of up to OTHER_MAX_SIZE).
 class StreamFramer(object):
 
     def __init__(self, direction, max_size=MAX_MESSAGE_SIZE):
@@ -312,37 +335,35 @@ def _parse_records(body, count, with_tag):
 # ---------- decode_message ------------------------------------------------------
 # decode one message (as returned by StreamFramer) from direction
 def decode_message(frame, direction):
+    if direction not in (FROM_RDC, FROM_CLOUD):
+        raise ValueError("invalid direction: " + str(direction))
     frame = bytes(frame)
-    if len(frame) < HEADER_SIZE:
+    if len(frame) < MIN_MESSAGE_SIZE:
         return Message(MSG_UNKNOWN, frame, error="too short")
-    length = struct.unpack_from("<I", frame, 0)[0]
+    length, word4, word6 = struct.unpack_from("<IHH", frame, 0)
     if length != len(frame):
         return Message(MSG_UNKNOWN, frame, error="length %d, %d bytes" % (length, len(frame)))
+    if not header_is_known(length, word4, word6, direction):
+        return Message(MSG_OTHER, frame)
 
     if direction == FROM_RDC:
-        word4, word6, reserved = struct.unpack_from("<HHI", frame, 4)
-        if length == ACK_SIZE and word4 != VERSION:
+        reserved = struct.unpack_from("<I", frame, 8)[0]
+        if word4 != VERSION:  # the known header without the version: an ack
             return Message(MSG_ACK, frame, sequence=word4, status=word6)
-        if word4 != VERSION:
-            return Message(MSG_UNKNOWN, frame, error="version %d" % word4)
         records, error = _parse_records(frame[HEADER_SIZE:], word6, with_tag=True)
         if error:
             return Message(MSG_UNKNOWN, frame, error=error)
         return Message(MSG_TELEMETRY, frame, records=records, reserved=reserved)
 
-    if direction == FROM_CLOUD:
-        sequence, version, count, last = struct.unpack_from("<HHHH", frame, 4)
-        if version == VERSION:
-            records, error = _parse_records(frame[HEADER_SIZE:], count, with_tag=False)
-            if error:
-                return Message(MSG_UNKNOWN, frame, error=error)
-            return Message(MSG_WRITE, frame, records=records, sequence=sequence)
-        if sequence == VERSION and length == CONFIG_SIZE:
-            values = list(struct.unpack_from("<6I", frame, HEADER_SIZE))
-            return Message(MSG_CONFIG, frame, values=values)
-        return Message(MSG_UNKNOWN, frame, error="not a write or config message")
-
-    raise ValueError("invalid direction: " + str(direction))
+    # cloud: a write (the version after the sequence number) or the config
+    sequence, version, count = struct.unpack_from("<HHH", frame, 4)
+    if version == VERSION:
+        records, error = _parse_records(frame[HEADER_SIZE:], count, with_tag=False)
+        if error:
+            return Message(MSG_UNKNOWN, frame, error=error)
+        return Message(MSG_WRITE, frame, records=records, sequence=sequence)
+    values = list(struct.unpack_from("<6I", frame, HEADER_SIZE))
+    return Message(MSG_CONFIG, frame, values=values)
 
 
 # ------------ MessageReader ----------------------------------------------------

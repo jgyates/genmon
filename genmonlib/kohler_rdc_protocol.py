@@ -50,7 +50,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from genmonlib import kohler_rdc_wire as wire
-from genmonlib.kohler_rdc_capture import CaptureRecorder
+from genmonlib.kohler_rdc_capture import (CaptureRecorder, add_unique, handshake_layout_known,
+                                          handshake_private_values, message_private_values,
+                                          replace_private)
 from genmonlib.mylog import SetupLogger
 from genmonlib.mythread import MyThread
 from genmonlib.program_defaults import ProgramDefaults
@@ -69,6 +71,10 @@ HANDSHAKE_FILE = "kohler_rdc_handshake.json"
 CLOUD_HOST_PARAM = 0x2717  # the cloud name the controller is set up with
 ADDRESSES_PER_HOST = 3  # cloud addresses tried for each name
 CAPTURE_FOLDER = "kohler_rdc_captures"  # in the log folder
+# commands from the cloud genmon does not read yet are logged in kohler_rdc.log
+# (their first bytes) the first few times after genmon starts
+CLOUD_COMMANDS_LOGGED = 20
+CLOUD_COMMAND_LOG_BYTES = 64
 # DNS over HTTPS (JSON), asked when the DNS answer for the cloud is genmon
 # itself: a router that answers all DNS queries (for example with ad blocking)
 # also answers the ones sent to the Kohler Cloud DNS Server. The servers are
@@ -277,10 +283,15 @@ class KohlerRDCProtocol(ProtocolBase):
         self.LastMessageTime = None
         self.Stats = collections.OrderedDict(
             [("Sessions", 0), ("Messages", 0), ("Values", 0), ("Cloud Writes", 0),
-             ("Acks", 0), ("Decode Errors", 0), ("Bytes Skipped", 0),
-             ("Cloud Bytes Skipped", 0)])
+             ("Acks", 0), ("Cloud Commands", 0), ("Command Replies", 0),
+             ("Decode Errors", 0), ("Bytes Skipped", 0), ("Cloud Bytes Skipped", 0)])
         self.LastError = None
         self.CloudSkippedLogged = False
+        self.CloudCommandsLogged = 0
+        # the private values of the session (handshake keys, serial number...)
+        # as (original, fake, what), replaced in what is logged; None if the
+        # handshake is not laid out as genmon knows it
+        self.SessionPrivate = None
 
         self.LoadHandshake()
 
@@ -403,6 +414,8 @@ class KohlerRDCProtocol(ProtocolBase):
         self.Count("Messages")
         self.LastMessageTime = datetime.datetime.now()
         if message.kind == wire.MSG_TELEMETRY:
+            if self.SessionPrivate is not None:
+                add_unique(self.SessionPrivate, message_private_values(message))
             for record in message.records:
                 self.Count("Values")
                 if record.param_id == CLOUD_HOST_PARAM:
@@ -411,6 +424,11 @@ class KohlerRDCProtocol(ProtocolBase):
                     self.UpdateRegisterList("%04x" % record.param_id, wire.value_to_hex(record.raw))
         elif message.kind == wire.MSG_ACK:
             self.Count("Acks")
+        elif message.kind == wire.MSG_OTHER:
+            # the controller's answer to a command from the Kohler app
+            self.Count("Command Replies")
+            self.LogDebug("The controller sent a message genmon does not know yet: "
+                          + self.LoggableHex(message.raw))
         else:
             self.Count("Decode Errors")
             self.LogDebug("Message from the controller not decoded: " + str(message.error))
@@ -422,6 +440,35 @@ class KohlerRDCProtocol(ProtocolBase):
             self.Count("Cloud Writes")
             for record in message.records:
                 self.LogDebug("The Kohler cloud set 0x%04X to %s" % (record.param_id, record.value))
+        elif message.kind == wire.MSG_OTHER:
+            # a command from the Kohler app (Rehlko cloud), layout not known
+            # yet: logged in kohler_rdc.log (sent with Submit Logs) for the
+            # first few each time genmon starts
+            self.Count("Cloud Commands")
+            text = ("The Kohler cloud sent a command genmon does not read yet (%d bytes): %s"
+                    % (len(message.raw), self.LoggableHex(message.raw)))
+            if self.CloudCommandsLogged < CLOUD_COMMANDS_LOGGED:
+                self.CloudCommandsLogged += 1
+                self.LogError(text)
+            else:
+                self.LogDebug(text)
+
+    # ---------- KohlerRDCProtocol::LoggableHex----------------------------------
+    # the first bytes of a message as hex, with the session's private values
+    # replaced (not shown if they are not known)
+    def LoggableHex(self, data):
+        if self.SessionPrivate is None:
+            return "not shown (the session's private values are not known)"
+        data = replace_private(bytes(data), self.SessionPrivate)
+        text = binascii.hexlify(data[:CLOUD_COMMAND_LOG_BYTES]).decode()
+        return text + ("..." if len(data) > CLOUD_COMMAND_LOG_BYTES else "")
+
+    # ---------- KohlerRDCProtocol::SetSessionPrivate----------------------------
+    def SetSessionPrivate(self, handshake):
+        if handshake_layout_known(handshake):
+            self.SessionPrivate = add_unique([], handshake_private_values(handshake))
+        else:
+            self.SessionPrivate = None
 
     # ---------- KohlerRDCProtocol::InternetThread-------------------------------
     # checks the internet and the cloud every InternetCheckSeconds
@@ -738,8 +785,9 @@ class KohlerRDCProtocol(ProtocolBase):
             else:
                 self.LogError("Unexpected handshake from the Kohler cloud or the controller, not saved")
             self.LogDebug("Relaying the session to the Kohler cloud (%s)" % self.CloudConnectedTo)
-            capture = self.StartCapture({"cloud_greeting": greeting, "rdc_response": response,
-                                         "config": config}, "relayed to the Kohler cloud")
+            handshake = {"cloud_greeting": greeting, "rdc_response": response, "config": config}
+            self.SetSessionPrivate(handshake)
+            capture = self.StartCapture(handshake, "relayed to the Kohler cloud")
             try:
                 self.Relay(conn, cloud)
             finally:
@@ -821,9 +869,10 @@ class KohlerRDCProtocol(ProtocolBase):
             self.LogDebug("The controller's handshake response is not the saved one")
         conn.sendall(self.Handshake["config"])
         self.LogDebug("Standing in for the Kohler cloud")
-        capture = self.StartCapture({"cloud_greeting": self.Handshake["cloud_greeting"],
-                                     "rdc_response": response, "config": self.Handshake["config"]},
-                                    "genmon stood in for the Kohler cloud")
+        handshake = {"cloud_greeting": self.Handshake["cloud_greeting"],
+                     "rdc_response": response, "config": self.Handshake["config"]}
+        self.SetSessionPrivate(handshake)
+        capture = self.StartCapture(handshake, "genmon stood in for the Kohler cloud")
         try:
             self.ReadLocalSession(conn)
         finally:

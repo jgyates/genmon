@@ -457,6 +457,16 @@ class CommandTests(HomeAssistantTestCase):
         self.assertEqual(self.discovery(fixture, "select", "exercise_day_of_week"), "")
         self.assertEqual(self.discovery(fixture, "number", "exercise_hour"), "")
 
+    def test_custom_controller_without_file(self):
+        # a custom controller with no file in data/homeassistant (Kohler RDC2,
+        # discussion #1161) uses custom.json instead of stopping the add-on
+        fixture = self.start(controller="Kohler RDC2",
+                             start_info={"import_config_file": "Kohler_RDC2.json"})
+        self.assertEqual(fixture.addon.ControllerType, "custom")
+        self.assertEqual(fixture.addon._get_controller_config_filename(), "Kohler_RDC2.json")
+        self.connect(fixture)
+        self.assertIsNotNone(self.discovery(fixture, "sensor", "engine_state"))
+
     def test_custom_controller_buttons(self):
         # buttons from the controller's own definitions (custom_controller.py),
         # with the passcode from the settings where the button asks for one

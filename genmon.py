@@ -466,7 +466,7 @@ class Monitor(MySupport):
                 )
 
             self.AdditionalWatchdogTime = self.config.ReadValue(
-                "watchdog_addition", return_type=int, default=0
+                "watchdog_addition", return_type=float, default=0.0
             )
 
             if self.config.HasOption("version"):

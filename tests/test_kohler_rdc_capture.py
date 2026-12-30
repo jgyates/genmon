@@ -30,6 +30,7 @@ import glob
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -296,6 +297,34 @@ class RecorderTests(unittest.TestCase):
             with self.subTest(handshake=unknown):
                 recorder.start_session(unknown)
                 recorder.add_skipped(wire.FROM_CLOUD, b"\x01" + TOKEN)
+                recorder.end_session()
+                self.assertEqual(rdcsim.Capture.load(self.files()[-1]).messages, [])
+        self.assert_private_data_absent()
+
+    def test_other_messages(self):
+        # messages of a layout genmon does not know (commands from the app and
+        # the controller's answers): like skipped bytes, recorded with the
+        # private values replaced, only when the handshake gave them
+        command = struct.pack("<I", 16) + b"\xfe\x00\x00\x00" + TOKEN
+        reply = bytes.fromhex("08000000fe000000")
+        recorder = self.recorder()
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, identity_message())
+        recorder.add(wire.FROM_CLOUD, command)
+        recorder.add(wire.FROM_RDC, reply)
+        recorder.end_session()
+        self.assert_private_data_absent()
+        capture = rdcsim.Capture.load(self.files()[0])
+        self.assertEqual([d for _, d, _ in capture.messages], ["rdc", "cloud", "rdc"])
+        self.assertEqual(capture.messages[1][2], command[:8] + capture_module.FAKE_TOKEN)
+        self.assertEqual(capture.messages[2][2], reply)
+        self.assertEqual(len(capture.telemetry()), 1)  # the answer is not replayed
+
+        for unknown in [None, unknown_handshake()]:
+            with self.subTest(handshake=unknown):
+                recorder.start_session(unknown)
+                recorder.add(wire.FROM_CLOUD, command)
+                recorder.add(wire.FROM_RDC, reply)
                 recorder.end_session()
                 self.assertEqual(rdcsim.Capture.load(self.files()[-1]).messages, [])
         self.assert_private_data_absent()
