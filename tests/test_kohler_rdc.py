@@ -356,6 +356,40 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertTrue(wait_for(lambda: "09e6" in self.values))
         self.assertEqual(protocol.Mode, protocol_module.MODE_LOCAL)
 
+    def test_auto_relays_at_startup(self):
+        # the internet works when genmon starts: the controller's first
+        # session is relayed to the cloud, without waiting for the internet
+        # to be stable (it was standing in for the cloud for 5 minutes)
+        self.internet = True
+        self.cloud_reachable = "127.0.0.1"
+        capture, cloud = self.start_cloud(STANDBY_CAPTURE)
+        protocol = self.start_protocol(cloud, saved_handshake=STANDBY_CAPTURE,
+                                       kohler_rdc_cloud_mode="auto")
+        self.assertEqual(protocol.StableSeconds, 300)
+        self.start_rdc(protocol, STANDBY_CAPTURE)
+        self.assertTrue(wait_for(lambda: cloud.stats["received"] > 0))
+        self.assertEqual(protocol.Mode, protocol_module.MODE_PROXY)
+        self.assertEqual(protocol.Stats["Sessions"], 1)
+
+    def test_auto_waits_after_an_outage(self):
+        # after an outage, the internet must be up StableSeconds again
+        self.internet = True
+        protocol = self.start_protocol(kohler_rdc_cloud_mode="auto")
+        self.assertTrue(wait_for(protocol.InternetStable))
+        self.internet = False
+        self.assertTrue(wait_for(lambda: not protocol.InternetUp))
+        self.internet = True
+        self.assertTrue(wait_for(lambda: protocol.InternetUp))
+        self.assertFalse(protocol.InternetStable())
+
+    def test_auto_down_at_startup_waits(self):
+        # no internet when genmon starts: when it comes, it must be stable
+        protocol = self.start_protocol(kohler_rdc_cloud_mode="auto")
+        self.assertTrue(protocol.InternetChecked.wait(5))
+        self.internet = True
+        self.assertTrue(wait_for(lambda: protocol.InternetUp))
+        self.assertFalse(protocol.InternetStable())
+
     def test_auto_goes_back_to_the_cloud(self):
         capture, cloud = self.start_cloud(STANDBY_CAPTURE)
         protocol = self.start_protocol(cloud, saved_handshake=STANDBY_CAPTURE,

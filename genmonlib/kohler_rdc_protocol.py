@@ -70,6 +70,9 @@ SOCKET_TIMEOUT = 1.0
 HANDSHAKE_FILE = "kohler_rdc_handshake.json"
 CLOUD_HOST_PARAM = 0x2717  # the cloud name the controller is set up with
 ADDRESSES_PER_HOST = 3  # cloud addresses tried for each name
+# at startup, how long a controller session waits for the first internet
+# check (the controller waits 60 seconds and more for the greeting)
+FIRST_CHECK_WAIT_SECONDS = 30.0
 CAPTURE_FOLDER = "kohler_rdc_captures"  # in the log folder
 # commands from the cloud genmon does not read yet are logged in kohler_rdc.log
 # (their first bytes) the first few times after genmon starts
@@ -279,6 +282,7 @@ class KohlerRDCProtocol(ProtocolBase):
         self.CloudConnectedTo = None
         self.InternetUp = False
         self.InternetUpSince = None
+        self.InternetChecked = threading.Event()  # set after the first check
         self.CloudReachable = None  # address of the cloud, if it answered
         self.LastMessageTime = None
         self.Stats = collections.OrderedDict(
@@ -479,6 +483,10 @@ class KohlerRDCProtocol(ProtocolBase):
                 if up:
                     if self.InternetUpSince is None:
                         self.InternetUpSince = time.time()
+                        if not self.InternetChecked.is_set():
+                            # up at startup: no outage was seen, so relay
+                            # to the cloud now, not after StableSeconds
+                            self.InternetUpSince -= self.StableSeconds
                     if self.Mode == MODE_PROXY and self.CloudConnectedTo:
                         self.CloudReachable = self.CloudConnectedTo
                     elif self.CloudMode == "auto" or self.Handshake is None:
@@ -493,6 +501,7 @@ class KohlerRDCProtocol(ProtocolBase):
                 self.InternetUp = up
             except Exception as e1:
                 self.LogErrorLine("Error in InternetThread: " + str(e1))
+            self.InternetChecked.set()
             if self.WaitForExit("KohlerRDCInternetThread", self.InternetCheckSeconds):
                 return
 
@@ -710,6 +719,9 @@ class KohlerRDCProtocol(ProtocolBase):
     # ---------- KohlerRDCProtocol::ServeSession---------------------------------
     def ServeSession(self, conn):
         destination = self.OriginalDestination(conn)
+        if self.CloudMode == "auto" or self.Handshake is None:
+            # just after startup: the mode depends on the first internet check
+            self.InternetChecked.wait(FIRST_CHECK_WAIT_SECONDS)
         mode = self.ChooseMode()
         if mode == MODE_WAITING:
             self.Mode = MODE_WAITING

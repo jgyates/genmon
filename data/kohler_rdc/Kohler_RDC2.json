@@ -489,12 +489,13 @@
                     "mask": "ffffffff",
                     "type": "object_int_index",
                     "title": "Exercise Mode",
-                    "comment": "from the protocol research; 1 and 3 confirmed by an exercise change in the Kohler app (discussion #1161), 0 and 2 not confirmed",
+                    "comment": "1 to 4 confirmed by exercise changes in the Kohler app (discussion #1161); 0 is from the protocol research, not confirmed",
                     "object": {
                         "0": "Disabled",
                         "1": "Unloaded Full Speed",
-                        "2": "Unloaded",
-                        "3": "Loaded Full Speed"
+                        "2": "Unloaded Cycle",
+                        "3": "Loaded Full Speed",
+                        "4": "Eco Exercise Cycle"
                     }
                 },
                 {
