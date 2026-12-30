@@ -2,7 +2,7 @@
     "controller_name": "Kohler RDC2",
     "information": "Kohler (Rehlko) RDC2 residential controller, read with the Kohler RDC protocol (genmonlib/kohler_rdc_protocol.py), not modbus. The parameter meanings are from the protocol research by Andrew Shayes (https://github.com/andrewroydshayes/rdc-protocol-research) and from captures; alarms and the event log are not decoded yet.",
     "generator_phase": 1,
-    "rated_nominal_rpm": 3600,
+    "rated_nominal_rpm": "Unknown",
     "rated_max_output_power_kw": "Unknown",
     "rated_nominal_voltage": 240,
     "rated_nominal_freq": 60,

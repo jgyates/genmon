@@ -744,6 +744,20 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                 for name in names:
                     self.assertNotIn(name, status)
 
+    def test_nominal_rpm_setting(self):
+        # the controller does not send its rated speed: the Nominal RPM
+        # setting sets the RPM gauge (1800 on a liquid-cooled 48RCLC,
+        # discussion #1161); not set, 3600
+        for setting, nominal in [("1800", 1800), ("3600", 3600), (None, 3600)]:
+            with self.subTest(setting=setting):
+                settings = {} if setting is None else {"nominalRPM": setting}
+                controller = self.controller(**settings)
+                self.assertEqual(int(controller.NominalRPM), nominal)
+                gauge = [tile for tile in controller.TileList if tile.Title == "RPM"]
+                self.assertEqual(len(gauge), 1)
+                self.assertEqual(gauge[0].Nominal, nominal)
+                self.assertEqual(gauge[0].Maximum, nominal * 1.25)
+
     def test_maintenance(self):
         controller = self.controller()
         maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
