@@ -489,7 +489,7 @@
                     "mask": "ffffffff",
                     "type": "object_int_index",
                     "title": "Exercise Mode",
-                    "comment": "from the protocol research, not all values confirmed",
+                    "comment": "from the protocol research; 1 and 3 confirmed by an exercise change in the Kohler app (discussion #1161), 0 and 2 not confirmed",
                     "object": {
                         "0": "Disabled",
                         "1": "Unloaded Full Speed",
