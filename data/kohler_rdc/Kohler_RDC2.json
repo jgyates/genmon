@@ -51,7 +51,7 @@
         },
         "054c": {
             "length": 4,
-            "text": "Load Current (probably A; 0 unless the generator carries the load)"
+            "text": "Load (units not known; 0 unless the generator carries the load)"
         },
         "054e": {
             "length": 4,
