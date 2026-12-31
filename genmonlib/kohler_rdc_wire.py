@@ -44,14 +44,16 @@
 #   write (cloud -> RDC)
 #       [length:u32][sequence:u16][version=2:u16][record count:u16][0:u16]
 #       records: [param id:u16][value length:u32][value]   (no tag, no pad)
+#       (the Rehlko cloud's sequence is always 0x00fe; the older Kohler
+#       cloud numbers its writes)
 #   config (cloud -> RDC), 36 bytes, sent once in the handshake
 #       [length=36:u32][version=2:u16][8:u16][1:u32] six uint32 values
+#   command (cloud -> RDC), 12 bytes, from the Kohler app (Rehlko cloud)
+#       [length=12:u32][0x00fe:u16][command:u16][0:u16][argument:u16]
+#       answered by the RDC with 8 bytes: [length=8:u32][0x00fe:u16][0:u16]
+#       (see build_command; read as "other" messages)
 #   other: any other message of up to OTHER_MAX_SIZE bytes, read by its
-#       length and passed on, its layout not known yet. The Rehlko cloud
-#       (devices.rehlko.com) sends commands from the Kohler app this way: a
-#       test started from the app came as a 12 byte message starting
-#       0c000000 fe, answered by the controller with 08000000 fe000000
-#       (discussion #1161)
+#       length and passed on, its layout not known yet (discussion #1161)
 #
 # Values: 4 bytes are int32, 8 bytes int64 (timestamps are .NET ticks, device
 # local time), other lengths are text (not null terminated) or binary records.
@@ -100,6 +102,28 @@ CREDENTIAL_SIZE = 20
 CAPABILITY_OFFSET = 0x148
 CAPABILITY_BLOCK_SIZE = 32
 CAPABILITY_BLOCKS = 8
+
+# commands (see build_command)
+COMMAND_SIZE = 12
+COMMAND_MARKER = 0x00FE  # word 4 of every Rehlko cloud message, also writes
+COMMAND_START_EXERCISE = 5
+COMMAND_REPLY = struct.pack("<IHH", 8, COMMAND_MARKER, 0)
+# the exercise types of COMMAND_START_EXERCISE, as sent by the Kohler app
+EXERCISE_START_CODES = {
+    "Loaded Full Speed": 0x11,
+    "Unloaded Full Speed": 0x12,
+    "Unloaded Cycle": 0x13,
+    "Eco Exercise Cycle": 0x27,
+}
+# the exercise mode setting (0x0E12): the values the Kohler app writes
+EXERCISE_MODE_PARAM = 0x0E12
+NEXT_EXERCISE_PARAM = 0x0E14
+EXERCISE_MODES = {
+    1: "Unloaded Full Speed",
+    2: "Unloaded Cycle",
+    3: "Loaded Full Speed",
+    4: "Eco Exercise Cycle",
+}
 
 # .NET ticks (100 ns since 1-Jan-0001)
 TICKS_PER_SECOND = 10000000
@@ -268,10 +292,19 @@ class StreamFramer(object):
 
     # ---------- StreamFramer::feed ---------------------------------------------
     def feed(self, data):
+        return [chunk for is_frame, chunk in self.feed_items(data) if is_frame]
+
+    # ---------- StreamFramer::feed_items ---------------------------------------
+    # like feed, but returns all the bytes read, in order, as (is_frame, bytes):
+    # the messages and the runs of bytes skipped. Used to pass a stream on
+    # message by message (all bytes but a message taken out).
+    def feed_items(self, data):
         self.buffer.extend(data)
-        frames = []
+        items = []
+        run = bytearray()  # bytes skipped since the last message
         while len(self.buffer) >= 8:
             if not header_is_valid(self.buffer, self.direction, self.max_size):
+                run.append(self.buffer[0])
                 self.skipped_data.append(self.buffer[0])
                 del self.buffer[0]
                 self.skipped += 1
@@ -279,9 +312,14 @@ class StreamFramer(object):
             length = struct.unpack_from("<I", self.buffer, 0)[0]
             if len(self.buffer) < length:
                 break
-            frames.append(bytes(self.buffer[:length]))
+            if run:
+                items.append((False, bytes(run)))
+                run = bytearray()
+            items.append((True, bytes(self.buffer[:length])))
             del self.buffer[:length]
-        return frames
+        if run:
+            items.append((False, bytes(run)))
+        return items
 
     # ---------- StreamFramer::take_skipped -------------------------------------
     # the bytes skipped (not the start of a message) since the last call
@@ -390,6 +428,28 @@ class MessageReader(object):
             result.append(message)
         return result
 
+    # ---------- MessageReader::feed_items --------------------------------------
+    # all the bytes read, in order, as (message, bytes): message is None for
+    # bytes skipped (see StreamFramer.feed_items)
+    def feed_items(self, data):
+        result = []
+        for is_frame, chunk in self.framer.feed_items(data):
+            if not is_frame:
+                result.append((None, chunk))
+                continue
+            message = decode_message(chunk, self.direction)
+            self.messages += 1
+            if message.kind == MSG_UNKNOWN:
+                self.errors += 1
+            self.records += len(message.records)
+            result.append((message, chunk))
+        return result
+
+    # ---------- MessageReader::pending -----------------------------------------
+    # number of bytes waiting for the rest of a message
+    def pending(self):
+        return self.framer.pending()
+
     # ---------- MessageReader::skipped -----------------------------------------
     @property
     def skipped(self):
@@ -428,6 +488,21 @@ def build_write(sequence, records):
         count += 1
     header = struct.pack("<IHHHH", HEADER_SIZE + len(body), sequence, VERSION, count, 0)
     return bytes(header + body)
+
+
+# ---------- build_command -------------------------------------------------------
+# a command from the Kohler app (Rehlko cloud), as captured (discussion #1161):
+# [length=12:u32][0x00fe:u16][command:u16][0:u16][argument:u16]. The controller
+# answers with COMMAND_REPLY. COMMAND_START_EXERCISE starts an exercise, its
+# argument the exercise type (EXERCISE_START_CODES).
+def build_command(command, argument=0):
+    return struct.pack("<IHHHH", COMMAND_SIZE, COMMAND_MARKER, command, 0, argument)
+
+
+# ---------- is_command_reply ----------------------------------------------------
+# True if frame (from the controller) is its answer to a command
+def is_command_reply(frame):
+    return len(frame) == len(COMMAND_REPLY) and bytes(frame[:6]) == COMMAND_REPLY[:6]
 
 
 # ---------- build_ack -----------------------------------------------------------

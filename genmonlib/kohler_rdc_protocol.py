@@ -20,6 +20,11 @@
 #            local  stand in for the cloud, once a handshake has been saved
 #                   (the first session is relayed to save it)
 #
+#          genmon also sends the exercise commands of the Kohler app to the
+#          controller when asked (WriteValues, SendCommand; the
+#          kohler_rdc_exercise_commands setting), between the cloud's messages.
+#          The controller's answers to them are not passed on to the cloud.
+#
 #          Each value the controller sends is passed to the controller class as
 #          a register: the parameter id as 4 hex digits ("044c"), the value as
 #          hex (see kohler_rdc_wire.value_to_hex).
@@ -85,6 +90,50 @@ CLOUD_COMMAND_LOG_BYTES = 64
 # certificates hold these addresses).
 DOH_SERVERS = ["https://8.8.8.8/resolve", "https://1.1.1.1/dns-query"]
 DOH_CACHE_SECONDS = 600  # how long an answer is used before asking again
+# writes and commands genmon sends to the controller (the exercise commands,
+# kohler_rdc_exercise_commands): how long the controller has to answer one,
+# and how long a request waits to be sent and answered
+REPLY_TIMEOUT = 10.0
+SEND_TIMEOUT = 20.0
+REPLY_ACK = "ack"  # a write, answered with an ack
+REPLY_COMMAND = "command"  # a command, answered with wire.COMMAND_REPLY
+
+
+# ---------- start_exercise_type -------------------------------------------------
+# the exercise type of a start exercise command (wire.build_command), "Unknown
+# (0x..)" for a code not known; None if frame is not one
+def start_exercise_type(frame):
+    if len(frame) != wire.COMMAND_SIZE:
+        return None
+    marker, command, _, argument = struct.unpack_from("<HHHH", frame, 4)
+    if marker != wire.COMMAND_MARKER or command != wire.COMMAND_START_EXERCISE:
+        return None
+    for name, code in wire.EXERCISE_START_CODES.items():
+        if code == argument:
+            return name
+    return "Unknown (0x%02x)" % argument
+
+
+# ------------ ControllerRequest ------------------------------------------------
+# a write or a command genmon sends to the controller. The session thread
+# sends it (SendRequests) and sets done when the controller answers; error is
+# None if it was accepted, else why not.
+class ControllerRequest(object):
+
+    def __init__(self, frame, reply, description):
+        self.frame = bytes(frame)
+        self.reply = reply  # REPLY_ACK or REPLY_COMMAND
+        self.description = description
+        self.done = threading.Event()
+        self.sent = False
+        self.cancelled = False
+        self.error = None
+
+    # ---------- ControllerRequest::finish --------------------------------------
+    def finish(self, error=None):
+        if not self.done.is_set():
+            self.error = error
+            self.done.set()
 
 
 # ---------- resolve_with_server -------------------------------------------------
@@ -288,6 +337,7 @@ class KohlerRDCProtocol(ProtocolBase):
         self.Stats = collections.OrderedDict(
             [("Sessions", 0), ("Messages", 0), ("Values", 0), ("Cloud Writes", 0),
              ("Acks", 0), ("Cloud Commands", 0), ("Command Replies", 0),
+             ("Sent by genmon", 0),
              ("Decode Errors", 0), ("Bytes Skipped", 0), ("Cloud Bytes Skipped", 0)])
         self.LastError = None
         self.CloudSkippedLogged = False
@@ -296,6 +346,16 @@ class KohlerRDCProtocol(ProtocolBase):
         # as (original, fake, what), replaced in what is logged; None if the
         # handshake is not laid out as genmon knows it
         self.SessionPrivate = None
+
+        # requests genmon sends to the controller (SendToController): waiting
+        # to be sent, and the answers the controller owes, in order, for
+        # writes (acks) and commands, each (request, time sent); request is
+        # None for a write or command the cloud sent. The Rehlko cloud gives
+        # every write the same sequence number, so the answers are matched by
+        # their order.
+        self.Outbox = collections.deque()
+        self.Awaiting = {REPLY_ACK: collections.deque(), REPLY_COMMAND: collections.deque()}
+        self.CloudSequence = wire.COMMAND_MARKER  # the sequence of the cloud's last write
 
         self.LoadHandshake()
 
@@ -440,17 +500,22 @@ class KohlerRDCProtocol(ProtocolBase):
     # ---------- KohlerRDCProtocol::ProcessCloudMessage--------------------------
     def ProcessCloudMessage(self, message):
         self.TxPacketCount += 1
+        self.NoteCloudRequest(message)
         if message.kind == wire.MSG_WRITE:
             self.Count("Cloud Writes")
             for record in message.records:
                 self.LogDebug("The Kohler cloud set 0x%04X to %s" % (record.param_id, record.value))
         elif message.kind == wire.MSG_OTHER:
-            # a command from the Kohler app (Rehlko cloud), layout not known
-            # yet: logged in kohler_rdc.log (sent with Submit Logs) for the
-            # first few each time genmon starts
+            # a command from the Kohler app (Rehlko cloud): logged in
+            # kohler_rdc.log (sent with Submit Logs) for the first few each
+            # time genmon starts
             self.Count("Cloud Commands")
-            text = ("The Kohler cloud sent a command genmon does not read yet (%d bytes): %s"
-                    % (len(message.raw), self.LoggableHex(message.raw)))
+            exercise = start_exercise_type(message.raw)
+            if exercise is not None:
+                text = "The Kohler app started an exercise: " + exercise
+            else:
+                text = ("The Kohler cloud sent a command genmon does not read yet (%d bytes): %s"
+                        % (len(message.raw), self.LoggableHex(message.raw)))
             if self.CloudCommandsLogged < CLOUD_COMMANDS_LOGGED:
                 self.CloudCommandsLogged += 1
                 self.LogError(text)
@@ -700,6 +765,7 @@ class KohlerRDCProtocol(ProtocolBase):
                     self.Session = None
                     self.Mode = MODE_NONE
                     self.CloudConnectedTo = None
+                    self.ResetRequests("The connection to the controller ended")
             self.LogDebug("Controller session ended")
 
     # ---------- KohlerRDCProtocol::ChooseMode-----------------------------------
@@ -810,12 +876,18 @@ class KohlerRDCProtocol(ProtocolBase):
             self.CloudConnectedTo = None
 
     # ---------- KohlerRDCProtocol::Relay----------------------------------------
-    # copy each side to the other, reading the messages, until one side closes
+    # copy each side to the other, reading the messages, until one side closes.
+    # The controller's data is passed on as it comes, except while it owes
+    # genmon an answer: then message by message, without genmon's answers
+    # (the cloud did not send what they answer).
     def Relay(self, conn, cloud):
         from_rdc = wire.MessageReader(wire.FROM_RDC)
         from_cloud = wire.MessageReader(wire.FROM_CLOUD)
-        peers = {conn: cloud, cloud: conn}
+        self.ResetRequests("The connection to the controller started again", outbox=False)
+        by_message = False
         while not self.IsStopping:
+            if not self.SendRequests(conn, from_rdc, from_cloud):
+                return
             readable, _, _ = select.select([conn, cloud], [], [], SOCKET_TIMEOUT)
             for sock in readable:
                 try:
@@ -827,19 +899,182 @@ class KohlerRDCProtocol(ProtocolBase):
                 if not data:
                     return
                 try:
-                    peers[sock].sendall(data)
+                    if sock is conn:
+                        by_message = self.RelayFromRDC(data, cloud, from_rdc, by_message)
+                    else:
+                        conn.sendall(data)
+                        for message in from_cloud.feed(data):
+                            self.Capture(wire.FROM_CLOUD, message)
+                            self.ProcessCloudMessage(message)
+                        self.UpdateSkipped(from_cloud)
                 except OSError:
                     return
-                if sock is conn:
-                    for message in from_rdc.feed(data):
-                        self.Capture(wire.FROM_RDC, message)
-                        self.ProcessRDCMessage(message)
-                    self.UpdateSkipped(from_rdc)
-                else:
-                    for message in from_cloud.feed(data):
-                        self.Capture(wire.FROM_CLOUD, message)
-                        self.ProcessCloudMessage(message)
-                    self.UpdateSkipped(from_cloud)
+
+    # ---------- KohlerRDCProtocol::RelayFromRDC---------------------------------
+    # pass data from the controller on to the cloud and read its messages.
+    # by_message: data is being passed on message by message. Returns whether
+    # the next data must be.
+    def RelayFromRDC(self, data, cloud, reader, by_message):
+        by_message = by_message or self.AwaitingGenmon()
+        if not by_message:
+            cloud.sendall(data)
+            for message in reader.feed(data):
+                self.Capture(wire.FROM_RDC, message)
+                self.MatchReply(message)
+                self.ProcessRDCMessage(message)
+        else:
+            out = bytearray()
+            for message, chunk in reader.feed_items(data):
+                if message is not None:
+                    self.Capture(wire.FROM_RDC, message)
+                    ours = self.MatchReply(message)
+                    self.ProcessRDCMessage(message)
+                    if ours:
+                        continue
+                out += chunk
+            if out:
+                cloud.sendall(bytes(out))
+        self.UpdateSkipped(reader)
+        # message by message until genmon is owed nothing and no message is
+        # part read (its first bytes are held, not passed on yet). Passed on
+        # as it came, a part read message has been passed on already: it
+        # must not be passed on again. genmon only sends a request when no
+        # message is part read (SendRequests), so this never starts in one.
+        return self.AwaitingGenmon() or (by_message and reader.pending() > 0)
+
+    # ---------- KohlerRDCProtocol::SendToController-----------------------------
+    # send a write or command to the controller and wait for its answer.
+    # Returns None if the controller accepted it, else why not.
+    def SendToController(self, frame, reply, description, timeout=SEND_TIMEOUT):
+        if self.InputFile is not None:
+            return "Not available in simulation"
+        with self.Lock:
+            if self.Session is None or self.Mode not in (MODE_PROXY, MODE_LOCAL):
+                return "The controller is not connected to genmon"
+            request = ControllerRequest(frame, reply, description)
+            self.Outbox.append(request)
+        if request.done.wait(timeout):
+            return request.error
+        with self.Lock:
+            request.cancelled = True
+            if request in self.Outbox:
+                self.Outbox.remove(request)
+        if request.done.is_set():
+            return request.error
+        return ("No answer from the controller" if request.sent
+                else "Not sent: the connection with the controller was busy")
+
+    # ---------- KohlerRDCProtocol::WriteValues----------------------------------
+    # write values to the controller as the cloud does: records are
+    # (parameter id, value bytes)
+    def WriteValues(self, records, description):
+        frame = wire.build_write(self.CloudSequence, records)
+        return self.SendToController(frame, REPLY_ACK, description)
+
+    # ---------- KohlerRDCProtocol::SendCommand----------------------------------
+    def SendCommand(self, command, argument, description):
+        frame = wire.build_command(command, argument)
+        return self.SendToController(frame, REPLY_COMMAND, description)
+
+    # ---------- KohlerRDCProtocol::SendRequests---------------------------------
+    # called by the session thread: send the next request, once the
+    # controller owes nothing and no message is part read in either
+    # direction (so the request goes between two messages). Returns False if
+    # the connection failed.
+    def SendRequests(self, conn, from_rdc, from_cloud=None):
+        with self.Lock:
+            self.ExpireReplies()
+            while self.Outbox and self.Outbox[0].cancelled:
+                self.Outbox.popleft()
+            if not self.Outbox or any(self.Awaiting.values()):
+                return True
+            if from_rdc.pending() or (from_cloud is not None and from_cloud.pending()):
+                return True
+            request = self.Outbox.popleft()
+            try:
+                conn.sendall(request.frame)
+            except OSError as e1:
+                request.finish("Unable to send to the controller: " + str(e1))
+                return False
+            request.sent = True
+            self.Awaiting[request.reply].append((request, time.time()))
+            self.Stats["Sent by genmon"] += 1
+        self.LogError("Sent to the controller: %s (%s)"
+                      % (request.description, binascii.hexlify(request.frame).decode()))
+        return True
+
+    # ---------- KohlerRDCProtocol::NoteCloudRequest-----------------------------
+    # a write or command from the cloud went to the controller: it owes the
+    # cloud an answer
+    def NoteCloudRequest(self, message):
+        if message.kind == wire.MSG_WRITE:
+            reply = REPLY_ACK
+            self.CloudSequence = message.sequence
+        elif message.kind == wire.MSG_OTHER and len(message.raw) == wire.COMMAND_SIZE:
+            reply = REPLY_COMMAND
+        else:
+            return
+        with self.Lock:
+            self.Awaiting[reply].append((None, time.time()))
+
+    # ---------- KohlerRDCProtocol::MatchReply-----------------------------------
+    # an answer from the controller: True if it answers genmon's request (it
+    # is then not passed on to the cloud)
+    def MatchReply(self, message):
+        if message.kind == wire.MSG_ACK:
+            reply = REPLY_ACK
+        elif message.kind == wire.MSG_OTHER and wire.is_command_reply(message.raw):
+            reply = REPLY_COMMAND
+        else:
+            return False
+        with self.Lock:
+            if not self.Awaiting[reply]:
+                return False
+            request, _ = self.Awaiting[reply].popleft()
+        if request is None:
+            return False
+        if reply == REPLY_ACK and message.status != wire.ACK_OK:
+            error = "The controller did not accept it (status %d)" % message.status
+        else:
+            error = None
+        request.finish(error)
+        self.LogError("The controller answered: %s: %s" % (request.description, error or "OK"))
+        return True
+
+    # ---------- KohlerRDCProtocol::AwaitingGenmon-------------------------------
+    # True if the controller owes genmon an answer
+    def AwaitingGenmon(self):
+        with self.Lock:
+            return any(request is not None
+                       for queue in self.Awaiting.values() for request, _ in queue)
+
+    # ---------- KohlerRDCProtocol::ExpireReplies--------------------------------
+    # answers not given in REPLY_TIMEOUT are no longer expected (call with
+    # Lock held)
+    def ExpireReplies(self):
+        now = time.time()
+        for queue in self.Awaiting.values():
+            while queue and now - queue[0][1] > REPLY_TIMEOUT:
+                request, _ = queue.popleft()
+                if request is not None:
+                    request.finish("No answer from the controller")
+                    self.LogError("No answer from the controller: " + request.description)
+
+    # ---------- KohlerRDCProtocol::ResetRequests--------------------------------
+    # a session starts or ends: no answers are owed (the requests that wait
+    # for one fail with error); outbox: the requests not sent fail too
+    def ResetRequests(self, error, outbox=True):
+        with self.Lock:
+            for queue in self.Awaiting.values():
+                for request, _ in queue:
+                    if request is not None:
+                        request.finish(error)
+                queue.clear()
+            if outbox:
+                for request in self.Outbox:
+                    request.finish(error)
+                self.Outbox.clear()
+            self.CloudSequence = wire.COMMAND_MARKER
 
     # ---------- KohlerRDCProtocol::UpdateSkipped--------------------------------
     # the bytes reader skipped (not read as messages): counted, and recorded
@@ -894,7 +1129,10 @@ class KohlerRDCProtocol(ProtocolBase):
     def ReadLocalSession(self, conn):
 
         reader = wire.MessageReader(wire.FROM_RDC)
+        self.ResetRequests("The connection to the controller started again", outbox=False)
         while not self.IsStopping:
+            if not self.SendRequests(conn, reader):
+                return
             try:
                 data = conn.recv(65536)
             except socket.timeout:
@@ -906,6 +1144,7 @@ class KohlerRDCProtocol(ProtocolBase):
                     return
                 for message in reader.feed(data):
                     self.Capture(wire.FROM_RDC, message)
+                    self.MatchReply(message)
                     self.ProcessRDCMessage(message)
                 self.UpdateSkipped(reader)
             if self.CloudMode == "auto" and self.InternetStable() and self.CloudReachable:

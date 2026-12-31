@@ -29,6 +29,7 @@
 # -------------------------------------------------------------------------------
 
 import binascii
+import datetime
 import glob
 import json
 import logging
@@ -39,6 +40,7 @@ import stat
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -315,6 +317,175 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertIn([wire.FROM_CLOUD, command], [[d, f] for _, d, f in recorded.messages])
         self.assertIn([wire.FROM_RDC, rdcsim.command_reply(command)],
                       [[d, f] for _, d, f in recorded.messages])
+
+    def start_streaming(self, mode="proxy", **settings):
+        """A session with the controller simulator, relayed (proxy) or with
+        genmon standing in for the cloud (local)."""
+        if mode == "local":
+            cloud = None
+            protocol = self.start_protocol(None, saved_handshake=HANDSHAKE_CAPTURE,
+                                           kohler_rdc_cloud_mode="local", **settings)
+        else:
+            _, cloud = self.start_cloud()
+            protocol = self.start_protocol(cloud, kohler_rdc_cloud_mode="proxy", **settings)
+        rdc = self.start_rdc(protocol)
+        self.assertTrue(wait_for(lambda: rdc.replay_done.is_set() and protocol.RxPacketCount > 0))
+        self.assertEqual(protocol.Mode, mode)
+        return protocol, rdc, cloud
+
+    def test_genmon_write(self):
+        # an exercise setting written by genmon (kohler_rdc_exercise_commands):
+        # the controller takes it and reports the new value; its ack is
+        # genmon's, not passed on to the cloud (which sent no write)
+        protocol, rdc, cloud = self.start_streaming()
+        error = protocol.WriteValues([(wire.EXERCISE_MODE_PARAM, wire.encode_int32(2))], "exercise mode 2")
+        self.assertIsNone(error)
+        self.assertEqual(rdc.values[wire.EXERCISE_MODE_PARAM].value, 2)
+        self.assertTrue(wait_for(lambda: self.values.get("0e12") == "%08x" % 2))
+        self.assertTrue(wait_for(lambda: wire.EXERCISE_MODE_PARAM in cloud.values))
+        self.assertEqual(cloud.values[wire.EXERCISE_MODE_PARAM].value, 2)  # the cloud gets the new value
+        self.assertEqual(cloud.acks, [])
+        self.assertEqual(protocol.Stats["Sent by genmon"], 1)
+        self.assertEqual(protocol.Stats["Bytes Skipped"], 0)
+        # written as the Rehlko cloud writes: sequence 0x00fe
+        self.assertEqual(protocol.CloudSequence, wire.COMMAND_MARKER)
+
+        # the cloud's writes and their acks still pass, and the data from the
+        # controller is passed on as it comes again
+        sequence = cloud.send_write([(0x0E11, wire.encode_int32(25))])
+        self.assertTrue(wait_for(lambda: sequence in cloud.acks))
+        self.assertEqual(cloud.acks, [sequence])
+        self.assertFalse(protocol.AwaitingGenmon())
+        # genmon's next write uses the cloud's sequence
+        self.assertIsNone(protocol.WriteValues([(0x0E11, wire.encode_int32(20))], "duration"))
+        self.assertEqual(protocol.CloudSequence, sequence)
+        self.assertEqual(rdc.values[0x0E11].value, 20)
+        self.assertEqual(cloud.acks, [sequence])
+        protocol.Close()
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertIn("Sent to the controller: exercise mode 2 (", log)
+        self.assertIn("The controller answered: exercise mode 2: OK", log)
+
+    def test_genmon_command(self):
+        # Start an Exercise from genmon: the controller's answer is not passed
+        # on to the cloud
+        protocol, rdc, cloud = self.start_streaming()
+        error = protocol.SendCommand(wire.COMMAND_START_EXERCISE, 0x13, "start an exercise, Unloaded Cycle")
+        self.assertIsNone(error)
+        self.assertEqual(rdc.commands, [bytes.fromhex("0c000000fe00050000001300")])
+        sequence = cloud.send_write([(0x0E11, wire.encode_int32(25))])
+        self.assertTrue(wait_for(lambda: sequence in cloud.acks))
+        self.assertEqual(cloud.replies, [])
+        self.assertEqual(protocol.Stats["Cloud Commands"], 0)
+
+    def test_genmon_and_cloud_writes_together(self):
+        # a write from the cloud and one from genmon at the same time: each
+        # gets its own answer
+        protocol, rdc, cloud = self.start_streaming()
+        results = []
+        for _ in range(5):
+            sender = threading.Thread(target=lambda: results.append(
+                protocol.WriteValues([(0x0E12, wire.encode_int32(4))], "mode 4")))
+            sequence = cloud.send_write([(0x0E11, wire.encode_int32(25))])
+            sender.start()
+            sender.join(15)
+            self.assertTrue(wait_for(lambda: sequence in cloud.acks))
+        self.assertEqual(results, [None] * 5)
+        self.assertEqual(len(cloud.acks), 5)
+        self.assertEqual(protocol.Stats["Sent by genmon"], 5)
+
+    def test_relay_split_messages(self):
+        # what the cloud gets from the controller is the controller's data, in
+        # any pieces, without genmon's answers only
+        class Sink(object):
+            def __init__(self):
+                self.data = bytearray()
+
+            def sendall(self, data):
+                self.data += data
+
+        protocol = self.start_protocol(None, kohler_rdc_cloud_mode="proxy")
+        telemetry = wire.build_telemetry([(0x0453, wire.encode_int32(134)), (0x2715, bytes(300))])
+        ack = wire.build_ack(wire.COMMAND_MARKER)
+        reply = wire.COMMAND_REPLY
+        for genmon in (False, True):
+            for size in (1, 5, 7, 64, 1000):
+                with self.subTest(genmon=genmon, size=size):
+                    # the cloud's write and genmon's write answered, in order,
+                    # then genmon's command (after a cloud command)
+                    stream = telemetry + ack + telemetry + ack + telemetry + reply + reply + telemetry
+                    expected = telemetry + ack + telemetry + (b"" if genmon else ack) + telemetry + reply + (
+                        b"" if genmon else reply) + telemetry
+                    requests = []
+                    with protocol.Lock:
+                        protocol.Awaiting[protocol_module.REPLY_ACK].append((None, time.time()))
+                        protocol.Awaiting[protocol_module.REPLY_COMMAND].append((None, time.time()))
+                        for reply_kind in (protocol_module.REPLY_ACK, protocol_module.REPLY_COMMAND):
+                            request = protocol_module.ControllerRequest(b"", reply_kind, "test")
+                            requests.append(request)
+                            protocol.Awaiting[reply_kind].append((request if genmon else None, time.time()))
+                    sink = Sink()
+                    reader = wire.MessageReader(wire.FROM_RDC)
+                    by_message = False
+                    for start in range(0, len(stream), size):
+                        by_message = protocol.RelayFromRDC(stream[start:start + size], sink, reader, by_message)
+                    self.assertEqual(bytes(sink.data), expected)
+                    self.assertFalse(by_message)
+                    self.assertEqual([r.done.is_set() for r in requests], [genmon, genmon])
+                    self.assertFalse(any(protocol.Awaiting.values()))
+
+    def test_genmon_write_local(self):
+        # standing in for the cloud, genmon's writes and commands work the same
+        protocol, rdc, _ = self.start_streaming("local")
+        self.assertIsNone(protocol.WriteValues([(0x0E12, wire.encode_int32(3))], "mode 3"))
+        self.assertEqual(rdc.values[0x0E12].value, 3)
+        self.assertIsNone(protocol.SendCommand(wire.COMMAND_START_EXERCISE, 0x27, "eco"))
+        self.assertEqual(rdc.commands, [wire.build_command(wire.COMMAND_START_EXERCISE, 0x27)])
+
+    def test_genmon_write_not_connected(self):
+        protocol = self.start_protocol(None, kohler_rdc_cloud_mode="proxy")
+        self.assertEqual(protocol.WriteValues([(0x0E12, wire.encode_int32(3))], "mode 3"),
+                         "The controller is not connected to genmon")
+        self.assertEqual(list(protocol.Outbox), [])
+
+    def test_genmon_request_not_answered(self):
+        # no answer in REPLY_TIMEOUT: the request fails and is no longer waited for
+        protocol = self.start_protocol(None, kohler_rdc_cloud_mode="proxy")
+        request = protocol_module.ControllerRequest(b"", protocol_module.REPLY_ACK, "mode 3")
+        with protocol.Lock:
+            protocol.Awaiting[protocol_module.REPLY_ACK].append(
+                (request, time.time() - protocol_module.REPLY_TIMEOUT - 1))
+            protocol.Awaiting[protocol_module.REPLY_COMMAND].append((None, time.time()))
+            protocol.ExpireReplies()
+        self.assertEqual(request.error, "No answer from the controller")
+        self.assertEqual(len(protocol.Awaiting[protocol_module.REPLY_ACK]), 0)
+        self.assertEqual(len(protocol.Awaiting[protocol_module.REPLY_COMMAND]), 1)
+        # an ack that is not accepted
+        request = protocol_module.ControllerRequest(b"", protocol_module.REPLY_ACK, "mode 3")
+        protocol.Awaiting[protocol_module.REPLY_ACK].append((request, time.time()))
+        ack = wire.decode_message(wire.build_ack(0xFE, status=0), wire.FROM_RDC)
+        self.assertTrue(protocol.MatchReply(ack))
+        self.assertEqual(request.error, "The controller did not accept it (status 0)")
+        # the session ends: what waits fails
+        request = protocol_module.ControllerRequest(b"", protocol_module.REPLY_ACK, "mode 3")
+        protocol.Outbox.append(request)
+        protocol.ResetRequests("ended")
+        self.assertEqual(request.error, "ended")
+        self.assertEqual(list(protocol.Outbox), [])
+
+    def test_app_start_exercise_logged(self):
+        # Start an Exercise in the Kohler app is logged by its type
+        protocol, rdc, cloud = self.start_streaming()
+        self.assertTrue(cloud.send_raw(wire.build_command(wire.COMMAND_START_EXERCISE, 0x12)))
+        self.assertTrue(wait_for(lambda: len(cloud.replies) == 1))
+        self.assertEqual(cloud.replies, [wire.COMMAND_REPLY])
+        protocol.Close()
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertIn("The Kohler app started an exercise: Unloaded Full Speed", log)
+        self.assertEqual(protocol_module.start_exercise_type(wire.build_command(5, 0x55)), "Unknown (0x55)")
+        self.assertIsNone(protocol_module.start_exercise_type(wire.build_command(6, 0x11)))
 
     def test_command_log_private(self):
         # the device keys and the texts that identify the generator are
@@ -889,6 +1060,74 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(controller.GetEngineState(), "Exercising (Loaded Full Speed)")
         self.assertEqual(controller.GetBaseStatus(), "EXERCISING")
         self.assertTrue(controller.GeneratorIsRunning())
+
+    def test_exercise_commands_off(self):
+        # off by default: no buttons, and the commands are refused
+        controller = self.controller()
+        self.assertEqual(controller.GetButtons(), [])
+        self.assertEqual(controller.GetStartInfo()["buttons"], [])
+        self.assertIsNone(controller.GetButtons(singlebuttonname="set_exercise_mode"))
+        command = json.dumps([{"onewordcommand": "start_exercise_eco",
+                               "command_sequence": [{"reg": "command", "value": "0027"}]}])
+        self.assertEqual(controller.SetCommandButton("set_button_command=" + command),
+                         "Exercise commands are off (the Kohler Exercise Commands setting)")
+        self.assertEqual(controller.SetGeneratorRemoteCommand("setremote=start_exercise_eco"),
+                         "Exercise commands are off (the Kohler Exercise Commands setting)")
+
+    def test_exercise_commands(self):
+        controller = self.controller(kohler_rdc_exercise_commands="True")
+        buttons = controller.GetStartInfo()["buttons"]
+        self.assertEqual([b["onewordcommand"] for b in buttons],
+                         ["start_exercise_unloaded_cycle", "start_exercise_unloaded_full_speed",
+                          "start_exercise_loaded_full_speed", "start_exercise_eco",
+                          "set_exercise_mode", "set_next_exercise"])
+        # valid for the web page's button checks
+        self.assertEqual(controller.GetButtonsCommon(buttons), buttons)
+        self.assertIn("moves the house load", buttons[2]["tooltip"])
+
+        protocol = controller.Protocol
+        sent = []
+        with mock.patch.object(protocol, "SendCommand", lambda *a: sent.append(a)), \
+                mock.patch.object(protocol, "WriteValues", lambda *a: sent.append(a)):
+            # the web page's buttons
+            for button, value in [("start_exercise_loaded_full_speed", 0x11), ("start_exercise_eco", 0x27)]:
+                command = [{"onewordcommand": button,
+                            "command_sequence": [{"reg": "command", "value": "%04x" % value}]}]
+                self.assertEqual(controller.SetCommandButton("set_button_command=" + json.dumps(command)), "OK")
+            command = [{"onewordcommand": "set_exercise_mode",
+                        "command_sequence": [{"reg": "0e12", "input_title": "Mode (1 to 4)", "type": "int",
+                                              "value": 2}]}]
+            self.assertEqual(controller.SetCommandButton("set_button_command=" + json.dumps(command)), "OK")
+            next_exercise = (datetime.datetime.now() + datetime.timedelta(days=3)).replace(
+                hour=12, minute=30, second=0, microsecond=0)
+            command = [{"onewordcommand": "set_next_exercise",
+                        "command_sequence": [{"reg": "0e14", "value": next_exercise.strftime("%Y-%m-%d %H:%M")}]}]
+            self.assertEqual(controller.SetCommandButton("set_button_command=" + json.dumps(command)), "OK")
+            # setremote (MQTT, Home Assistant): the commands without a value
+            self.assertEqual(controller.SetGeneratorRemoteCommand("setremote=start_exercise_unloaded_cycle"), "OK")
+            self.assertEqual(controller.SetGeneratorRemoteCommand("setremote=set_exercise_mode"),
+                             "This command needs a value: use the Maintenance page")
+            # values that are not sent
+            self.assertEqual(controller.RunExerciseCommand("set_exercise_mode", 5), "The exercise mode must be 1 to 4")
+            self.assertEqual(controller.RunExerciseCommand("set_exercise_mode", "x"), "The exercise mode must be 1 to 4")
+            self.assertEqual(controller.RunExerciseCommand("set_next_exercise", "2020-01-01 12:00"),
+                             "The next exercise must be in the future")
+            self.assertEqual(controller.RunExerciseCommand("set_next_exercise", "next week"),
+                             "The next exercise must be given as YYYY-MM-DD HH:MM")
+            self.assertEqual(controller.RunExerciseCommand("start_engine"), "Command not found.")
+        self.assertEqual(sent, [
+            (wire.COMMAND_START_EXERCISE, 0x11, "start an exercise, Loaded Full Speed"),
+            (wire.COMMAND_START_EXERCISE, 0x27, "start an exercise, Eco Exercise Cycle"),
+            ([(0x0E12, wire.encode_int32(2))], "exercise mode 2, Unloaded Cycle"),
+            ([(0x0E14, wire.encode_int64(wire.datetime_to_ticks(next_exercise)))],
+             "next exercise " + next_exercise.strftime("%Y-%m-%d %H:%M")),
+            (wire.COMMAND_START_EXERCISE, 0x13, "start an exercise, Unloaded Cycle"),
+        ])
+        # the controller's answer is passed back
+        with mock.patch.object(protocol, "SendCommand", lambda *a: "No answer from the controller"):
+            self.assertEqual(controller.RunExerciseCommand("start_exercise_eco"), "No answer from the controller")
+        # genmon's simulation sends nothing
+        self.assertEqual(controller.RunExerciseCommand("start_exercise_eco"), "Not available in simulation")
 
     def test_transfer_switch(self):
         # a 20 kW set in a utility outage: 0960 is 2 from transfer to

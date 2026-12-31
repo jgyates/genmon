@@ -294,6 +294,41 @@ class FramerTests(unittest.TestCase):
         self.assertEqual((reader.skipped, reader.errors), (0, 0))
         self.assertIn("other", repr(messages[1]))
 
+    def test_feed_items_in_order(self):
+        # every byte read comes back, in order: the messages and the runs of
+        # bytes skipped (to pass a stream on with a message taken out)
+        garbage = b"\x00\x01\x02\x03\xff\xff\xff\xff\x02\x00\x05"
+        stream = VOLTAGES + garbage + VOLTAGES + VOLTAGES
+        framer = wire.StreamFramer(wire.FROM_RDC)
+        items = framer.feed_items(stream[:len(VOLTAGES) + 20]) + framer.feed_items(stream[len(VOLTAGES) + 20:])
+        self.assertEqual(items, [(True, VOLTAGES), (False, garbage), (True, VOLTAGES), (True, VOLTAGES)])
+        self.assertEqual(b"".join(chunk for _, chunk in items), stream)
+        self.assertEqual(framer.take_skipped(), garbage)
+        reader = wire.MessageReader(wire.FROM_RDC)
+        items = reader.feed_items(VOLTAGES + ACK + VOLTAGES[:5])
+        self.assertEqual([(m.kind, chunk) for m, chunk in items],
+                         [(wire.MSG_TELEMETRY, VOLTAGES), (wire.MSG_ACK, ACK)])
+        self.assertEqual(reader.pending(), 5)
+        self.assertEqual(reader.messages, 2)
+
+    def test_commands(self):
+        # Start an Exercise in the Kohler app, as captured (discussion #1161)
+        captured = {"Loaded Full Speed": "0c000000fe00050000001100",
+                    "Unloaded Full Speed": "0c000000fe00050000001200",
+                    "Unloaded Cycle": "0c000000fe00050000001300",
+                    "Eco Exercise Cycle": "0c000000fe00050000002700"}
+        for name, frame in captured.items():
+            command = wire.build_command(wire.COMMAND_START_EXERCISE, wire.EXERCISE_START_CODES[name])
+            self.assertEqual(command.hex(), frame)
+            message = wire.decode_message(command, wire.FROM_CLOUD)
+            self.assertEqual(message.kind, wire.MSG_OTHER)
+        reply = bytes.fromhex("08000000fe000000")
+        self.assertEqual(wire.COMMAND_REPLY, reply)
+        self.assertTrue(wire.is_command_reply(reply))
+        self.assertFalse(wire.is_command_reply(ACK))
+        self.assertFalse(wire.is_command_reply(bytes.fromhex("08000000fd000000")))
+        self.assertEqual(sorted(wire.EXERCISE_MODES.values()), sorted(wire.EXERCISE_START_CODES))
+
     def test_long_other_message_skipped(self):
         # past OTHER_MAX_SIZE a message of an unknown layout is skipped
         long_one = struct.pack("<I", wire.OTHER_MAX_SIZE + 1) + b"\xfe" * (wire.OTHER_MAX_SIZE - 3)

@@ -183,6 +183,7 @@ class RDCSimulator(Simulator):
         self.retry_delay = retry_delay
         self.handshake_timeout = handshake_timeout
         self.values = {}  # param id -> Record, what the controller has reported
+        self.commands = []  # the commands received (bytes)
         self.streaming = threading.Event()  # set while a session is streaming
         self.replay_done = threading.Event()  # set when the capture has been sent
         self.socket = None
@@ -308,6 +309,7 @@ class RDCSimulator(Simulator):
                     # controller in discussion #1161 answered one (0c000000fe...
                     # -> 08000000 fe000000)
                     self.count("commands")
+                    self.commands.append(message.raw)
                     self.log("command: %s" % binascii.hexlify(message.raw).decode())
                     try:
                         with self.send_lock:
@@ -459,7 +461,7 @@ class CloudSimulator(Simulator):
 
 # ---------- command_reply -------------------------------------------------------
 # the controller's answer to a command from the app: 8 bytes, the length and
-# the command's fifth byte (only one command seen so far)
+# the command's fifth byte (0xfe in every command seen: 08000000 fe000000)
 def command_reply(command):
     return struct.pack("<II", 8, command[4] if len(command) > 4 else 0)
 
