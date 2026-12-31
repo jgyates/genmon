@@ -876,9 +876,28 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         for register, value in [("044c", 3602), ("05bf", 17), ("0961", 3), ("3750", 1)]:
             controller.UpdateRegisterList(register, "%08x" % value)
         self.assertEqual(controller.GetEngineState(), "Exercising (Unloaded Full Speed)")
-        self.assertEqual(controller.GetGeneratorStatus(), "Unloaded Full Speed")
+        self.assertEqual(controller.GetGeneratorStatus(), "Full Speed")
         self.assertEqual(controller.GetBaseStatus(), "EXERCISING")
         self.assertTrue(controller.GeneratorIsRunning())
+
+    def test_loaded_full_speed_exercise(self):
+        # values a 26 RCA-A sent 8 s after a Loaded Full Speed exercise was
+        # started from the Kohler app
+        controller = self.controller()
+        for register, value in [("044c", 3601), ("05bf", 11), ("0960", 1), ("0961", 3), ("3750", 1)]:
+            controller.UpdateRegisterList(register, "%08x" % value)
+        self.assertEqual(controller.GetEngineState(), "Exercising (Loaded Full Speed)")
+        self.assertEqual(controller.GetBaseStatus(), "EXERCISING")
+        self.assertTrue(controller.GeneratorIsRunning())
+
+    def test_transfer_switch(self):
+        # a 20 kW set in a utility outage: 0960 is 2 from transfer to
+        # retransfer, 1 otherwise (also in exercises without load)
+        controller = self.controller()
+        for value, expected in [(1, "Utility"), (2, "Generator"), (7, "Unknown")]:
+            controller.UpdateRegisterList("0960", "%08x" % value)
+            status = self.flatten(controller.DisplayStatus(DictOut=True)["Status"])
+            self.assertEqual(status["Transfer Switch"], expected)
 
     def test_outage(self):
         controller = self.controller()

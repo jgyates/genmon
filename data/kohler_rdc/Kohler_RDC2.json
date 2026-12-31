@@ -49,6 +49,10 @@
             "length": 4,
             "text": "Generator Voltage (secondary), V x 10"
         },
+        "054c": {
+            "length": 4,
+            "text": "Load Current (probably A; 0 unless the generator carries the load)"
+        },
         "054e": {
             "length": 4,
             "text": "Generator Frequency, Hz x 10"
@@ -123,7 +127,7 @@
         },
         "0960": {
             "length": 4,
-            "text": "Engine Running (1 standby, 2 running)"
+            "text": "Transfer Switch (1 utility, 2 generator)"
         },
         "0961": {
             "length": 4,
@@ -189,6 +193,10 @@
             "length": 4,
             "text": "Engine Running Flag"
         },
+        "3782": {
+            "length": 4,
+            "text": "Utility Lost (probably; 1 from utility loss until it returns)"
+        },
         "378c": {
             "length": 4,
             "text": "Load Shed HVAC A"
@@ -225,7 +233,7 @@
     ],
     "engine_state": [
         {
-            "comment": "23 was seen for about a second before cranking, at the start of a test started from the Kohler app (discussion #1161); its name in the Kohler app is not known",
+            "comment": "23 was seen for about a second before cranking, at the start of a test started from the Kohler app (discussion #1161); its name in the Kohler app is not known. 11 was seen during a Loaded Full Speed exercise started from the Kohler app",
             "reg": "05bf",
             "mask": "ffffffff",
             "type": "object_int_index",
@@ -239,6 +247,7 @@
                 "6": "Stopping",
                 "7": "Crank On",
                 "10": "Exercising (Variable Speed)",
+                "11": "Exercising (Loaded Full Speed)",
                 "15": "Standby",
                 "17": "Exercising (Unloaded Full Speed)",
                 "18": "Exercising (Full Speed)",
@@ -248,6 +257,7 @@
     ],
     "generator_status": [
         {
+            "comment": "3 is seen at full speed in exercises and also while the generator still carries the load after utility returns (discussion #1161), so it is not always unloaded",
             "reg": "0961",
             "mask": "ffffffff",
             "type": "object_int_index",
@@ -256,7 +266,7 @@
                 "0": "Starting",
                 "1": "Normal",
                 "2": "Running Under Load",
-                "3": "Unloaded Full Speed"
+                "3": "Full Speed"
             }
         }
     ],
@@ -274,6 +284,7 @@
                 "6": "RUNNING",
                 "7": "RUNNING",
                 "10": "EXERCISING",
+                "11": "EXERCISING",
                 "15": "READY",
                 "17": "EXERCISING",
                 "18": "EXERCISING",
@@ -445,6 +456,18 @@
                     "title": "Utility Frequency",
                     "units": "Hz",
                     "round": 1
+                },
+                {
+                    "comment": "2 from transfer to retransfer in a utility outage; stays 1 in exercises without load (discussion #1161)",
+                    "reg": "0960",
+                    "mask": "ffffffff",
+                    "type": "object_int_index",
+                    "title": "Transfer Switch",
+                    "default": "Unknown",
+                    "object": {
+                        "1": "Utility",
+                        "2": "Generator"
+                    }
                 }
             ]
         },
