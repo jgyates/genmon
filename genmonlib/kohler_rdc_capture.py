@@ -23,7 +23,10 @@
 #          Private data is replaced with made up values of the same length,
 #          everywhere it appears: the device token and credential (from the
 #          handshake) and the serial number, account id and controller id
-#          texts. Other text values are kept: check a capture before posting
+#          texts. The controller's MAC address, its network addresses and the
+#          number 0x05A1 (different on each controller, probably its serial
+#          number) are replaced too. Other text values are kept: check a
+#          capture before posting
 #          it (readable_text lists them). The token and credential are found
 #          by their place in the handshake: a handshake that is not laid out
 #          as genmon knows it (wire.handshake_is_valid) is left out of the
@@ -61,6 +64,29 @@ PRIVATE_TEXT_PARAMS = {
     0x05B1: "account id",
     0x0597: "controller id",
 }
+# number values that identify the controller: the fake value, and what it is
+PRIVATE_NUMBER_PARAMS = {
+    0x05A1: (bytes([0x12, 0x34, 0x56, 0x78]), "controller number"),
+    0x0FAA: (bytes([0x00, 0x14, 0x6F, 0x12, 0x34, 0x56, 0, 0]), "MAC address"),
+}
+# the network addresses of the controller, its router and name servers and the
+# cloud (or genmon), with the made up address for each (192.0.2.0/24 is
+# reserved for examples). Replaced in these values only, not wherever the same
+# 4 bytes appear: an address such as 1.1.1.1 is also part of other values.
+ADDRESS_PARAMS = {
+    0x0F3D: bytes([192, 0, 2, 10]),
+    0x0F41: bytes([192, 0, 2, 1]),
+    0x0F43: bytes([192, 0, 2, 2]),
+    0x0F45: bytes([192, 0, 2, 3]),
+    0x0FA0: bytes([192, 0, 2, 10]),
+    0x0FA4: bytes([192, 0, 2, 1]),
+    0x0FA6: bytes([192, 0, 2, 2]),
+    0x0FA8: bytes([192, 0, 2, 3]),
+    0x0FAE: bytes([192, 0, 2, 20]),
+}
+# a number is replaced everywhere it appears only if it has this many bytes
+# that are not 0, so a small one does not change unrelated values
+MIN_NUMBER_BYTES = 4
 FAKE_TOKEN = bytes(range(0x11, 0x11 + wire.TOKEN_SIZE))
 FAKE_CREDENTIAL = bytes(range(0x21, 0x21 + wire.CREDENTIAL_SIZE))
 
@@ -107,15 +133,47 @@ def handshake_private_values(handshake):
 
 
 # ---------- message_private_values ----------------------------------------------
-# the private texts in a message from the controller: list of (original, fake, what)
+# the private values in a message from the controller that are replaced
+# everywhere they appear: list of (original, fake, what)
 def message_private_values(message):
     found = []
     for record in message.records:
-        if record.param_id in PRIVATE_TEXT_PARAMS and isinstance(record.value, str):
-            text = bytes(record.raw)
-            fake = fake_text(text.decode("latin-1")).encode("latin-1")
-            found.append((text, fake, PRIVATE_TEXT_PARAMS[record.param_id]))
+        raw = bytes(record.raw)
+        if record.param_id in PRIVATE_TEXT_PARAMS:
+            # by the bytes: a text of 4 or 8 characters is decoded as a number
+            if all(byte == 0 or 32 <= byte < 127 for byte in raw):
+                fake = fake_text(raw.decode("latin-1")).encode("latin-1")
+                found.append((raw, fake, PRIVATE_TEXT_PARAMS[record.param_id]))
+        elif record.param_id in PRIVATE_NUMBER_PARAMS:
+            fake, what = PRIVATE_NUMBER_PARAMS[record.param_id]
+            if len(raw) == len(fake) and sum(1 for byte in raw if byte) >= MIN_NUMBER_BYTES:
+                size = 6 if record.param_id == 0x0FAA else len(raw)  # a MAC address is padded
+                found.append((raw[:size], fake[:size], what))
     return found
+
+
+# ---------- replace_numbers -----------------------------------------------------
+# the frame of a message with the private numbers and network addresses in its
+# records replaced (a value that is all zeros is not set, and kept)
+def replace_numbers(frame, message):
+    if message.kind == wire.MSG_TELEMETRY:
+        before, after = 8, 2  # the record's header, and the padding
+    elif message.kind == wire.MSG_WRITE:
+        before, after = 6, 0
+    else:
+        return frame
+    frame = bytearray(frame)
+    offset = wire.HEADER_SIZE
+    for record in message.records:
+        start = offset + before
+        end = start + len(record.raw)
+        fake = ADDRESS_PARAMS.get(record.param_id)
+        if fake is None:
+            fake = PRIVATE_NUMBER_PARAMS.get(record.param_id, (None, None))[0]
+        if fake is not None and len(fake) == len(record.raw) and any(record.raw):
+            frame[start:end] = fake
+        offset = end + after
+    return bytes(frame)
 
 
 # ---------- add_unique ----------------------------------------------------------
@@ -155,8 +213,12 @@ def anonymize(capture):
     if capture.get("Handshake"):
         for key in capture["Handshake"]:
             capture["Handshake"][key] = replace_private(capture["Handshake"][key], replacements)
-    capture["Messages"] = [[t, d, replace_private(frame, replacements)]
-                           for t, d, frame in capture["Messages"]]
+    messages = []
+    for t, direction, frame in capture["Messages"]:
+        if direction in (wire.FROM_RDC, wire.FROM_CLOUD):
+            frame = replace_numbers(frame, wire.decode_message(frame, direction))
+        messages.append([t, direction, replace_private(frame, replacements)])
+    capture["Messages"] = messages
 
     # nothing private may be left
     for original, _, what in replacements:
@@ -368,7 +430,7 @@ class CaptureRecorder(object):
                 return  # its layout is not known: like skipped bytes
             if direction == wire.FROM_RDC:
                 add_unique(self.replacements, message_private_values(message))
-            self.write_line(direction, frame)
+            self.write_line(direction, replace_numbers(frame, message))
 
     # ---------- CaptureRecorder::add_skipped -----------------------------------
     # bytes from direction that were not read as messages (passed on as they

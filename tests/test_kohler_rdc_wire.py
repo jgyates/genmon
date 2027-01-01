@@ -36,6 +36,7 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_DIR)
 sys.path.insert(0, os.path.join(REPO_DIR, "tests", "sim"))
 
+from genmonlib import kohler_rdc_capture as capture_module  # noqa: E402
 from genmonlib import kohler_rdc_wire as wire  # noqa: E402
 import rdc_capture  # noqa: E402
 
@@ -454,6 +455,11 @@ class CaptureTests(unittest.TestCase):
                     if record.param_id in rdc_capture.PRIVATE_TEXT_PARAMS:
                         text = record.value
                         self.assertEqual(text, rdc_capture.fake_text(text), path)
+            # nor a MAC address, network address or controller number:
+            # replacing them again changes nothing
+            for _, direction, frame in messages:
+                message = wire.decode_message(frame, direction)
+                self.assertTrue(capture_module.replace_numbers(frame, message) == frame, path)
 
 
 class CaptureToolTests(unittest.TestCase):

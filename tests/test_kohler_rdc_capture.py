@@ -5,8 +5,8 @@
 #          files genmon records (the kohler_rdc_capture setting):
 #
 #            - the private data (device token and credential, serial number,
-#              account and controller ids) is never written, also in the
-#              files after the first of a session
+#              account and controller ids, MAC and network addresses) is never
+#              written, also in the files after the first of a session
 #            - the files load in the simulator (tests/sim/rdcsim.py)
 #            - a new file for each session and at the size limit, the oldest
 #              removed past the file limit
@@ -53,7 +53,11 @@ CREDENTIAL = bytes(range(0x80, 0x80 + wire.CREDENTIAL_SIZE))
 SERIAL = b"GS9876ABCD21"
 ACCOUNT = b"5550001234"
 CONTROLLER_ID = b"AB998877-1"
-PRIVATE = [TOKEN, TOKEN[::-1], CREDENTIAL, SERIAL, ACCOUNT, CONTROLLER_ID]
+CONTROLLER_NUMBER = b"\xa7\x31\x5c\x99"  # 0x05A1
+MAC = b"\x00\x14\x6f\xde\xad\x42"
+ADDRESS = bytes([10, 77, 88, 99])
+PRIVATE = [TOKEN, TOKEN[::-1], CREDENTIAL, SERIAL, ACCOUNT, CONTROLLER_ID, CONTROLLER_NUMBER,
+           MAC, ADDRESS]
 
 
 def handshake():
@@ -381,7 +385,59 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(capture.greeting()[:wire.TOKEN_SIZE], bytes(wire.TOKEN_SIZE))
 
 
+    def network_message(self):
+        return wire.build_telemetry([(0x05A1, CONTROLLER_NUMBER), (0x0FA0, ADDRESS),
+                                     (0x0FA2, bytes([255, 255, 255, 0])),
+                                     (0x0FA6, bytes([1, 1, 1, 1])), (0x0FA8, bytes(4)),
+                                     (0x0FAA, MAC + bytes(2)), (0x0FAE, ADDRESS)])
+
+    def test_network_values_replaced(self):
+        recorder = self.recorder()
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, self.network_message())
+        # the MAC address and the controller number inside another value
+        recorder.add(wire.FROM_RDC, wire.build_telemetry([(0x2715, b"\x07" + MAC + CONTROLLER_NUMBER)]))
+        # the bytes of the name server's address in other values are kept
+        other = wire.build_telemetry([(0x2716, bytes([1] * 9)), (0x09E6, bytes([1, 1, 1, 1]))])
+        recorder.add(wire.FROM_RDC, other)
+        recorder.add(wire.FROM_CLOUD, wire.build_write(3, [(0x0E11, wire.encode_int32(20)),
+                                                           (0x0F3D, ADDRESS)]))
+        recorder.end_session()
+        self.assert_private_data_absent()
+        messages = rdcsim.Capture.load(self.files()[0]).messages
+        self.assertEqual(len(messages), 4)
+        records = {r.param_id: r.raw for r in wire.decode_message(messages[0][2], "rdc").records}
+        self.assertEqual(records, {
+            0x05A1: bytes([0x12, 0x34, 0x56, 0x78]), 0x0FA0: bytes([192, 0, 2, 10]),
+            0x0FA2: bytes([255, 255, 255, 0]), 0x0FA6: bytes([192, 0, 2, 2]), 0x0FA8: bytes(4),
+            0x0FAA: bytes([0x00, 0x14, 0x6F, 0x12, 0x34, 0x56, 0, 0]),
+            0x0FAE: bytes([192, 0, 2, 20])})
+        self.assertEqual(messages[2][2], other)
+        records = {r.param_id: r.raw for r in wire.decode_message(messages[3][2], "cloud").records}
+        self.assertEqual(records, {0x0E11: wire.encode_int32(20), 0x0F3D: bytes([192, 0, 2, 10])})
+
+    def test_short_texts_replaced(self):
+        # texts of 4 and 8 characters, which are decoded as numbers
+        recorder = self.recorder()
+        recorder.start_session(handshake())
+        recorder.add(wire.FROM_RDC, wire.build_telemetry([(0x058D, b"GM775533"), (0x0597, b"AB98")]))
+        recorder.end_session()
+        message = wire.decode_message(rdcsim.Capture.load(self.files()[0]).messages[0][2], "rdc")
+        self.assertEqual([r.raw for r in message.records], [b"XX123456", b"XX12"])
+
+
 class AnonymizeTests(unittest.TestCase):
+
+    def test_network_values_replaced(self):
+        message = wire.build_telemetry([(0x0FA0, ADDRESS), (0x0FAA, MAC + bytes(2)),
+                                        (0x05A1, CONTROLLER_NUMBER)])
+        capture = {"Handshake": None, "Messages": [[0.0, "rdc", message]]}
+        capture_module.anonymize(capture)
+        for value in (ADDRESS, MAC, CONTROLLER_NUMBER):
+            self.assertNotIn(value, capture["Messages"][0][2])
+        once = [list(m) for m in capture["Messages"]]
+        capture_module.anonymize(capture)  # again changes nothing
+        self.assertEqual(capture["Messages"], once)
 
     def test_unknown_handshake_left_out(self):
         capture = {"Handshake": unknown_handshake(), "Messages": [[0.0, "rdc", identity_message()]]}
