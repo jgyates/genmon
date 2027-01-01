@@ -12,8 +12,8 @@
 #          genmon can not start or stop the generator. With the
 #          kohler_rdc_exercise_commands setting on, the Maintenance page has
 #          the exercise commands of the Kohler app: start an exercise, set the
-#          exercise mode and the next exercise (sent to the controller as the
-#          Kohler cloud sends them).
+#          exercise mode, the duration and the next exercise (sent to the
+#          controller as the Kohler cloud sends them).
 #
 #  AUTHOR: Jason G Yates
 #    DATE: 20-Dec-2026
@@ -27,7 +27,7 @@ import os
 from genmonlib import kohler_rdc_wire as wire
 from genmonlib.custom_controller import CustomController
 from genmonlib.kohler_rdc_capture import SUPPORT_ZIP_NAME
-from genmonlib.kohler_rdc_protocol import HANDSHAKE_FILE, KohlerRDCProtocol
+from genmonlib.kohler_rdc_protocol import HANDSHAKE_FILE, REFUSED, KohlerRDCProtocol
 
 # values longer than this (the controller's event log, up to 50 KB) are not
 # kept: they would make the register display and support data large, and
@@ -46,6 +46,7 @@ START_EXERCISE_COMMANDS = [
     ("start_exercise_eco", "Eco Exercise Cycle", "Start Exercise: Eco Exercise Cycle"),
 ]
 SET_EXERCISE_MODE = "set_exercise_mode"
+SET_EXERCISE_DURATION = "set_exercise_duration"
 SET_NEXT_EXERCISE = "set_next_exercise"
 NEXT_EXERCISE_FORMAT = "%Y-%m-%d %H:%M"
 START_TOOLTIP = ("Starts the exercise now, as Start an Exercise in the Kohler app does. genmon can not "
@@ -56,8 +57,12 @@ LOADED_TOOLTIP = ("Starts the exercise now, as Start an Exercise in the Kohler a
 MODE_TOOLTIP = ("The type of the scheduled exercises, as Schedule an Exercise in the Kohler app sets it. "
                 "In Home Assistant it is a number: 1 Unloaded Full Speed, 2 Unloaded Cycle, "
                 "3 Loaded Full Speed, 4 Eco Exercise Cycle.")
+DURATION_TOOLTIP = ("How long the scheduled exercises run, 10 to 30 minutes, as the Kohler app allows.")
 NEXT_TOOLTIP = ("The date and time of the next scheduled exercise, in the generator's time. The exercises "
                 "after it follow at the exercise frequency.")
+# a refused start: seen while the engine was still stopping
+START_REFUSED = ("The controller did not start the exercise. If the engine has just run, wait until the "
+                 "Engine State is Standby and try again.")
 
 
 class KohlerRDC(CustomController):
@@ -288,6 +293,15 @@ class KohlerRDC(CustomController):
                                   "options": {str(mode): name for mode, name in wire.EXERCISE_MODES.items()}}],
         })
         buttons.append({
+            "onewordcommand": SET_EXERCISE_DURATION,
+            "title": "Set Exercise Duration",
+            "tooltip": DURATION_TOOLTIP,
+            # Home Assistant takes the unit from the title and the range from
+            # the expression (10 to 30)
+            "command_sequence": [{"reg": "%04x" % wire.EXERCISE_DURATION_PARAM, "input_title": "Minutes",
+                                  "type": "int", "length": 2, "bounds_regex": "^([12][0-9]|30)$"}],
+        })
+        buttons.append({
             "onewordcommand": SET_NEXT_EXERCISE,
             "title": "Set Next Exercise",
             "tooltip": NEXT_TOOLTIP,
@@ -338,7 +352,7 @@ class KohlerRDC(CustomController):
                               + CmdString)
                 return "Error"
             Command = CmdList[1].strip().lower()
-            if Command in (SET_EXERCISE_MODE, SET_NEXT_EXERCISE):
+            if Command in (SET_EXERCISE_MODE, SET_EXERCISE_DURATION, SET_NEXT_EXERCISE):
                 return "This command needs a value: use the Maintenance page"
             return self.RunExerciseCommand(Command)
         except Exception as e1:
@@ -360,6 +374,8 @@ class KohlerRDC(CustomController):
                 error = self.Protocol.SendCommand(wire.COMMAND_START_EXERCISE,
                                                   wire.EXERCISE_START_CODES[exercise],
                                                   "start an exercise, " + exercise)
+                if error == REFUSED:
+                    error = START_REFUSED
                 return self.CommandResult("Start an exercise (%s)" % exercise, error)
         if command == SET_EXERCISE_MODE:
             try:
@@ -371,6 +387,16 @@ class KohlerRDC(CustomController):
             error = self.Protocol.WriteValues([(wire.EXERCISE_MODE_PARAM, wire.encode_int32(mode))],
                                               "exercise mode %d, %s" % (mode, wire.EXERCISE_MODES[mode]))
             return self.CommandResult("Set the exercise mode to " + wire.EXERCISE_MODES[mode], error)
+        if command == SET_EXERCISE_DURATION:
+            try:
+                minutes = int(str(value).strip())
+            except (TypeError, ValueError):
+                minutes = 0
+            if not wire.EXERCISE_DURATION_MIN <= minutes <= wire.EXERCISE_DURATION_MAX:
+                return "The exercise duration must be 10 to 30 minutes"
+            error = self.Protocol.WriteValues([(wire.EXERCISE_DURATION_PARAM, wire.encode_int32(minutes))],
+                                              "exercise duration %d minutes" % minutes)
+            return self.CommandResult("Set the exercise duration to %d minutes" % minutes, error)
         if command == SET_NEXT_EXERCISE:
             try:
                 when = datetime.datetime.strptime(str(value).strip(), NEXT_EXERCISE_FORMAT)

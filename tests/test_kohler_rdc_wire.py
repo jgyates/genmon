@@ -325,9 +325,23 @@ class FramerTests(unittest.TestCase):
         reply = bytes.fromhex("08000000fe000000")
         self.assertEqual(wire.COMMAND_REPLY, reply)
         self.assertTrue(wire.is_command_reply(reply))
+        self.assertEqual(wire.command_result(reply), wire.RESULT_OK)
+        # refused, as captured from a 48RCLC whose engine was still stopping
+        refused = bytes.fromhex("08000000fe00ebff")
+        self.assertTrue(wire.is_command_reply(refused))
+        self.assertEqual(wire.command_result(refused), -21)
         self.assertFalse(wire.is_command_reply(ACK))
         self.assertFalse(wire.is_command_reply(bytes.fromhex("08000000fd000000")))
         self.assertEqual(sorted(wire.EXERCISE_MODES.values()), sorted(wire.EXERCISE_START_CODES))
+
+    def test_ack_result(self):
+        # a write taken and one refused (exercise mode 4 on a 48RCLC, which has
+        # no Eco), as captured (discussion #1161): the status is 1 in both
+        for frame, result in [("0e000000fe000100000000000000", wire.RESULT_OK),
+                              ("0e000000fe0001000000ffff0000", -1)]:
+            message = wire.decode_message(bytes.fromhex(frame), wire.FROM_RDC)
+            self.assertEqual((message.kind, message.status, message.result), (wire.MSG_ACK, wire.ACK_OK, result))
+            self.assertEqual(wire.build_ack(0xFE, result=result).hex(), frame)
 
     def test_long_other_message_skipped(self):
         # past OTHER_MAX_SIZE a message of an unknown layout is skipped

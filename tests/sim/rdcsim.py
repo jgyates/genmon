@@ -184,6 +184,7 @@ class RDCSimulator(Simulator):
         self.handshake_timeout = handshake_timeout
         self.values = {}  # param id -> Record, what the controller has reported
         self.commands = []  # the commands received (bytes)
+        self.refuse = False  # True: refuse writes and commands, as a 48RCLC answered (#1161)
         self.streaming = threading.Event()  # set while a session is streaming
         self.replay_done = threading.Event()  # set when the capture has been sent
         self.socket = None
@@ -298,8 +299,10 @@ class RDCSimulator(Simulator):
                     self.log("write %d: %s" % (message.sequence, message.records))
                     try:
                         with self.send_lock:
-                            self.socket.sendall(wire.build_ack(message.sequence))
+                            self.socket.sendall(wire.build_ack(message.sequence, result=-1 if self.refuse else 0))
                         self.count("acks")
+                        if self.refuse:
+                            continue
                         # the controller reports the new values
                         self.send(wire.build_telemetry(message.records))
                     except OSError:
@@ -313,7 +316,7 @@ class RDCSimulator(Simulator):
                     self.log("command: %s" % binascii.hexlify(message.raw).decode())
                     try:
                         with self.send_lock:
-                            self.socket.sendall(command_reply(message.raw))
+                            self.socket.sendall(command_reply(message.raw, -21 if self.refuse else 0))
                     except OSError:
                         return
                 elif message.kind == wire.MSG_UNKNOWN:
@@ -461,9 +464,10 @@ class CloudSimulator(Simulator):
 
 # ---------- command_reply -------------------------------------------------------
 # the controller's answer to a command from the app: 8 bytes, the length and
-# the command's fifth byte (0xfe in every command seen: 08000000 fe000000)
-def command_reply(command):
-    return struct.pack("<II", 8, command[4] if len(command) > 4 else 0)
+# the command's fifth byte (0xfe in every command seen: 08000000 fe000000), and
+# the result (-21 if refused: 08000000 fe00ebff)
+def command_reply(command, result=0):
+    return struct.pack("<IHh", 8, command[4] if len(command) > 4 else 0, result)
 
 
 # ---------- parse_write ---------------------------------------------------------

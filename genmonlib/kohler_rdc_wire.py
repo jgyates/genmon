@@ -40,7 +40,9 @@
 #       [length:u32][version=2:u16][record count:u16][reserved:u32]
 #       records: [param id:u16][tag:u16][value length:u32][value][pad=0:u16]
 #   ack (RDC -> cloud), 14 bytes, answers a write
-#       [length=14:u32][sequence:u16][status=1:u16][zeros:6]
+#       [length=14:u32][sequence:u16][status=1:u16][0:u16][result:i16][0:u16]
+#       result: 0, or -1 if the controller refused the value (status is 1
+#       then too; seen for an exercise mode the model does not have)
 #   write (cloud -> RDC)
 #       [length:u32][sequence:u16][version=2:u16][record count:u16][0:u16]
 #       records: [param id:u16][value length:u32][value]   (no tag, no pad)
@@ -50,7 +52,10 @@
 #       [length=36:u32][version=2:u16][8:u16][1:u32] six uint32 values
 #   command (cloud -> RDC), 12 bytes, from the Kohler app (Rehlko cloud)
 #       [length=12:u32][0x00fe:u16][command:u16][0:u16][argument:u16]
-#       answered by the RDC with 8 bytes: [length=8:u32][0x00fe:u16][0:u16]
+#       answered by the RDC with 8 bytes:
+#       [length=8:u32][0x00fe:u16][result:i16]
+#       result: 0, or -21 if refused (seen for a start exercise while the
+#       engine was still stopping)
 #       (see build_command; read as "other" messages)
 #   other: any other message of up to OTHER_MAX_SIZE bytes, read by its
 #       length and passed on, its layout not known yet (discussion #1161)
@@ -80,6 +85,7 @@ OTHER_MAX_SIZE = 64
 VERSION = 2
 TAG_SCALAR = 0x00C0  # almost every record; 0x0000 in some session start records
 ACK_OK = 1
+RESULT_OK = 0  # the result in an ack or an answer to a command
 # the largest message seen is 50140 bytes (the event log, param 0x2715)
 MAX_MESSAGE_SIZE = 1024 * 1024
 
@@ -118,6 +124,10 @@ EXERCISE_START_CODES = {
 # the exercise mode setting (0x0E12): the values the Kohler app writes
 EXERCISE_MODE_PARAM = 0x0E12
 NEXT_EXERCISE_PARAM = 0x0E14
+# the exercise duration setting in minutes, and the range the Kohler app offers
+EXERCISE_DURATION_PARAM = 0x0E11
+EXERCISE_DURATION_MIN = 10
+EXERCISE_DURATION_MAX = 30
 EXERCISE_MODES = {
     1: "Unloaded Full Speed",
     2: "Unloaded Cycle",
@@ -162,13 +172,13 @@ class Record(object):
 # a decoded message. kind is one of the MSG_ values; raw is the whole message.
 #   telemetry: records, reserved
 #   write: records, sequence
-#   ack: sequence, status
+#   ack: sequence, status, result (RESULT_OK or why refused)
 #   config: values (list of int)
 #   unknown: error says why it could not be decoded
 class Message(object):
 
     def __init__(self, kind, raw, records=None, sequence=None, status=None,
-                 reserved=None, values=None, error=None):
+                 reserved=None, values=None, error=None, result=None):
         self.kind = kind
         self.raw = bytes(raw)
         self.records = records if records is not None else []
@@ -177,6 +187,7 @@ class Message(object):
         self.reserved = reserved
         self.values = values if values is not None else []
         self.error = error
+        self.result = result
 
     def __repr__(self):
         if self.kind == MSG_UNKNOWN:
@@ -387,7 +398,11 @@ def decode_message(frame, direction):
     if direction == FROM_RDC:
         reserved = struct.unpack_from("<I", frame, 8)[0]
         if word4 != VERSION:  # the known header without the version: an ack
-            return Message(MSG_ACK, frame, sequence=word4, status=word6)
+            # the result is the second of three values; any that is not 0
+            # is taken as a refusal
+            results = [value for value in struct.unpack_from("<3h", frame, 8) if value != RESULT_OK]
+            return Message(MSG_ACK, frame, sequence=word4, status=word6,
+                           result=results[0] if results else RESULT_OK)
         records, error = _parse_records(frame[HEADER_SIZE:], word6, with_tag=True)
         if error:
             return Message(MSG_UNKNOWN, frame, error=error)
@@ -493,7 +508,7 @@ def build_write(sequence, records):
 # ---------- build_command -------------------------------------------------------
 # a command from the Kohler app (Rehlko cloud), as captured (discussion #1161):
 # [length=12:u32][0x00fe:u16][command:u16][0:u16][argument:u16]. The controller
-# answers with COMMAND_REPLY. COMMAND_START_EXERCISE starts an exercise, its
+# answers with COMMAND_REPLY (see command_result). COMMAND_START_EXERCISE starts an exercise, its
 # argument the exercise type (EXERCISE_START_CODES).
 def build_command(command, argument=0):
     return struct.pack("<IHHHH", COMMAND_SIZE, COMMAND_MARKER, command, 0, argument)
@@ -505,9 +520,16 @@ def is_command_reply(frame):
     return len(frame) == len(COMMAND_REPLY) and bytes(frame[:6]) == COMMAND_REPLY[:6]
 
 
+# ---------- command_result ------------------------------------------------------
+# the result in an answer to a command (is_command_reply): RESULT_OK or why
+# the controller refused it
+def command_result(frame):
+    return struct.unpack_from("<h", frame, 6)[0]
+
+
 # ---------- build_ack -----------------------------------------------------------
-def build_ack(sequence, status=ACK_OK):
-    return struct.pack("<IHH6x", ACK_SIZE, sequence, status)
+def build_ack(sequence, status=ACK_OK, result=RESULT_OK):
+    return struct.pack("<IHH2xh2x", ACK_SIZE, sequence, status, result)
 
 
 # ---------- build_config --------------------------------------------------------

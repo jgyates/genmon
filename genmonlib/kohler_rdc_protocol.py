@@ -97,6 +97,8 @@ REPLY_TIMEOUT = 10.0
 SEND_TIMEOUT = 20.0
 REPLY_ACK = "ack"  # a write, answered with an ack
 REPLY_COMMAND = "command"  # a command, answered with wire.COMMAND_REPLY
+# the error of a request the controller answered but refused
+REFUSED = "The controller did not accept it"
 
 
 # ---------- start_exercise_type -------------------------------------------------
@@ -1033,12 +1035,16 @@ class KohlerRDCProtocol(ProtocolBase):
             request, _ = self.Awaiting[reply].popleft()
         if request is None:
             return False
-        if reply == REPLY_ACK and message.status != wire.ACK_OK:
-            error = "The controller did not accept it (status %d)" % message.status
+        if reply == REPLY_ACK:
+            refused = message.status != wire.ACK_OK or message.result != wire.RESULT_OK
+            detail = "status %d, result %d" % (message.status, message.result)
         else:
-            error = None
-        request.finish(error)
-        self.LogError("The controller answered: %s: %s" % (request.description, error or "OK"))
+            result = wire.command_result(message.raw)
+            refused = result != wire.RESULT_OK
+            detail = "result %d" % result
+        request.finish(REFUSED if refused else None)
+        self.LogError("The controller answered: %s: %s" % (
+            request.description, "refused (%s)" % detail if refused else "OK"))
         return True
 
     # ---------- KohlerRDCProtocol::AwaitingGenmon-------------------------------

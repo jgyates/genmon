@@ -34,6 +34,7 @@ import glob
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import stat
@@ -382,6 +383,27 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(cloud.replies, [])
         self.assertEqual(protocol.Stats["Cloud Commands"], 0)
 
+    def test_genmon_request_refused(self):
+        # the controller answers but refuses: an error, not OK, and the value
+        # stays as it was
+        protocol, rdc, cloud = self.start_streaming()
+        before = rdc.values[wire.EXERCISE_MODE_PARAM].value
+        rdc.refuse = True
+        self.assertEqual(protocol.WriteValues([(wire.EXERCISE_MODE_PARAM, wire.encode_int32(4))], "mode 4"),
+                         protocol_module.REFUSED)
+        self.assertEqual(protocol.SendCommand(wire.COMMAND_START_EXERCISE, 0x27, "start eco"),
+                         protocol_module.REFUSED)
+        self.assertEqual(rdc.values[wire.EXERCISE_MODE_PARAM].value, before)
+        rdc.refuse = False
+        self.assertIsNone(protocol.WriteValues([(wire.EXERCISE_MODE_PARAM, wire.encode_int32(2))], "mode 2"))
+        self.assertEqual((cloud.acks, cloud.replies), ([], []))
+        protocol.Close()
+        with open(os.path.join(self.folder, "kohler_rdc.log")) as f:
+            log = f.read()
+        self.assertIn("The controller answered: mode 4: refused (status 1, result -1)", log)
+        self.assertIn("The controller answered: start eco: refused (result -21)", log)
+        self.assertIn("The controller answered: mode 2: OK", log)
+
     def test_genmon_and_cloud_writes_together(self):
         # a write from the cloud and one from genmon at the same time: each
         # gets its own answer
@@ -469,7 +491,7 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         protocol.Awaiting[protocol_module.REPLY_ACK].append((request, time.time()))
         ack = wire.decode_message(wire.build_ack(0xFE, status=0), wire.FROM_RDC)
         self.assertTrue(protocol.MatchReply(ack))
-        self.assertEqual(request.error, "The controller did not accept it (status 0)")
+        self.assertEqual(request.error, protocol_module.REFUSED)
         # the session ends: what waits fails
         request = protocol_module.ControllerRequest(b"", protocol_module.REPLY_ACK, "mode 3")
         protocol.Outbox.append(request)
@@ -1083,7 +1105,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual([b["onewordcommand"] for b in buttons],
                          ["start_exercise_unloaded_cycle", "start_exercise_unloaded_full_speed",
                           "start_exercise_loaded_full_speed", "start_exercise_eco",
-                          "set_exercise_mode", "set_next_exercise"])
+                          "set_exercise_mode", "set_exercise_duration", "set_next_exercise"])
         # valid for the web page's button checks
         self.assertEqual(controller.GetButtonsCommon(buttons), buttons)
         # the web page shows the modes as a list, each value the one sent
@@ -1092,7 +1114,10 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                                                  "3": "Loaded Full Speed", "4": "Eco Exercise Cycle"})
         for value in mode_input["options"]:
             self.assertRegex(value, mode_input["bounds_regex"])
-        self.assertEqual(buttons[5]["command_sequence"][0]["type"], "datetime")
+        duration = buttons[5]["command_sequence"][0]
+        self.assertEqual([n for n in range(0, 200) if re.match(duration["bounds_regex"], str(n))],
+                         list(range(10, 31)))
+        self.assertEqual(buttons[6]["command_sequence"][0]["type"], "datetime")
         self.assertIn("moves the house load", buttons[2]["tooltip"])
 
         protocol = controller.Protocol
@@ -1108,6 +1133,10 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                         "command_sequence": [{"reg": "0e12", "input_title": "Mode (1 to 4)", "type": "int",
                                               "value": 2}]}]
             self.assertEqual(controller.SetCommandButton("set_button_command=" + json.dumps(command)), "OK")
+            command = [{"onewordcommand": "set_exercise_duration",
+                        "command_sequence": [{"reg": "0e11", "input_title": "Minutes", "type": "int",
+                                              "value": 10}]}]
+            self.assertEqual(controller.SetCommandButton("set_button_command=" + json.dumps(command)), "OK")
             next_exercise = (datetime.datetime.now() + datetime.timedelta(days=3)).replace(
                 hour=12, minute=30, second=0, microsecond=0)
             command = [{"onewordcommand": "set_next_exercise",
@@ -1120,6 +1149,9 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
             # values that are not sent
             self.assertEqual(controller.RunExerciseCommand("set_exercise_mode", 5), "The exercise mode must be 1 to 4")
             self.assertEqual(controller.RunExerciseCommand("set_exercise_mode", "x"), "The exercise mode must be 1 to 4")
+            for value in (9, 31, "", None, "x"):
+                self.assertEqual(controller.RunExerciseCommand("set_exercise_duration", value),
+                                 "The exercise duration must be 10 to 30 minutes")
             self.assertEqual(controller.RunExerciseCommand("set_next_exercise", "2020-01-01 12:00"),
                              "The next exercise must be in the future")
             self.assertEqual(controller.RunExerciseCommand("set_next_exercise", "next week"),
@@ -1129,6 +1161,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
             (wire.COMMAND_START_EXERCISE, 0x11, "start an exercise, Loaded Full Speed"),
             (wire.COMMAND_START_EXERCISE, 0x27, "start an exercise, Eco Exercise Cycle"),
             ([(0x0E12, wire.encode_int32(2))], "exercise mode 2, Unloaded Cycle"),
+            ([(0x0E11, wire.encode_int32(10))], "exercise duration 10 minutes"),
             ([(0x0E14, wire.encode_int64(wire.datetime_to_ticks(next_exercise)))],
              "next exercise " + next_exercise.strftime("%Y-%m-%d %H:%M")),
             (wire.COMMAND_START_EXERCISE, 0x13, "start an exercise, Unloaded Cycle"),
@@ -1136,6 +1169,11 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         # the controller's answer is passed back
         with mock.patch.object(protocol, "SendCommand", lambda *a: "No answer from the controller"):
             self.assertEqual(controller.RunExerciseCommand("start_exercise_eco"), "No answer from the controller")
+        # refused: a start says what to check
+        with mock.patch.object(protocol, "SendCommand", lambda *a: protocol_module.REFUSED), \
+                mock.patch.object(protocol, "WriteValues", lambda *a: protocol_module.REFUSED):
+            self.assertIn("Standby", controller.RunExerciseCommand("start_exercise_eco"))
+            self.assertEqual(controller.RunExerciseCommand("set_exercise_mode", 4), "The controller did not accept it")
         # genmon's simulation sends nothing
         self.assertEqual(controller.RunExerciseCommand("start_exercise_eco"), "Not available in simulation")
 

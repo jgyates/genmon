@@ -4362,8 +4362,9 @@ var Pages = {
       }
       subs.forEach(function(s) {
         var nl = s.name.toLowerCase();
-        /* Merge any Exercise section into the Exercise Schedule card */
-        if (nl === 'exercise' || nl === 'exercise time') {
+        /* Merge any Exercise section into the Exercise Schedule card, if there
+           is one (without exercise controls it is shown as its own card) */
+        if ($('#ex-data').length && (nl === 'exercise' || nl === 'exercise time')) {
           _collectExKv(s.items);
           return;
         }
