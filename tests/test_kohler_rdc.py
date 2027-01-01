@@ -966,6 +966,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(maintenance["Maintenance Period"], "365 days")
         self.assertEqual(maintenance["Total Operation Hours"], "20050.60 h")
         self.assertEqual(maintenance["Total Run Hours"], "278.10 h")
+        self.assertEqual(str(maintenance["Engine Starts"]), "143")
         self.assertEqual(maintenance["Nominal Frequency"], "60 Hz")
 
     def test_base_status(self):

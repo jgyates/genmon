@@ -67,7 +67,7 @@ class GenHALink(MySupport):
     """REST + WebSocket API server bridging genmon to Home Assistant."""
 
     # numbers that are fixed counts, not measurements
-    FIXED_NUMBER_PATHS = {"Maintenance/Phase"}
+    FIXED_NUMBER_PATHS = {"Maintenance/Phase", "Maintenance/Hours/Engine Starts"}
 
     def __init__(
         self,

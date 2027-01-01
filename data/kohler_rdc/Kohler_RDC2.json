@@ -89,6 +89,10 @@
             "length": 4,
             "text": "Total Run Hours, h x 10 (the engine runtime in the Kohler app)"
         },
+        "05e6": {
+            "length": 4,
+            "text": "Engine Starts"
+        },
         "05ec": {
             "length": 8,
             "text": "Last Maintenance, .NET ticks"
@@ -663,6 +667,13 @@
                     "title": "Total Run Hours",
                     "units": "h",
                     "round": 1
+                },
+                {
+                    "comment": "goes up by 1 about 3 seconds after each cranking, on three sets (discussion #1161), and is sent at every connect. 05fa is the same count, sent only when it changes",
+                    "reg": "05e6",
+                    "mask": "ffffffff",
+                    "type": "int",
+                    "title": "Engine Starts"
                 },
                 {
                     "reg": "05e0",
