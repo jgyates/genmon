@@ -1296,8 +1296,12 @@ var TimeInput = {
 
 /* a date and time field ("YYYY-MM-DDTHH:MM") with the calendar icon */
 var DateTimeInput = {
+  CAL_ICON: '<svg class="cal-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/>' +
+    '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
   html: function(id, value, calIcon) {
     value = value || '';
+    if (calIcon === undefined) calIcon = DateTimeInput.CAL_ICON;
     if (!S.use24Hour)
       return '<div class="input-icon-wrap">' + calIcon +
         '<input class="form-input input-with-icon" type="datetime-local" id="' + id + '" value="' + esc(value) + '"></div>';
@@ -4160,9 +4164,23 @@ var Pages = {
           if (hasInputs) {
             b.command_sequence.forEach(function(c, ci) {
               if (!c.input_title) return;
-              h += ' <input type="text" class="input input-sm custom-cmd-input" id="cmd-input-'+idx+'-'+ci+'"' +
-                ' placeholder="' + esc(T(c.input_title)) + '"' +
-                ' style="width:140px;display:inline-block">';
+              var iid = 'cmd-input-'+idx+'-'+ci, label = esc(T(c.input_title));
+              if (c.options) {
+                /* a list of choices: "options" maps each value to its name */
+                h += '<select class="form-select custom-cmd-input" id="'+iid+'" aria-label="'+label+'">' +
+                  '<option value="">'+label+'</option>';
+                Object.keys(c.options).forEach(function(k) {
+                  h += '<option value="'+esc(k)+'">'+esc(T(c.options[k], 'value'))+'</option>';
+                });
+                h += '</select>';
+              } else if (c.type === 'datetime') {
+                /* sent as "YYYY-MM-DD HH:MM" */
+                h += '<div class="custom-cmd-datetime" role="group" aria-label="'+label+'">' +
+                  DateTimeInput.html(iid, '') + '</div>';
+              } else {
+                h += '<input type="text" class="form-input custom-cmd-input" id="'+iid+'"' +
+                  ' placeholder="'+label+'" aria-label="'+label+'">';
+              }
             });
           }
           h += '</div>';
@@ -4243,7 +4261,13 @@ var Pages = {
           var valid = true;
           seq.forEach(function(c, ci) {
             if (!c.input_title) return;
-            var val = $('#cmd-input-'+idx+'-'+ci).val() || '';
+            var iid = 'cmd-input-'+idx+'-'+ci, val;
+            if (c.type === 'datetime' && !c.options) {
+              val = DateTimeInput.get(iid) || '';
+              val = /^\d{4}-\d{2}-\d{2}T/.test(val) ? val.replace('T', ' ') : '';
+            } else {
+              val = $('#'+iid).val() || '';
+            }
             if (c.bounds_regex) {
               try {
                 if (!new RegExp(c.bounds_regex).test(val)) {
@@ -4891,9 +4915,7 @@ var Pages = {
     _data: [],
     _newestFirst: false,
     render: function($c) {
-      var calIcon = '<svg class="cal-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/>' +
-        '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+      var calIcon = DateTimeInput.CAL_ICON;
       var h = '<div class="page-title">'+icon('journal')+' '+esc(T('Service Journal'))+'</div>';
       h += '<div class="card mb-2"><div class="card-header">' + icon('plus') + ' ' + esc(T('New Entry')) + '</div><div class="card-body">' +
         '<div class="form-row">' +
@@ -5087,9 +5109,7 @@ var Pages = {
         dtVal = dp[2]+'-'+dp[0].padStart(2,'0')+'-'+dp[1].padStart(2,'0')+'T'+
                 (tp[0]||'00').padStart(2,'0')+':'+(tp[1]||'00').padStart(2,'0');
       }
-      var calIcon = '<svg class="cal-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/>' +
-        '<line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+      var calIcon = DateTimeInput.CAL_ICON;
       var cmt = (e.comment||'').replace(/<br\s*\/?>/gi, '\n');
       var body = '<div class="form-group"><label class="form-label">'+esc(T('Date'))+'</label>' +
         DateTimeInput.html('je-date', dtVal, calIcon) + '</div>' +

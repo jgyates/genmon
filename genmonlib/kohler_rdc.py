@@ -53,10 +53,11 @@ START_TOOLTIP = ("Starts the exercise now, as Start an Exercise in the Kohler ap
 LOADED_TOOLTIP = ("Starts the exercise now, as Start an Exercise in the Kohler app does. The transfer "
                   "switch moves the house load to the generator for the exercise. genmon can not stop "
                   "it: to stop it early, use the controller on the generator.")
-MODE_TOOLTIP = ("The type of the scheduled exercises: 1 Unloaded Full Speed, 2 Unloaded Cycle, "
+MODE_TOOLTIP = ("The type of the scheduled exercises, as Schedule an Exercise in the Kohler app sets it. "
+                "In Home Assistant it is a number: 1 Unloaded Full Speed, 2 Unloaded Cycle, "
                 "3 Loaded Full Speed, 4 Eco Exercise Cycle.")
-NEXT_TOOLTIP = ("The date and time of the next scheduled exercise, in the generator's time (YYYY-MM-DD "
-                "HH:MM, 24 hour). The exercises after it follow at the exercise frequency.")
+NEXT_TOOLTIP = ("The date and time of the next scheduled exercise, in the generator's time. The exercises "
+                "after it follow at the exercise frequency.")
 
 
 class KohlerRDC(CustomController):
@@ -281,7 +282,10 @@ class KohlerRDC(CustomController):
             "title": "Set Exercise Mode",
             "tooltip": MODE_TOOLTIP,
             "command_sequence": [{"reg": "%04x" % wire.EXERCISE_MODE_PARAM, "input_title": "Mode (1 to 4)",
-                                  "type": "int", "length": 2, "bounds_regex": "^[1-4]$"}],
+                                  "type": "int", "length": 2, "bounds_regex": "^[1-4]$",
+                                  # the web page shows a list of these (Home
+                                  # Assistant a number)
+                                  "options": {str(mode): name for mode, name in wire.EXERCISE_MODES.items()}}],
         })
         buttons.append({
             "onewordcommand": SET_NEXT_EXERCISE,

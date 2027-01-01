@@ -1083,6 +1083,13 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
                           "set_exercise_mode", "set_next_exercise"])
         # valid for the web page's button checks
         self.assertEqual(controller.GetButtonsCommon(buttons), buttons)
+        # the web page shows the modes as a list, each value the one sent
+        mode_input = buttons[4]["command_sequence"][0]
+        self.assertEqual(mode_input["options"], {"1": "Unloaded Full Speed", "2": "Unloaded Cycle",
+                                                 "3": "Loaded Full Speed", "4": "Eco Exercise Cycle"})
+        for value in mode_input["options"]:
+            self.assertRegex(value, mode_input["bounds_regex"])
+        self.assertEqual(buttons[5]["command_sequence"][0]["type"], "datetime")
         self.assertIn("moves the house load", buttons[2]["tooltip"])
 
         protocol = controller.Protocol
