@@ -346,8 +346,8 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(rdc.values[wire.EXERCISE_MODE_PARAM].value, 2)
         self.assertTrue(wait_for(lambda: self.values.get("0e12") == "%08x" % 2))
-        self.assertTrue(wait_for(lambda: wire.EXERCISE_MODE_PARAM in cloud.values))
-        self.assertEqual(cloud.values[wire.EXERCISE_MODE_PARAM].value, 2)  # the cloud gets the new value
+        # the cloud gets the new value (it has the one from before already)
+        self.assertTrue(wait_for(lambda: cloud.values[wire.EXERCISE_MODE_PARAM].value == 2))
         self.assertEqual(cloud.acks, [])
         self.assertEqual(protocol.Stats["Sent by genmon"], 1)
         self.assertEqual(protocol.Stats["Bytes Skipped"], 0)

@@ -299,6 +299,11 @@ class RDCSimulator(Simulator):
                     self.log("write %d: %s" % (message.sequence, message.records))
                     try:
                         with self.send_lock:
+                            # taken before it is answered: a test can read
+                            # the value as soon as it has the answer
+                            if not self.refuse:
+                                for record in message.records:
+                                    self.values[record.param_id] = record
                             self.socket.sendall(wire.build_ack(message.sequence, result=-1 if self.refuse else 0))
                         self.count("acks")
                         if self.refuse:
