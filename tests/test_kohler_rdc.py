@@ -298,6 +298,9 @@ class ProtocolTests(ConfigMixin, unittest.TestCase):
         self.assertTrue(cloud.send_raw(command))
         self.assertTrue(wait_for(lambda: protocol.Stats["Command Replies"] == 1))
         self.assertEqual(rdc.stats["commands"], 1)
+        # genmon counts the reply before it passes it on: give the cloud
+        # simulator time to read it
+        self.assertTrue(wait_for(lambda: len(cloud.replies) > 0))
         self.assertEqual(cloud.replies, [rdcsim.command_reply(command)])
         self.assertEqual(protocol.Stats["Cloud Commands"], 1)
         self.assertEqual(protocol.Stats["Cloud Bytes Skipped"], 0)
