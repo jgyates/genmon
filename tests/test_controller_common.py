@@ -488,6 +488,35 @@ class OutageHistoryTests(GeneracTestCase):
             "11-05-2026 08:15:00, Duration: 0:05:10, Estimated Fuel: 0.25 gal",
             "11-02-2026 14:00:00, Duration: 1:30:00"])
 
+    def restore_utility(self, outage_seconds, power_log):
+        """The line logged to outage.txt when utility power returns after
+        outage_seconds. power_log: (seconds ago, kW) entries, oldest first."""
+        c = self.controller("evo_ac")  # 11 kW, 107 cubic feet an hour at 5.5 kW
+        c.Simulation = False  # (simulation mode writes no log files)
+        now = datetime.datetime.now()
+        for seconds, kw in power_log:
+            c.LogToPowerLog((now - datetime.timedelta(seconds=seconds)).strftime("%x %X"), kw)
+        c.SystemInOutage = True
+        c.OutageStartTime = now - datetime.timedelta(seconds=outage_seconds)
+        c.CheckForOutageCommon(240, 143, 190)
+        self.assertFalse(c.SystemInOutage)
+        with open(c.OutageLog) as f:
+            return f.read().strip().split(",", 1)[1]
+
+    def test_outage_fuel(self):
+        # only the fuel used during the outage (110 minutes of running), not
+        # the exercise the day before
+        hour = 3600
+        line = self.restore_utility(2 * hour, [
+            (26 * hour, "5.5"), (25 * hour, "0.0"),
+            (110 * 60, "5.5"), (hour, "5.5"), (0, "5.5")])
+        self.assertEqual(line, "2:00:00,196.17 cubic feet")
+
+    def test_outage_fuel_short_outage(self):
+        # not a whole number of minutes: the first entry still counts
+        line = self.restore_utility(90, [(80, "5.5"), (0, "5.5")])
+        self.assertEqual(line, "0:01:30,2.38 cubic feet")
+
     def test_no_outages(self):
         c = self.controller("evo_ac")
         self.assertEqual(c.DisplayOutageHistory(), "")

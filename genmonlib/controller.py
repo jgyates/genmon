@@ -495,7 +495,9 @@ class GeneratorController(MySupport):
                         if self.PowerMeterIsSupported() and self.FuelConsumptionSupported():
                             if (int(self.LastOutageDuration.total_seconds()) > 0):
                                 # calling getpowerhistory with a duration of zero returns total fuel used so don't do that
-                                FuelUsed = self.GetPowerHistory("power_log_json=%d,fuel" % int(self.LastOutageDuration.total_seconds()))
+                                # in minutes, rounded up to cover the whole outage
+                                OutageMinutes = math.ceil(self.LastOutageDuration.total_seconds() / 60)
+                                FuelUsed = self.GetPowerHistory("power_log_json=%d,fuel" % OutageMinutes)
                             else:
                                 # Outage of zero seconds...
                                 if self.UseMetric:
