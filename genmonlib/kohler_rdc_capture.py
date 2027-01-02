@@ -23,9 +23,8 @@
 #          Private data is replaced with made up values of the same length,
 #          everywhere it appears: the device token and credential (from the
 #          handshake) and the serial number, account id and controller id
-#          texts. The controller's MAC address, its network addresses and the
-#          number 0x05A1 (different on each controller, probably its serial
-#          number) are replaced too. Other text values are kept: check a
+#          texts. The controller's serial number, MAC address and network
+#          addresses are replaced too. Other text values are kept: check a
 #          capture before posting
 #          it (readable_text lists them). The token and credential are found
 #          by their place in the handshake: a handshake that is not laid out
@@ -66,7 +65,7 @@ PRIVATE_TEXT_PARAMS = {
 }
 # number values that identify the controller: the fake value, and what it is
 PRIVATE_NUMBER_PARAMS = {
-    0x05A1: (bytes([0x12, 0x34, 0x56, 0x78]), "controller number"),
+    0x05A1: (bytes([0x12, 0x34, 0x56, 0x78]), "controller serial number"),
     0x0FAA: (bytes([0x00, 0x14, 0x6F, 0x12, 0x34, 0x56, 0, 0]), "MAC address"),
 }
 # the network addresses of the controller, its router and name servers and the

@@ -960,6 +960,7 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(maintenance["Model"], "Kohler RDC2")
         self.assertEqual(maintenance["Generator Model"], "CH-1000")
         self.assertEqual(maintenance["Serial Number"], "123XXXXX4567")
+        self.assertEqual(str(maintenance["Controller Serial Number"]), "2018915346")
         self.assertEqual(maintenance["Exercise Frequency"], "Weekly")
         self.assertEqual(maintenance["Exercise Duration"], "21 min")
         self.assertEqual(maintenance["Next Exercise"], "February 12, 2025 11:00")
@@ -1003,6 +1004,16 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertTrue(message.startswith("Unknown Base State: unknown: normal: unknown ("), message)
         self.assertIn("05bf = 00000013", message)
         self.assertNotIn("05dc", message)  # the switch state is a fixed text
+
+    def test_controller_serial_number(self):
+        # unsigned, and not shown if the controller does not have one (0)
+        controller = self.controller()
+        for value, expected in [("f0000001", "4026531841"), ("00000000", None)]:
+            with self.subTest(value=value):
+                controller.UpdateRegisterList("05a1", value)
+                maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+                shown = maintenance.get("Controller Serial Number")
+                self.assertEqual(shown if shown is None else str(shown), expected)
 
     def test_exercise_frequency(self):
         controller = self.controller()

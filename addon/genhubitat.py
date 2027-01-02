@@ -66,8 +66,9 @@ except ImportError:
 class GenHubitat(MySupport):
     """REST + WebSocket API server bridging genmon to Hubitat."""
 
-    # numbers that are fixed counts, not measurements
-    FIXED_NUMBER_PATHS = {"Maintenance/Phase", "Maintenance/Hours/Engine Starts"}
+    # numbers that are counts or serial numbers, not measurements
+    FIXED_NUMBER_PATHS = {"Maintenance/Phase", "Maintenance/Hours/Engine Starts",
+                          "Maintenance/Controller Serial Number"}
 
     def __init__(
         self,

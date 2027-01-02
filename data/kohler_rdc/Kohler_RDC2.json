@@ -65,6 +65,10 @@
             "length": 10,
             "text": "Controller ID"
         },
+        "05a1": {
+            "length": 4,
+            "text": "Controller Serial Number"
+        },
         "05a3": {
             "length": 14,
             "text": "Model Code"
@@ -577,6 +581,14 @@
             "reg": "0597",
             "type": "ascii",
             "title": "Controller ID"
+        },
+        {
+            "comment": "Controller S/N on the controller's console (confirmed on a 48RCLC, discussion #1161)",
+            "reg": "05a1",
+            "mask": "ffffffff",
+            "type": "int",
+            "title": "Controller Serial Number",
+            "bounds_regex": "^[1-9][0-9]*$"
         },
         {
             "title": "Exercise",
