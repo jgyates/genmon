@@ -43,6 +43,7 @@ All notable changes to this project will be documented in this file.
 - Kohler RDC2 (beta): fixed a Model Code of exactly 8 characters being shown backwards
 - Fixed Fuel Type (Settings, General) showing Natural Gas when it was not set, and Natural Gas then not being saved, so the Maintenance page kept showing Unknown. It now shows Unknown until a fuel type is selected (discussion #1161, thanks csandrews68)
 - The About page no longer shows empty Firmware and Hardware rows for controllers that do not report them
+- Fixed the estimated fuel in the outage log often being too high: the fuel of earlier runs, such as an exercise in the days before the outage, could be included. Entries already in the log are not changed. Thanks to eeshsaxena (PR #1659)
 
 ## 2.0.7 -2026-12-26
 - First step toward translating the web interface: added Language to Settings (language, default en). Each other choice is a translation file in static/lang (static/lang/<language>.json); Russian is included. In this first step the key/value rows and section headers of the Detailed Status, Maintenance, Outage, Logs, Monitor and About pages are translated. Everything else, and any text without a translation yet, is shown in English. Only what is shown on the page is translated: MQTT, Home Assistant, the logs and the data genmon sends stay in English. The page reloads after the setting is saved (PR #1614)
