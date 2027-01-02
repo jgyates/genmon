@@ -88,6 +88,16 @@ class ValueTests(unittest.TestCase):
         self.assertEqual(wire.decode_value(wire.encode_int64(123456789012345)), 123456789012345)
         self.assertEqual(wire.encode_text("CH-1000"), b"CH-1000")
 
+    def test_hex(self):
+        # numbers most significant byte first; text as sent, whatever its length
+        self.assertEqual(wire.value_to_hex(wire.encode_int32(134), 0x0453), "00000086")
+        self.assertEqual(wire.hex_to_value("00000086", 0x0453), wire.encode_int32(134))
+        for text in [b"AB12", b"AB123456", b"CH-1000"]:
+            with self.subTest(text=text):
+                value = wire.value_to_hex(text, 0x05A3)
+                self.assertEqual(bytes.fromhex(value), text)
+                self.assertEqual(wire.hex_to_value(value, 0x05A3), text)
+
     def test_ticks(self):
         # the next exercise time the cloud wrote (0x0E14)
         self.assertEqual(wire.ticks_to_datetime(638749548000000000),

@@ -104,6 +104,17 @@ class SaveTests(SettingsTestCase):
         self.assertEqual(self.setting("settings", "sitename"), "TestSite2")
         self.assertIn(RESTART, self.fixture.shell_calls())
 
+    def test_fuel_type_not_set(self):
+        # the page showed Natural Gas when nothing was saved, and then did not
+        # save Natural Gas, as it was not a change (discussion #1161)
+        self.assertIsNone(self.fixture.conf_value("genmon.conf", "fueltype", "GenMon"))
+        self.assertEqual(self.setting("settings", "fueltype"), "Unknown")
+        self.save("setsettings", "sitename=TestSite2&fueltype=Unknown")
+        self.assertIsNone(self.fixture.conf_value("genmon.conf", "fueltype", "GenMon"))
+        self.save("setsettings", "sitename=TestSite2&fueltype=Natural+Gas")
+        self.assertEqual(self.fixture.conf_value("genmon.conf", "fueltype", "GenMon"), "Natural Gas")
+        self.assertEqual(self.setting("settings", "fueltype"), "Natural Gas")
+
     def test_advanced_settings(self):
         self.save("set_advanced_settings", "address=64")
         self.assertEqual(self.fixture.conf_value("genmon.conf", "address", "GenMon"), "64")

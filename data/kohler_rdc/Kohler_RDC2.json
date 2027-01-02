@@ -7,8 +7,20 @@
     "rated_nominal_voltage": 240,
     "rated_nominal_freq": 60,
     "nominal_battery_voltage": 12,
+    "firmware": {
+        "reg": "03ea",
+        "mask": "00ffffff",
+        "type": "int",
+        "title": "Firmware Version",
+        "bounds_regex": "^[1-9][0-9]*$",
+        "exec": "exec_out = '.'.join(str(({} >> shift) & 0xff) for shift in (0, 8, 16))"
+    },
     "holding_registers": {
         "comment": "The parameter ids the controller sends, as 4 hex digits. The controller sends many more; those not listed here are kept and shown on the register display without a name. The lengths are in bytes, for information only. 4 and 8 byte numbers are stored most significant byte first.",
+        "03ea": {
+            "length": 4,
+            "text": "Firmware Version, one byte for each number (00050403 is 3.4.5)"
+        },
         "044c": {
             "length": 4,
             "text": "Engine Speed, RPM"
@@ -75,7 +87,7 @@
         },
         "05ad": {
             "length": 7,
-            "text": "Model"
+            "text": "Engine Model"
         },
         "05bf": {
             "length": 4,
@@ -563,9 +575,10 @@
     ],
     "maintenance": [
         {
+            "comment": "the engine, not the generator: CH-1006 on a 26RCA (discussion #1161)",
             "reg": "05ad",
             "type": "ascii",
-            "title": "Generator Model"
+            "title": "Engine Model"
         },
         {
             "reg": "05a3",
@@ -589,6 +602,15 @@
             "type": "int",
             "title": "Controller Serial Number",
             "bounds_regex": "^[1-9][0-9]*$"
+        },
+        {
+            "comment": "3.4.5 on two sets known to run 3.4.5 (discussion #1161)",
+            "reg": "03ea",
+            "mask": "00ffffff",
+            "type": "int",
+            "title": "Firmware Version",
+            "bounds_regex": "^[1-9][0-9]*$",
+            "exec": "exec_out = '.'.join(str(({} >> shift) & 0xff) for shift in (0, 8, 16))"
         },
         {
             "title": "Exercise",

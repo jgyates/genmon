@@ -2653,9 +2653,9 @@
     "list",
     "Fuel Type",
     23,
-    "Natural Gas",
+    "Unknown",
     "The type of fuel used by your generator (Natural Gas, Propane, Diesel, Gasoline). This value is used by for displaying the correct information to the user.",
-    "Natural Gas,Propane,Diesel,Gasoline",
+    "Unknown,Natural Gas,Propane,Diesel,Gasoline",
     "<CONF>/genmon.conf",
     "GenMon",
     "fueltype"

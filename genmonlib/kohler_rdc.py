@@ -23,6 +23,7 @@
 
 import datetime
 import os
+import re
 
 from genmonlib import kohler_rdc_wire as wire
 from genmonlib.custom_controller import CustomController
@@ -225,6 +226,19 @@ class KohlerRDC(CustomController):
         except Exception as e1:
             self.LogErrorLine("Error in GetDateTime: " + str(e1))
         return "Unknown"
+
+    # ------------ KohlerRDC:GetStartInfo ---------------------------------------
+    # the About page shows the firmware version, once the controller has sent it
+    def GetStartInfo(self, NoTile=False):
+
+        StartInfo = super(KohlerRDC, self).GetStartInfo(NoTile=NoTile)
+        try:
+            ReturnValue, Firmware = self.GetSingleEntry("firmware")
+            if ReturnValue and re.match(r"^\d+\.\d+\.\d+$", str(Firmware)):
+                StartInfo["Firmware"] = str(Firmware)
+        except Exception as e1:
+            self.LogErrorLine("Error in GetStartInfo: " + str(e1))
+        return StartInfo
 
     # ----------  KohlerRDC::DebugThread ----------------------------------------
     # the register debug thread requests modbus registers: not for this

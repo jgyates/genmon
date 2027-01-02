@@ -958,7 +958,9 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         controller = self.controller()
         maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
         self.assertEqual(maintenance["Model"], "Kohler RDC2")
-        self.assertEqual(maintenance["Generator Model"], "CH-1000")
+        self.assertEqual(maintenance["Engine Model"], "CH-1000")
+        self.assertNotIn("Generator Model", maintenance)
+        self.assertEqual(maintenance["Firmware Version"], "3.1.1")
         self.assertEqual(maintenance["Serial Number"], "123XXXXX4567")
         self.assertEqual(str(maintenance["Controller Serial Number"]), "2018915346")
         self.assertEqual(maintenance["Exercise Frequency"], "Weekly")
@@ -969,6 +971,33 @@ class ControllerTests(ConfigMixin, unittest.TestCase):
         self.assertEqual(maintenance["Total Run Hours"], "278.10 h")
         self.assertEqual(str(maintenance["Engine Starts"]), "143")
         self.assertEqual(maintenance["Nominal Frequency"], "60 Hz")
+
+    def test_firmware_version(self):
+        # one byte for each number, the first one lowest (discussion #1161)
+        controller = self.controller()
+        self.assertEqual(controller.GetStartInfo()["Firmware"], "3.1.1")
+        self.assertNotIn("Hardware", controller.GetStartInfo())
+        for value, expected in [("00050403", "3.4.5"), ("00030004", "4.0.3"), ("000c0a04", "4.10.12")]:
+            with self.subTest(value=value):
+                controller.UpdateRegisterList("03ea", value)
+                self.assertEqual(controller.GetStartInfo()["Firmware"], expected)
+                maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+                self.assertEqual(maintenance["Firmware Version"], expected)
+        # not sent yet, or 0: no firmware on the About page
+        controller.UpdateRegisterList("03ea", "00000000")
+        self.assertNotIn("Firmware", controller.GetStartInfo())
+        del controller.Holding["03ea"]
+        self.assertNotIn("Firmware", controller.GetStartInfo())
+
+    def test_text_of_number_size(self):
+        # a model code of 8 characters is not a number: it was shown reversed
+        controller = self.controller()
+        for param, title, text in [(0x05A3, "Model Code", "AB123456"), (0x05AD, "Engine Model", "AB12")]:
+            with self.subTest(title=title):
+                controller.Protocol.ProcessRDCMessage(wire.Message(
+                    wire.MSG_TELEMETRY, b"", records=[wire.Record(param, text.encode())]))
+                maintenance = self.flatten(controller.DisplayMaintenance(DictOut=True)["Maintenance"])
+                self.assertEqual(maintenance[title], text)
 
     def test_base_status(self):
         controller = self.controller()
@@ -1258,7 +1287,8 @@ class ImportFileTests(unittest.TestCase):
                         yield from regs(value)
 
         for key in ["status", "maintenance", "engine_state", "generator_status", "basestatus",
-                    "gauges", "datetime", "linevoltage", "outputvoltage", "run_hours", "switch_state"]:
+                    "gauges", "datetime", "linevoltage", "outputvoltage", "run_hours", "switch_state",
+                    "firmware"]:
             for reg in regs(imported[key]):
                 with self.subTest(key=key, reg=reg):
                     self.assertEqual(reg, reg.lower())

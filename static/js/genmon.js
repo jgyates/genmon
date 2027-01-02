@@ -6996,6 +6996,8 @@ var Pages = {
        ['Nominal RPM', info.nominalRPM], ['Frequency', info.nominalfrequency],
        ['Phase', info.phase]
       ].forEach(function(f){
+        /* not every controller has these: no empty row */
+        if (!f[1] && (f[0] === 'Firmware' || f[0] === 'Hardware')) return;
         genRows += UI.kvRow(f[0], f[1] || '--');
       });
       h += UI.kvDl(genRows) + '</div></div>';

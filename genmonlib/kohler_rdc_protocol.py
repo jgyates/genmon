@@ -487,7 +487,8 @@ class KohlerRDCProtocol(ProtocolBase):
                 if record.param_id == CLOUD_HOST_PARAM:
                     self.CheckCloudHost(record)
                 if self.UpdateRegisterList is not None:
-                    self.UpdateRegisterList("%04x" % record.param_id, wire.value_to_hex(record.raw))
+                    self.UpdateRegisterList("%04x" % record.param_id,
+                                            wire.value_to_hex(record.raw, record.param_id))
         elif message.kind == wire.MSG_ACK:
             self.Count("Acks")
         elif message.kind == wire.MSG_OTHER:

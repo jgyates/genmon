@@ -136,6 +136,10 @@ EXERCISE_MODES = {
 }
 
 # .NET ticks (100 ns since 1-Jan-0001)
+# values that are text: serial number, controller ID, model code, engine model,
+# Kohler account id and cloud name
+TEXT_PARAMS = (0x058D, 0x0597, 0x05A3, 0x05AD, 0x05B1, 0x2717)
+
 TICKS_PER_SECOND = 10000000
 DOTNET_EPOCH = datetime.datetime(1, 1, 1)
 
@@ -212,19 +216,20 @@ def decode_value(raw):
 # ---------- value_to_hex --------------------------------------------------------
 # a value as genmon keeps register values (a hex string, most significant byte
 # first): 4 and 8 byte numbers in normal order ("00000086" for 134), anything
-# else (text, binary records) as the bytes were sent
-def value_to_hex(raw):
+# else (text, binary records) as the bytes were sent. param_id: text stays
+# text when it is 4 or 8 characters long
+def value_to_hex(raw, param_id=None):
     raw = bytes(raw)
-    if len(raw) in (4, 8):
+    if len(raw) in (4, 8) and param_id not in TEXT_PARAMS:
         raw = raw[::-1]
     return "".join("%02x" % b for b in raw)
 
 
 # ---------- hex_to_value --------------------------------------------------------
 # the reverse of value_to_hex: the value bytes as sent
-def hex_to_value(text):
+def hex_to_value(text, param_id=None):
     raw = bytes(bytearray.fromhex(text))
-    if len(raw) in (4, 8):
+    if len(raw) in (4, 8) and param_id not in TEXT_PARAMS:
         raw = raw[::-1]
     return raw
 

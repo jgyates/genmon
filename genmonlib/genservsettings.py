@@ -125,7 +125,7 @@ MAIN_SETTINGS = (
     Setting("nominalfrequency", "list", "Rated Frequency", "60", "50,60"),
     Setting("nominalrpm", "int", "Nominal RPM", "3600", "required digits range:1500:4000"),
     Setting("nominalkw", "int", "Maximum kW Output", "22", "required digits range:0:1000"),
-    Setting("fueltype", "list", "Fuel Type", "Natural Gas", "Natural Gas,Propane,Diesel,Gasoline"),
+    Setting("fueltype", "list", "Fuel Type", "Unknown", "Unknown,Natural Gas,Propane,Diesel,Gasoline"),
     Setting("tanksize", "int", "Fuel Tank Size", "0", "required digits range:0:10000"),
     Setting("usesensorforfuelgauge", "boolean", "Use Sensor for Fuel Gauge",
             True, "", when="evo_lc_diesel"),
